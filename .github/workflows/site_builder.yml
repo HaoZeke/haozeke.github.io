@@ -55,6 +55,9 @@ jobs:
           git checkout bot-metrics -- .unverified_trackbacks.log 2>/dev/null \
             || echo "No prior unverified log; starting fresh"
 
+      - name: Refresh package versions
+        run: python scripts/refresh_package_versions.py --write || echo "version refresh skipped"
+
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
         env:

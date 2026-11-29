@@ -35,6 +35,24 @@ CI workflow: `.github/workflows/packages_catalog_scan.yml`
 - Weekly scan; on drift, opens/comments issue titled
   `packages catalog: registry scan found drift` (label `packages-catalog`)
 
+## Version refresh (manual + nightly deploy)
+
+`scripts/refresh_package_versions.py` rewrites `version:` for active packages
+from crates.io (`max_stable_version`, else `max_version`), PyPI, conda-forge,
+the AUR (pkgrel kept, names batched), and CRAN. The edit is line-targeted, so
+comments, order, and quoting stay put. Top-level `updated:` moves to today
+(UTC) only when a version changes. MELPA, containers, Spack, and rOpenSci are
+skipped. A failed lookup is reported and that entry is left unchanged.
+
+```bash
+pixi run refresh-packages
+python scripts/refresh_package_versions.py --check --json /tmp/versions.json
+python -m unittest tests.test_refresh_package_versions -v
+```
+
+`.github/workflows/site_builder.yml` runs `--write` before Hugo (including the
+nightly schedule) and does not commit the catalog.
+
 ## Adding a package
 
 1. Confirm it is yours on the registry.
