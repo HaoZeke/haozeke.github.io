@@ -101,8 +101,10 @@ jobs:
           git commit -m "Update metrics and trackbacks (CI)" || echo "No changes"
           git push origin bot-metrics
 
+      # The nightly build refreshes the stats it fetches, so it deploys too;
+      # without this they only reached the live site on the next push.
       - name: Deploy to Cloudflare Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/src'
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
