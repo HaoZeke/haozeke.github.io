@@ -1,11 +1,12 @@
 // Keep the full code reachable by keyboard when a long example is folded.
 document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".DocSearch-Button").forEach((button) => {
+  document.querySelectorAll(".DocSearch-Button").forEach((button, index) => {
     const keys = button.querySelector(".DocSearch-Button-Keys");
     const prompt = button.querySelector(".DocSearch-Button-Placeholder");
     if (keys && prompt) {
-      keys.setAttribute("aria-hidden", "true");
-      button.setAttribute("aria-label", prompt.textContent.trim() || "Search");
+      if (!prompt.id) prompt.id = "search-text-" + index;
+      if (!keys.id) keys.id = "search-keys-" + index;
+      button.setAttribute("aria-labelledby", prompt.id + " " + keys.id);
       button.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
     }
   });
