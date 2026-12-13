@@ -1,0 +1,35 @@
+name: Update Personal Software Rollup
+
+on:
+  schedule:
+    - cron: '30 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rollup:
+    name: Aggregate personal software stats
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Meerkat portfolio rollup
+        uses: TurtleTech-ehf/meerkat@v1
+        with:
+          mode: rollup
+          config: meerkat-rollup.toml
+
+      - name: Commit updated rollup
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/adoption_rollup.json static/img/adoption_rollup.svg content/stats/index.md
+          if git diff --cached --quiet; then
+            echo "No rollup changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(stats): refresh personal software adoption rollup"
+          git push
