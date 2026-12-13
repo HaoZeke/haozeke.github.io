@@ -26997,6 +26997,147 @@ repository regenerates the figures from the eOn output.
 The 11 references behind these diagnostics, covering the OCI-NEB and RMSD
 projection papers, the potentials, and the codes, are in a
 [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][shared citation list]].
+* DONE Where do I put the plots? :@notes:science:python:documentation:workflow:
+CLOSED: [2026-12-13 Sun 17:30]
+:PROPERTIES:
+:EXPORT_FILE_NAME: plots-in-the-hub
+:EXPORT_DATE: 2026-12-13
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
+:END:
+#+begin_quote
+A slightly roundabout consequence of wanting rather a lot of figures
+in the documentation for my codes.
+#+end_quote
+
+** Background
+
+I have a problem with the documentation for ~chemparseplot~. In order
+to convince anyone to use it I need to show them a plot. Having shown
+them a plot, I would like to show them another one :)
+
+Consider for example the following, from my
+[[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]. I am particularly partial to these two-dimensional
+projections of nudged elastic band (NEB) calculations, as anyone who
+has had the misfortune of sitting through one of my talks on the
+subject will attest.
+
+#+begin_export html
+<figure>
+<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png" width="1352" height="1300" style="width:100%;height:auto" alt="The path for ethylene and nitrous oxide curves across the energy contours. An inset separates image 12 from the ORCA reference. Their structures are shown below."></a>
+<figcaption>The cycloaddition of ethylene and nitrous oxide. Click on the figure for the PDF.</figcaption>
+</figure>
+#+end_export
+
+The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
+Incidentally this is a fairly good reason to keep the structures at
+the bottom of the plot. The two distances to the end points do not
+uniquely specify a structure. I've gone into some detail about this
+in the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
+
+For the very same calculation, I can put the progress along the
+path on one axis, the deviation on the other and use the height
+for the energy.
+
+#+begin_export html
+<figure>
+<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height-web.png" width="1450" height="1077" style="width:100%;height:auto" alt="An elevated view of the fitted energy surface with the band drawn at its calculated energies. The structures under the plot follow the path."></a>
+<figcaption>The same 20 images. The surface uses 580 evaluations from 29 bands.</figcaption>
+</figure>
+#+end_export
+
+At this point it would be nice to be able to turn the thing around.
+[[https://rgpycrumbs.rgoswami.me/cycloaddition.html][One can do that too]]. Try selecting image 12. The line goes through
+the calculated energies. The surface is a fit to /all/ the bands,
+and I've left the extrapolation in. The contours of relative
+variance give one some idea of where to be suspicious of the fit.
+
+So much for the one plot.
+
+** Where do these live?
+
+I write the documentation in Org mode, export to reStructuredText
+and build the site with Sphinx. I would be rather annoyed if fixing
+a typo in the documentation required me to rerun an NEB calculation.
+For that matter, I would be equally annoyed if changing the font
+in a plot required me to rerun the calculation.
+
+Somewhere along the way, while working on
+[[https://github.com/d-SEAMS/seams-core][d-SEAMS]], it occurred to me that the rendered images could live
+in a /dataset/ on the Hugging Face Hub. The
+[[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]] live there. I'm rather pleased with this.
+I did briefly wonder if I was the first person to think of doing
+this. The Hub's own
+[[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] date back to 2022, which rather settles that.
+
+The bit I like is what this does to the diff. Here is an abridged
+version of [[https://github.com/HaoZeke/rgpycrumbs/blob/v1.16.0/docs/figures.pin][docs/figures.pin]] in ~rgpycrumbs~.
+
+#+begin_example
+HaoZeke/plot-docs c455351b1a0e42cc9cf0674a5226416b7066dbf7
+d3ed5af8d2786b01a60f1417df25ccc5e8c51816e505cefd6058294775c123e8  methods/cycloaddition-web.png
+#+end_example
+
+The first line names the dataset and a specific revision. The second
+has the SHA256 sum and the name of the file. If I change the font,
+I get a different sum. If I change the paragraph you are reading,
+there is no reason to touch either line. Checking out an old release
+also tells me which version of the figure went with it.
+
+From a checkout of [[https://github.com/HaoZeke/rgpycrumbs/tree/v1.16.0][the release]], the two invocations below fetch the
+files for the manual and check that I have everything locally.
+
+#+begin_src bash
+uv run --no-project docs/fetch_figures.py --output docs/source/_figures
+uv run --no-project docs/fetch_figures.py --output docs/source/_figures --offline
+#+end_src
+
+The second invocation is quite useful. With the files in place it
+will catch a truncated PNG even on a machine without network access. Sphinx gets a local file, so a
+reader of the manual needn't have an account on the Hub. The
+[[https://huggingface.co/datasets/HaoZeke/plot-docs][dataset]] also has the print versions and the self-contained HTML
+files. I've done much the same thing for
+[[https://landfold.rgoswami.me/minima][the Lennard-Jones clusters in Landfold]].
+
+** Making another one
+
+The input for the cycloaddition above is in
+[[https://archive.materialscloud.org/records/4tqnh-hav68][Materials Cloud]]. The [[https://github.com/HaoZeke/rgpycrumbs/blob/v1.16.0/examples/neb/methodsx.py][script which makes the plots]] is in the code
+repository. Neither belongs in a directory of PNGs.
+
+For a rather smaller example, here are five atoms. The first
+command runs the calculation and writes the bands to a
+[[https://github.com/lode-org/readcon-db][readcon database]]. The second calls the
+[[https://chemparseplot.rgoswami.me/tutorials/neb-corpus][plotting routines in chemparseplot]] through ~rgpycrumbs~.
+Run these from the same checkout with two unused directory names.
+
+#+begin_src bash
+uv run --script examples/neb/cluster_rotation.py cluster
+uvx --from rgpycrumbs==1.16.0 rgpycrumbs eon plt-neb \
+  --corpus cluster/readcon.db --surface-type grad_imq \
+  --field-noise 0.00001 --fixed-scale --rbf-smoothing .075 \
+  --color-by-id --contact-cutoff 1.32 \
+  --title 'Five sites exchange places' --atlas-dir atlas
+#+end_src
+
+I get 26 bands with 15 images apiece, and a barrier of 0.623232 eV
+for the model in the example. Open ~atlas/index.html~ or
+[[https://rgpycrumbs.rgoswami.me/pentamer.html][play with my copy]]. At image 3 the line between sites 3 and 4
+disappears. At image 12 a line appears between 0 and 1. These are
+contacts at 1.32 Å. Changing that number changes where I draw the
+lines, leaving the energies alone.
+
+In the same directory are ~plan.pdf~ and ~height.pdf~, the smaller
+PNGs for the web, ~path.csv~, ~field.npz~ and even ~references.bib~.
+The file ~manifest.json~ has the checksums for this particular run.
+I pick the ones I want in the manual and put their sums in
+~figures.pin~.
+
+I find it mildly amusing that after all this, as far as the
+documentation is concerned, I am back to
+
+#+begin_src rst
+.. figure:: /_figures/methods/cycloaddition-web.png
+#+end_src
 * Footnotes
 
 # Local Variables:
