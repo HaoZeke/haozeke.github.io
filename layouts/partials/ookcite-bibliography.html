@@ -10,7 +10,7 @@
       {{- $entries := findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` .Content -}}
       {{- $count = len $entries -}}
       {{- range $entry := $entries -}}
-        {{- with findRESubmatch `(?im)^ +doi = \{(10\.[^{}\s]+)\},?\r?$` $entry 1 -}}
+        {{- with findRESubmatch `(?im)^ +doi = \{(10(?:\.\d+)?/[^{}\s]+)\},?\r?$` $entry 1 -}}
           {{- $doi := lower (index . 0 1) -}}
           {{- /* The public export can contain long abstracts and service metadata. */ -}}
           {{- $bib := replaceRE `(?m)^  (abstract|affiliation|cited_by_count|oo_\w+) = .*\n` "" $entry -}}
