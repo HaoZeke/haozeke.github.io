@@ -1,0 +1,8 @@
+{{- /* A post opts in through the public collection link in its reading list. */ -}}
+{{- $token := "" -}}
+{{- if and .IsPage (eq .Section "posts") -}}
+  {{- with findRESubmatch `<a\s+href="https://ookcite\.turtletech\.us/shared/([A-Za-z0-9_-]{6,64})/?"` .Content 1 -}}
+    {{- $token = index . 0 1 -}}
+  {{- end -}}
+{{- end -}}
+{{- return $token -}}

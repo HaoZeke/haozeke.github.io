@@ -30,9 +30,6 @@
             {{- if .Site.Params.Plausible }}
                 <span>Analytics by <a href="https://plausible.io/" target="_blank" rel="noopener noreferrer">Plausible</a></span>
             {{- end }}
-            {{- if .Site.Params.Antics }}
-                <a href="https://antics.turtletech.us/" style="display:inline-flex;align-items:center;min-height:44px"><img src="https://snapper.turtletech.us/antics-badge.svg" width="172" height="36" alt="Stats by Antics" referrerpolicy="no-referrer" loading="lazy"></a>
-            {{- end }}
             {{- if not .Site.Params.DisableTurtleTechAttribution }}
                 <span class="footer__brand">
                     <span>provided by</span>
@@ -42,12 +39,22 @@
             {{- end }}
         </p>
         {{- end }}
-        {{- if .Site.Params.Snapper }}
-        <p class="footer__line footer__sembr" style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0.6rem">
-            <a href="https://snapper.turtletech.us/community/" style="display:inline-flex;align-items:center;min-height:44px"><img src="https://snapper.turtletech.us/snapper-badge.svg" width="172" height="36" alt="Read with Snapper" referrerpolicy="no-referrer" loading="lazy"></a>
-            {{- if in .Content "ookcite.turtletech.us/shared/" }}
-              <a href="https://ookcite.turtletech.us/" style="display:inline-flex;align-items:center;min-height:44px"><img src="https://snapper.turtletech.us/ookcite-badge.svg" width="172" height="36" alt="Cite with OokCite" referrerpolicy="no-referrer" loading="lazy"></a>
+        {{- if not .Site.Params.DisableTurtleTechAttribution }}
+        {{- $ookcite := "https://ookcite.turtletech.us/" }}
+        {{- with partial "ookcite-token.html" . }}{{ $ookcite = printf "%sshared/%s" $ookcite . }}{{ end }}
+        <nav class="site-services" aria-label="Site tools">
+            <a href="{{ $ookcite }}"><img src="/img/services/ookcite.svg" width="172" height="36" alt="Cite with OokCite" loading="lazy"></a>
+            <a href="https://meerkat.turtletech.us/"><img src="/img/services/meerkat.svg" width="188" height="36" alt="Tracked with Meerkat" loading="lazy"></a>
+            {{- if .Site.Params.Snapper }}
+            <a href="https://snapper.turtletech.us/community/"><img src="/img/services/snapper.svg" width="172" height="36" alt="Read with Snapper" loading="lazy"></a>
             {{- end }}
+            {{- if .Site.Params.Antics }}
+            <a href="https://antics.turtletech.us/"><img src="/img/services/antics.svg" width="172" height="36" alt="Stats by Antics" loading="lazy"></a>
+            {{- end }}
+        </nav>
+        {{- end }}
+        {{- if .Site.Params.Snapper }}
+        <p class="footer__line footer__sembr">
             <button type="button" class="sembr-toggle" aria-pressed="false" title="Toggle semantic line breaks (one sentence per line)">semantic line breaks: <span class="sembr-state">off</span></button>
         </p>
         {{- end }}
