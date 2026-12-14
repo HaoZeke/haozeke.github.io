@@ -1,0 +1,169 @@
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="{{ if .Params.author }}{{ if reflect.IsSlice .Params.author }}{{ delimit .Params.author ", " }}{{ else }}{{ .Params.author }}{{ end }}{{ else }}{{ range site.Params.Author }}{{ . }} {{ end }}{{ end }}">
+{{- $metaDesc := "" -}}
+{{- with or .Description .Summary site.Params.description site.Params.summary -}}
+{{- $metaDesc = . | plainify | htmlUnescape | replaceRE `\s+#\s+` " " | replaceRE `\s+#$` "" | replaceRE `\s+` " " | strings.TrimSpace | truncate 155 -}}
+{{- end -}}
+<meta name="description" content="{{ $metaDesc }}" />
+{{- $kw := site.Params.keywords -}}
+{{- if .Params.tags -}}{{- $kw = printf "%s, %s" $kw (delimit .Params.tags ", ") -}}{{- end -}}
+{{- with $kw }}
+<meta name="keywords" content="{{ . }}" />
+{{- end }}
+{{- with site.Params.themeColor }}
+<meta name="theme-color" content="{{ . }}" />
+{{- end }}
+<link rel="canonical" href="{{ .Permalink }}" />
+{{ hugo.Generator }}
+{{ block "title" . }}
+<title>
+    {{ if .IsHome }}
+    {{ site.Title }} {{ with site.Params.Subtitle }} — {{ . }} {{ end }}
+    {{ else }}
+    {{ .Title }} :: {{ site.Title }} {{ with site.Params.Subtitle }} — {{ . }}{{ end }}
+    {{ end }}
+</title>
+{{ end }}
+
+<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+{{- if .Site.Params.littlefoot }}
+<link rel="preconnect" href="https://unpkg.com">
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+{{- end }}
+{{- if or .Site.Params.Prism .Site.Params.Codefold (and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch")) }}
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+{{- end }}
+{{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") .Site.Params.Algolia.appID }}
+<link rel="preconnect" href="https://{{ .Site.Params.Algolia.appID | lower }}-dsn.algolia.net" crossorigin>
+{{- end }}
+<link href="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/3.2.1/css/flag-icon.min.css" rel="stylesheet"
+      type="text/css">
+
+{{- if .Site.Params.littlefoot }}
+<link rel="stylesheet" href="https://unpkg.com/littlefoot/dist/littlefoot.css" />
+{{- end}}
+
+{{ $options := (dict "targetPath" "main.css" "outputStyle" "compressed" "enableSourceMap" true "transpiler" "dartsass" "vars" site.Params.style) }}
+{{ $style := resources.Get "scss/main.scss" |  css.Sass $options | css.PostCSS (dict "config" "config/postcss.config.js") | resources.Minify | resources.Fingerprint }}
+<link rel="stylesheet" href="{{ $style.RelPermalink }}">
+
+{{ range $val := site.Params.customCSS }}
+{{ if gt (len $val) 0 }}
+<link rel="stylesheet" type="text/css" href="{{ $val }}">
+{{ end }}
+{{ end }}
+
+{{- if site.Params.Prism }}
+<link href="https://cdn.jsdelivr.net/npm/prismjs@1.20.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+{{- end}}
+
+{{ if site.Params.Webmention }}
+    <link rel="webmention" href="{{ site.Params.Webmention.webmention }}" />
+    <link rel="pingback" href="{{ site.Params.Webmention.pingback }}" />
+{{ end }}
+
+{{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") }}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@docsearch/css@3" />
+{{- end }}
+
+{{- partial "favicons.html" . }}
+
+{{- $img := "" -}}
+{{- $hasPageImg := false -}}
+{{- with .Params.images -}}
+{{- $img = index . 0 | absURL -}}
+{{- $hasPageImg = true -}}
+{{- else -}}
+{{- with site.Params.images -}}
+{{- $img = index . 0 | absURL -}}
+{{- end -}}
+{{- end -}}
+{{- $metaTitle := cond .IsHome site.Title (.Title | plainify) -}}
+{{- $imgAlt := cond $hasPageImg $metaTitle site.Title -}}
+{{- $twitterCard := cond $hasPageImg "summary_large_image" "summary" -}}
+
+<meta itemprop="name" content="{{ $metaTitle }}">
+<meta itemprop="description" content="{{ $metaDesc }}">
+{{- if not .PublishDate.IsZero }}
+<meta itemprop="datePublished" content="{{ .PublishDate.Format "2006-01-02T15:04:05Z07:00" }}">
+{{- end }}
+{{- if not .Lastmod.IsZero }}
+<meta itemprop="dateModified" content="{{ .Lastmod.Format "2006-01-02T15:04:05Z07:00" }}">
+{{- end }}
+{{- with $img }}
+<meta itemprop="image" content="{{ . }}">
+{{- end }}
+
+{{- if .IsHome }}
+<script type="application/ld+json">
+{{- $schema := dict "@context" "https://schema.org" "@type" "WebSite" "name" site.Title "url" .Permalink "description" $metaDesc "publisher" (dict "@type" "Person" "name" "Rohit Goswami" "url" "https://rgoswami.me") -}}
+{{- with $img }}{{ $schema = merge $schema (dict "image" .) }}{{ end }}
+{{ $schema | jsonify | safeJS }}
+</script>
+{{- else if and .IsPage (or (eq .Section "posts") (eq .Type "posts")) }}
+<script type="application/ld+json">
+{{- $schema := dict "@context" "https://schema.org" "@type" "BlogPosting" "headline" (.Title | plainify) "description" $metaDesc "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "datePublished" (.PublishDate.Format "2006-01-02T15:04:05Z07:00") "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00") "author" (dict "@type" "Person" "name" "Rohit Goswami" "url" "https://rgoswami.me") -}}
+{{- with $img }}{{ $schema = merge $schema (dict "image" .) }}{{ end }}
+{{ $schema | jsonify | safeJS }}
+</script>
+{{- end }}
+
+{{- if not site.Params.isTheme }}
+<meta property="og:url" content="{{ .Permalink }}" />
+<meta property="og:site_name" content="{{ site.Title }}" />
+<meta property="og:title" content="{{ $metaTitle }}" />
+<meta property="og:description" content="{{ $metaDesc }}" />
+<meta property="og:locale" content="{{ site.Language.Lang }}" />
+<meta property="og:type" content="{{ if .IsPage }}article{{ else }}website{{ end }}" />
+{{- if .IsPage }}
+{{- $ogSection := .Section -}}
+{{- with .Params.categories }}{{- $ogSection = index . 0 -}}{{- end -}}
+{{- with $ogSection }}
+<meta property="article:section" content="{{ . }}" />
+{{- end }}
+{{- if not .PublishDate.IsZero }}
+<meta property="article:published_time" content="{{ .PublishDate.Format "2006-01-02T15:04:05Z07:00" }}" />
+{{- end }}
+{{- if not .Lastmod.IsZero }}
+<meta property="article:modified_time" content="{{ .Lastmod.Format "2006-01-02T15:04:05Z07:00" }}" />
+{{- end }}
+{{- range .Params.tags }}
+<meta property="article:tag" content="{{ . }}" />
+{{- end }}
+{{- end }}
+{{- with $img }}
+<meta property="og:image" content="{{ . }}" />
+<meta property="og:image:alt" content="{{ $imgAlt }}" />
+{{- end }}
+{{- end }}
+
+<meta name="twitter:card" content="{{ $twitterCard }}" />
+<meta name="twitter:title" content="{{ $metaTitle }}" />
+<meta name="twitter:description" content="{{ $metaDesc }}" />
+{{- with $img }}
+<meta name="twitter:image" content="{{ . }}" />
+<meta name="twitter:image:alt" content="{{ $imgAlt }}" />
+{{- end }}
+
+{{- $pageRSS := .OutputFormats.Get "rss" -}}
+{{- with $pageRSS -}}
+    {{ printf `<link rel="%s" type="%s" href="%s" title="%s" />` .Rel .MediaType.Type .Permalink site.Title | safeHTML }}
+{{- end -}}
+{{- with site.Home.OutputFormats.Get "rss" -}}
+    {{- if not $pageRSS -}}
+    {{ printf `<link rel="%s" type="%s" href="%s" title="%s" />` .Rel .MediaType.Type .Permalink site.Title | safeHTML }}
+    {{- else if ne .Permalink $pageRSS.Permalink -}}
+    {{ printf `<link rel="%s" type="%s" href="%s" title="%s" />` .Rel .MediaType.Type .Permalink site.Title | safeHTML }}
+    {{- end -}}
+{{- end -}}
+
+{{ if .OutputFormats.Get "json" }}
+<link href="{{ if .OutputFormats.Get "json" }}{{ site.BaseURL }}feed.json{{ end }}" rel="alternate"
+    type="application/json" title="{{ site.Title }}" />
+{{ end }}
+
+{{- if templates.Exists "partials/extra-head.html" -}}
+    {{ partial "extra-head.html" . }}
+{{- end }}
