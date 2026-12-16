@@ -11,16 +11,19 @@
 {{ $secureJS := $bundle | resources.Concat "bundle.js" | resources.Minify | resources.Fingerprint "sha512" }}
 <script src="{{ $secureJS.RelPermalink }}" defer></script>
 
-{{- if .Site.Params.littlefoot }}
-<script src="https://unpkg.com/littlefoot/dist/littlefoot.js"></script>
+{{- $hasFootnotes := or (in .Content "footnote-ref") (in .RawContent "[^") -}}
+{{- if and .Site.Params.littlefoot $hasFootnotes }}
+<script src="https://cdn.jsdelivr.net/npm/littlefoot@4.1.2/dist/littlefoot.js" defer></script>
 <script>
-  littlefoot.default({
-    activateOnHover: true,
-    dismissOnUnhover: true,
-    hoverDelay: 250,
-  })
+  document.addEventListener("DOMContentLoaded", function () {
+    littlefoot.default({
+      activateOnHover: true,
+      dismissOnUnhover: true,
+      hoverDelay: 250,
+    });
+  });
 </script>
-{{- end}}
+{{- end }}
 
 {{- if .Site.Params.MicrosoftClarity }}
 <script type="text/javascript">

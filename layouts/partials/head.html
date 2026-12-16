@@ -19,31 +19,33 @@
 {{ block "title" . }}
 <title>
     {{ if .IsHome }}
-    {{ site.Title }} {{ with site.Params.Subtitle }} — {{ . }} {{ end }}
+    {{ site.Title }} {{ with site.Params.Subtitle }} - {{ . }} {{ end }}
     {{ else }}
-    {{ .Title }} :: {{ site.Title }} {{ with site.Params.Subtitle }} — {{ . }}{{ end }}
+    {{ .Title }} :: {{ site.Title }} {{ with site.Params.Subtitle }} - {{ . }}{{ end }}
     {{ end }}
 </title>
 {{ end }}
 
+{{- $hasFootnotes := or (in .Content "footnote-ref") (in .RawContent "[^") -}}
+{{- $useLittlefoot := and .Site.Params.littlefoot $hasFootnotes -}}
+{{- if .IsTranslated }}
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-{{- if .Site.Params.littlefoot }}
-<link rel="preconnect" href="https://unpkg.com">
-<link rel="preconnect" href="https://unpkg.com" crossorigin>
 {{- end }}
-{{- if or .Site.Params.Prism .Site.Params.Codefold (and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch")) }}
+{{- if or $useLittlefoot .Site.Params.Prism .Site.Params.Codefold (and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch")) }}
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 {{- end }}
 {{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") .Site.Params.Algolia.appID }}
 <link rel="preconnect" href="https://{{ .Site.Params.Algolia.appID | lower }}-dsn.algolia.net" crossorigin>
 {{- end }}
+{{- if .IsTranslated }}
 <link href="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/3.2.1/css/flag-icon.min.css" rel="stylesheet"
       type="text/css">
+{{- end }}
 
-{{- if .Site.Params.littlefoot }}
-<link rel="stylesheet" href="https://unpkg.com/littlefoot/dist/littlefoot.css" />
-{{- end}}
+{{- if $useLittlefoot }}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/littlefoot@4.1.2/dist/littlefoot.css" />
+{{- end }}
 
 {{ $options := (dict "targetPath" "main.css" "outputStyle" "compressed" "enableSourceMap" true "transpiler" "dartsass" "vars" site.Params.style) }}
 {{ $style := resources.Get "scss/main.scss" |  css.Sass $options | css.PostCSS (dict "config" "config/postcss.config.js") | resources.Minify | resources.Fingerprint }}
@@ -96,16 +98,22 @@
 <meta itemprop="image" content="{{ . }}">
 {{- end }}
 
+{{- $personID := "https://research.rgoswami.me/#person" -}}
+{{- $sameAs := slice "https://rgoswami.me/" "https://research.rgoswami.me/" "https://orcid.org/0000-0002-2393-8056" "https://github.com/HaoZeke" "https://scholar.google.com/citations?user=36gIdJMAAAAJ" "https://bsky.app/profile/rgoswami.me" -}}
+{{- $person := dict "@type" "Person" "@id" $personID "name" "Rohit Goswami" "url" "https://research.rgoswami.me/" "identifier" "https://orcid.org/0000-0002-2393-8056" "sameAs" $sameAs -}}
 {{- if .IsHome }}
 <script type="application/ld+json">
-{{- $schema := dict "@context" "https://schema.org" "@type" "WebSite" "name" site.Title "url" .Permalink "description" $metaDesc "publisher" (dict "@type" "Person" "name" "Rohit Goswami" "url" "https://rgoswami.me") -}}
-{{- with $img }}{{ $schema = merge $schema (dict "image" .) }}{{ end }}
+{{- $website := dict "@type" "WebSite" "name" site.Title "url" .Permalink "description" $metaDesc "sameAs" $sameAs "publisher" (dict "@id" $personID) -}}
+{{- with $img }}{{ $website = merge $website (dict "image" .) }}{{ end }}
+{{- $schema := dict "@context" "https://schema.org" "@graph" (slice $website $person) -}}
 {{ $schema | jsonify | safeJS }}
 </script>
 {{- else if and .IsPage (or (eq .Section "posts") (eq .Type "posts")) }}
 <script type="application/ld+json">
-{{- $schema := dict "@context" "https://schema.org" "@type" "BlogPosting" "headline" (.Title | plainify) "description" $metaDesc "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "datePublished" (.PublishDate.Format "2006-01-02T15:04:05Z07:00") "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00") "author" (dict "@type" "Person" "name" "Rohit Goswami" "url" "https://rgoswami.me") -}}
-{{- with $img }}{{ $schema = merge $schema (dict "image" .) }}{{ end }}
+{{- $author := dict "@type" "Person" "@id" $personID "name" "Rohit Goswami" "url" "https://research.rgoswami.me/" "sameAs" $sameAs -}}
+{{- $posting := dict "@type" "BlogPosting" "headline" (.Title | plainify) "description" $metaDesc "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "datePublished" (.PublishDate.Format "2006-01-02T15:04:05Z07:00") "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00") "author" $author -}}
+{{- with $img }}{{ $posting = merge $posting (dict "image" .) }}{{ end }}
+{{- $schema := dict "@context" "https://schema.org" "@graph" (slice $posting $person) -}}
 {{ $schema | jsonify | safeJS }}
 </script>
 {{- end }}
