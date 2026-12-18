@@ -65,6 +65,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
 
+      - name: Install Rust for the Snapper WebAssembly build
+        uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
+        with:
+          version: v0.15.0
+
+      - name: Build the Snapper WebAssembly formatter
+        # Pinned source release, sha256 checked. Nothing is committed.
+        run: bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm
+
       - name: Fetch Bot Metrics
         run: |
           git fetch origin bot-metrics:bot-metrics || true
