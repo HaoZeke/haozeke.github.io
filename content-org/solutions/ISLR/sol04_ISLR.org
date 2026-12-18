@@ -16,9 +16,7 @@
   :CUSTOM_ID: chapter-vi---linear-model-selection-and-regularization
   :END:
 
-All the questions are as per the
-[[https://www.statlearning.com/][ISL seventh
-printing of the First edition]][fn:1].
+All the questions are as per the [[https://www.statlearning.com/][ISL seventh printing of the First edition]][fn:1].
 
 ** Common
    :PROPERTIES:
@@ -32,8 +30,8 @@ package[fn:2].
   #install.packages("mlr3","data.table","mlr3viz","mlr3learners")
 #+END_SRC
 
-Actually for =R= version =3.6.2=, the steps to get it working were a bit
-more involved.
+Actually for =R= version =3.6.2=, the steps to get it working were a bit more
+involved.
 
 Load =ISLR= and other libraries.
 
@@ -49,38 +47,37 @@ Load =ISLR= and other libraries.
   :CUSTOM_ID: question-6.8---page-262
   :END:
 
-In this exercise, we will generate simulated data, and will then use
-this data to perform best subset selection.
+In this exercise, we will generate simulated data, and will then use this data
+to perform best subset selection.
 
-*(a)* Use the =rnorm()=function to generate a predictor $X$ of length
-$n = 100$, as well as a noise vector $\eta$ of length $n = 100$.
+*(a)* Use the =rnorm()=function to generate a predictor $X$ of length $n = 100$,
+as well as a noise vector $\eta$ of length $n = 100$.
 
-*(b)* Generate a response vector $Y$ of length $n = 100$ according to
-the model $$Y = \beta_0 + \beta_1X + \beta2X^2 + \beta_3X^3 + \eta$$,
-where $\beta_{0}$ , $\beta_{1}$, $\beta_{2}$, and $\beta_{3}$ are
-constants of your choice.
+*(b)* Generate a response vector $Y$ of length $n = 100$ according to the model $$Y = \beta_0 + \beta_1X + \beta2X^2 + \beta_3X^3 + \eta$$,
+where $\beta_{0}$ , $\beta_{1}$, $\beta_{2}$, and $\beta_{3}$ are constants of
+your choice.
 
-*(c)* Use the =regsubsets()= function to perform best subset selection
-in order to choose the best model containing the predictors $X$,
-$X^{2}$, ..., $X^{10}$. What is the best model obtained according to
-$C_p$ , BIC, and adjusted $R^2$ ? Show some plots to provide evidence
-for your answer, and report the coefficients of the best model obtained.
-Note you will need to use the =data.frame()= function to create a single
-data set containing both $X$ and $Y$.
+*(c)* Use the =regsubsets()= function to perform best subset selection in order
+to choose the best model containing the predictors $X$, $X^{2}$, ..., $X^{10}$.
+What is the best model obtained according to $C_p$ , BIC, and adjusted $R^2$ ?
+Show some plots to provide evidence for your answer, and report the coefficients
+of the best model obtained.
+Note you will need to use the =data.frame()= function to create a single data
+set containing both $X$ and $Y$.
 
-*(d)* Repeat (c), using forward stepwise selection and also using
-backwards stepwise selection. How does your answer compare to the
-results in (c)?
+*(d)* Repeat (c), using forward stepwise selection and also using backwards
+stepwise selection.
+How does your answer compare to the results in (c)?
 
-*(e)* Now fit a lasso model to the simulated data, again using $X$,
-$X^{2}$, ..., $X^{10}$ as predictors. Use cross-validation to select the
-optimal value of $\lambda$. Create plots of the cross-validation error
-as a function of $\lambda$. Report the resulting coefficient estimates,
-and discuss the results obtained.
+*(e)* Now fit a lasso model to the simulated data, again using $X$, $X^{2}$,
+..., $X^{10}$ as predictors.
+Use cross-validation to select the optimal value of $\lambda$.
+Create plots of the cross-validation error as a function of $\lambda$.
+Report the resulting coefficient estimates, and discuss the results obtained.
 
-*(f)* Now generate a response vector Y according to the model
-$$Y = \beta_{0} + \beta_{7}X^{7} + \eta,$$ and perform best subset
-selection and the lasso. Discuss the results obtained.
+*(f)* Now generate a response vector Y according to the model $$Y = \beta_{0} + \beta_{7}X^{7} + \eta,$$
+and perform best subset selection and the lasso.
+Discuss the results obtained.
 
 ** Answer
    :PROPERTIES:
@@ -416,8 +413,8 @@ We might want to take a look at these.
 
 [[file:/islr/sol4/unnamed-chunk-17-1.png]]
 
-In spite of some slight variations, overall all methods converge to the
-same =best= set of parameters, that of the third model.
+In spite of some slight variations, overall all methods converge to the same
+=best= set of parameters, that of the third model.
 
 *** e) LASSO and Cross Validation
     :PROPERTIES:
@@ -887,50 +884,52 @@ Or in its more native look,
 
 [[file:/islr/sol4/unnamed-chunk-30-1.png]]
 
-Clearly, the LASSO model has correctly reduced the model down to the
-correct single variable form, though best subset seems to suggest using
-more predictors, their coefficients are low enough to recognize that
-they are noise.
+Clearly, the LASSO model has correctly reduced the model down to the correct
+single variable form, though best subset seems to suggest using more predictors,
+their coefficients are low enough to recognize that they are noise.
 
 * Question 6.9 - Page 263
   :PROPERTIES:
   :CUSTOM_ID: question-6.9---page-263
   :END:
 
-In this exercise, we will predict the number of applications received
-using the other variables in the =College= data set.
+In this exercise, we will predict the number of applications received using the
+other variables in the =College= data set.
 
 *(a)* Split the data set into a training set and a test set.
 
-*(b)* Fit a linear model using least squares on the training set, and
-report the test error obtained.
+*(b)* Fit a linear model using least squares on the training set, and report the
+test error obtained.
 
-*(c)* Fit a ridge regression model on the training set, with $\lambda$
-chosen by cross-validation. Report the test error obtained.
+*(c)* Fit a ridge regression model on the training set, with $\lambda$ chosen by
+cross-validation.
+Report the test error obtained.
 
 *(d)* Fit a lasso model on the training set, with $\lambda$ chosen by
-crossvalidation. Report the test error obtained, along with the number
-of non-zero coefficient estimates.
+crossvalidation.
+Report the test error obtained, along with the number of non-zero coefficient
+estimates.
 
-*(e)* Fit a PCR model on the training set, with $M$ chosen by
-crossvalidation. Report the test error obtained, along with the value of
-$M$ selected by cross-validation.
+*(e)* Fit a PCR model on the training set, with $M$ chosen by crossvalidation.
+Report the test error obtained, along with the value of $M$ selected by
+cross-validation.
 
-*(f)* Fit a PLS model on the training set, with M chosen by
-crossvalidation. Report the test error obtained, along with the value of
-M selected by cross-validation.
+*(f)* Fit a PLS model on the training set, with M chosen by crossvalidation.
+Report the test error obtained, along with the value of M selected by
+cross-validation.
 
-*(g)* Comment on the results obtained. How accurately can we predict the
-number of college applications received? Is there much difference among
-the test errors resulting from these five approaches?
+*(g)* Comment on the results obtained.
+How accurately can we predict the number of college applications received?
+Is there much difference among the test errors resulting from these five
+approaches?
 
 ** Answer
    :PROPERTIES:
    :CUSTOM_ID: answer-1
    :END:
 
-We will use the =caret= package, since at the moment, =mlr3= does not
-have learners for =PCR= and =PLS=.
+We will use the =caret= package, since at the moment, =mlr3= does not have
+learners for =PCR= and =PLS=.
 
 #+BEGIN_SRC R
   colDat<-ISLR::College
@@ -1015,8 +1014,8 @@ have learners for =PCR= and =PLS=.
   ##          78          65         173          61         744          81
 #+END_EXAMPLE
 
-Clearly, there are no psuedo-factors which might have been converted at
-this stage.
+Clearly, there are no psuedo-factors which might have been converted at this
+stage.
 
 *** a) Train-Test split
     :PROPERTIES:
@@ -1086,9 +1085,8 @@ this stage.
   ## 1071.6360025    0.9017032  625.7827996
 #+END_EXAMPLE
 
-Do note that the
-[[https://topepo.github.io/caret/measuring-performance.html#measures-for-regression][metrics
-are calculated]] in a manner to ensure no negative values are obtained.
+Do note that the [[https://topepo.github.io/caret/measuring-performance.html#measures-for-regression][metrics are calculated]]
+in a manner to ensure no negative values are obtained.
 
 *** c) Ridge regression with CV for λ
     :PROPERTIES:
@@ -1410,8 +1408,8 @@ are calculated]] in a manner to ensure no negative values are obtained.
 - Given the tighter spread of =PLS=, it seems more reliable than =PCR=
 - =Ridge= is just poor in every way
 - =OLS= does well, but it also has a worrying outlier
-- =LASSO= appears to be doing alright as well We also have kept track of
-  the performance on the =test_set=
+- =LASSO= appears to be doing alright as well We also have kept track of the
+  performance on the =test_set=
 
 We might want to see the variable significance values as well.
 
@@ -1431,39 +1429,39 @@ We might want to see the variable significance values as well.
   :CUSTOM_ID: question-6.10---pages-263-264
   :END:
 
-We have seen that as the number of features used in a model increases,
-the training error will necessarily decrease, but the test error may
-not. We will now explore this in a simulated data set.
+We have seen that as the number of features used in a model increases, the
+training error will necessarily decrease, but the test error may not.
+We will now explore this in a simulated data set.
 
-*(a)* Generate a data set with $p = 20$ features, $n = 1,000$
-observations, and an associated quantitative response vector generated
-according to the model $$Y = X\beta + \eta,$$ where $\beta$ has some
-elements that are exactly equal to zero.
+*(a)* Generate a data set with $p = 20$ features, $n = 1,000$ observations, and
+an associated quantitative response vector generated according to the model $$Y = X\beta + \eta,$$
+where $\beta$ has some elements that are exactly equal to zero.
 
-*(b)* Split your data set into a training set containing $100$
-observations and a test set containing $900$ observations.
+*(b)* Split your data set into a training set containing $100$ observations and
+a test set containing $900$ observations.
 
-*(c)* Perform best subset selection on the training set, and plot the
-training set MSE associated with the best model of each size.
+*(c)* Perform best subset selection on the training set, and plot the training
+set MSE associated with the best model of each size.
 
 *(d)* Plot the test set MSE associated with the best model of each size.
 
-*(e)* For which model size does the test set MSE take on its minimum
-value? Comment on your results. If it takes on its minimum value for a
-model containing only an intercept or a model containing all of the
-features, then play around with the way that you are generating the data
-in (a) until you come up with a scenario in which the test set MSE is
-minimized for an intermediate model size.
+*(e)* For which model size does the test set MSE take on its minimum value?
+Comment on your results.
+If it takes on its minimum value for a model containing only an intercept or a
+model containing all of the features, then play around with the way that you are
+generating the data in (a) until you come up with a scenario in which the test
+set MSE is minimized for an intermediate model size.
 
-*(f)* How does the model at which the test set MSE is minimized compare
-to the true model used to generate the data? Comment on the coefficient
-values.
+*(f)* How does the model at which the test set MSE is minimized compare to the
+true model used to generate the data?
+Comment on the coefficient values.
 
 *(g)* Create a plot displaying
-$\sqrt{\Sum_{j=1}^{p}(\beta_{j}-\hat{\beta}_{j}^{r})^{2}}$ for a range
-of values of $r$, where $\hat{\beta}_{j}^{r}$ is the $j$th coefficient
-estimate for the best model containing $r$ coefficients. Comment on what
-you observe. How does this compare to the test MSE plot from (d)?
+$\sqrt{\Sum_{j=1}^{p}(\beta_{j}-\hat{\beta}_{j}^{r})^{2}}$ for a range of values
+of $r$, where $\hat{\beta}_{j}^{r}$ is the $j$th coefficient estimate for the
+best model containing $r$ coefficients.
+Comment on what you observe.
+How does this compare to the test MSE plot from (d)?
 
 ** Answer
    :PROPERTIES:
@@ -1901,8 +1899,7 @@ you observe. How does this compare to the test MSE plot from (d)?
     :CUSTOM_ID: d-test-mse-for-best-models
     :END:
 
-- All the models have the same R² but Ridge does the worst followed by
-  LASSO
+- All the models have the same R² but Ridge does the worst followed by LASSO
 
 For the rest of the question, we will consider the =OLS= model.
 
@@ -2000,11 +1997,11 @@ We might want to take a look at these.
 
 [[file:/islr/sol4/unnamed-chunk-80-1.png]]
 
-It would appear that 16 variables would be a good bet. We note that the
-lasso model did void out 4 parameters, namely x₁,x₃,x₁₃ and x₁₇.
+It would appear that 16 variables would be a good bet.
+We note that the lasso model did void out 4 parameters, namely x₁,x₃,x₁₃ and
+x₁₇.
 
-Lets take a quick look at the various model variable significance
-values.
+Lets take a quick look at the various model variable significance values.
 
 #+BEGIN_SRC R
   lgp<-linCol %>% varImp %>% ggplot + ggtitle("OLS Variable Importance")
@@ -2022,9 +2019,9 @@ values.
     :CUSTOM_ID: e-model-size
     :END:
 
-The test set numeric minimum RMSE is a tie between OLS and PCR, and this
-was achieved for the (effective) 16 variable OLS model, as well as the
-18 variable PCR model.
+The test set numeric minimum RMSE is a tie between OLS and PCR, and this was
+achieved for the (effective) 16 variable OLS model, as well as the 18 variable
+PCR model.
 
 *** f) Best model
     :PROPERTIES:
@@ -2132,18 +2129,18 @@ We see that the coefficients are pretty similar.
 
 We will now try to predict per capita crime rate in the Boston data set.
 
-*(a)* Try out some of the regression methods explored in this chapter,
-such as best subset selection, the lasso, ridge regression, and PCR.
+*(a)* Try out some of the regression methods explored in this chapter, such as
+best subset selection, the lasso, ridge regression, and PCR.
 Present and discuss results for the approaches that you consider.
 
-*(b)* Propose a model (or set of models) that seem to perform well on
-this data set, and justify your answer. Make sure that you are
-evaluating model performance using validation set error,
-crossvalidation, or some other reasonable alternative, as opposed to
-using training error.
+*(b)* Propose a model (or set of models) that seem to perform well on this data
+set, and justify your answer.
+Make sure that you are evaluating model performance using validation set error,
+crossvalidation, or some other reasonable alternative, as opposed to using
+training error.
 
-*(c)* Does your chosen model involve all of the features in the data
-set? Why or why not?
+*(c)* Does your chosen model involve all of the features in the data set?
+Why or why not?
 
 ** Answer
    :PROPERTIES:
@@ -2450,8 +2447,7 @@ set? Why or why not?
   mGrid <- expand.grid(ncomp=seq(from=1,to=20,length=10))
 #+END_SRC
 
-- All the models have the same R² but Ridge does the worst followed by
-  LASSO
+- All the models have the same R² but Ridge does the worst followed by LASSO
 
 For the rest of the question, we will consider the =OLS= model.
 
@@ -2514,11 +2510,11 @@ We might want to take a look at these.
 
 [[file:/islr/sol4/unnamed-chunk-104-1.png]]
 
-It would appear that 16 variables would be a good bet. We note that the
-lasso model did void out 4 parameters, namely x₁,x₃,x₁₃ and x₁₇.
+It would appear that 16 variables would be a good bet.
+We note that the lasso model did void out 4 parameters, namely x₁,x₃,x₁₃ and
+x₁₇.
 
-Lets take a quick look at the various model variable significance
-values.
+Lets take a quick look at the various model variable significance values.
 
 #+BEGIN_SRC R
   lgp<-linCol %>% varImp %>% ggplot + ggtitle("OLS Variable Importance")
@@ -2534,11 +2530,11 @@ values.
     :CUSTOM_ID: b-propose-a-model
     :END:
 
-- Given the data and plots, I would probably end up using the Ridge
-  regression model
+- Given the data and plots, I would probably end up using the Ridge regression
+  model
 
-- Clearly, LASSO is not working very well since it seems to have taken
-  mainly 3 variables, one of which is largely categorical (9 levels)
+- Clearly, LASSO is not working very well since it seems to have taken mainly 3
+  variables, one of which is largely categorical (9 levels)
 
 *** c) Model properties
     :PROPERTIES:
@@ -2792,14 +2788,12 @@ values.
 
 [[file:/islr/sol4/unnamed-chunk-120-1.png]]
 
-None of these models are actually any good apparently, given that we
-have an R² of 0.3619974 for the L2 regularization and 0.3693364 for the
-L1.
+None of these models are actually any good apparently, given that we have an R²
+of 0.3619974 for the L2 regularization and 0.3693364 for the L1.
 
-[fn:1] James, G., Witten, D., Hastie, T., & Tibshirani, R. (2013). An
-       Introduction to Statistical Learning: with Applications in R.
-       Berlin, Germany: Springer Science & Business Media.
+[fn:1] James, G., Witten, D., Hastie, T., & Tibshirani, R. (2013).
+       An Introduction to Statistical Learning: with Applications in R. Berlin,
+       Germany: Springer Science & Business Media.
 
-[fn:2] Lang et al., (2019). mlr3: A modern object-oriented machine
-       learning framework in R. Journal of Open Source Software, 4(44),
-       1903, https://doi.org/10.21105/joss.01903
+[fn:2] Lang et al., (2019). mlr3: A modern object-oriented machine learning
+       framework in R. Journal of Open Source Software, 4(44), 1903, https://doi.org/10.21105/joss.01903
