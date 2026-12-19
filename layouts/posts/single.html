@@ -4,7 +4,7 @@
         <div class="hideTOC">
         <button id="tocTog" type="button" aria-expanded="false" aria-controls="sideTOC">Table of contents</button>
         <div id="sideTOC" class="sideTOC m-fadeOut">
-            {{ .TableOfContents }}
+            {{ replace .TableOfContents `id="TableOfContents"` `id="sideTableOfContents" aria-labelledby="tocTog"` 1 | safeHTML }}
         </div>
         </div>
     </aside>
@@ -48,8 +48,8 @@
             {{- if .Params.toc }}
                 <hr />
                 <aside id="toc" class="sidebar">
-                <div class="toc-title">{{ i18n "tableOfContents" }}</div>
-                    {{ .TableOfContents }}
+                <div id="tocTitle" class="toc-title">{{ i18n "tableOfContents" }}</div>
+                    {{ replace .TableOfContents `id="TableOfContents"` `id="TableOfContents" aria-labelledby="tocTitle"` 1 | safeHTML }}
                 </aside>
                 <hr />
             {{- end }}
