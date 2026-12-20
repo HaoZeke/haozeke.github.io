@@ -4939,6 +4939,7 @@ Having composed a bunch of these, I will of course try to somehow get ~nix~ up a
 CLOSED: [2020-08-18 Tue 16:18]
 :PROPERTIES:
 :EXPORT_FILE_NAME: ccon-tut-nix
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_BIBLIOGRAPHY: biblio/CarpentryCon2020.bib
 :EXPORT_HUGO_PANDOC_CITATIONS: t
@@ -4950,7 +4951,7 @@ Brief introduction to a nix based project workflow.
 ** Background
 For [[https://2020.carpentrycon.org/][CarpentryCon@Home 2020]], along with [[https://scholar.google.com/citations?user=mviv92EAAAAJ&hl=en][Amrita Goswami]], I am to prepare and deliver a workshop on "[[https://2020.carpentrycon.org/schedule/#session-10][Reproducible Environments with the Nix Packaging System]]". In particular, as a community of practice lesson, the focus is not on packaging (as is typical of most Nix tutorials) nor on the Nix expression language itself, but instead on the use of Nix as a replacement for virtual environments using ~mkShell~.
 ** Materials
-This is a Carpentries style single page lesson on setting up and working with Nix for reproducible environments. It was conceived to be a complimentary resource to the content of [[https://github.com/HaoZeke/CarpentryCon2020_Nix][this repository]], namely:
+This is a Carpentries style single page lesson on setting up and working with Nix for reproducible environments. It was conceived to be a complementary resource to the content of [[https://github.com/HaoZeke/CarpentryCon2020_Nix][this repository]], namely:
 - [[https://github.com/HaoZeke/CarpentryCon2020_Nix/blob/master/slides/nixPython/nixPython.pdf][Slides on Python packages with Nix]]
 - [[Nix with R and devtools][Nix with R and devtools]]
 - [[A Short Guide to Statistical Rethinking²][Statistical Rethinking and Nix]]
@@ -4958,23 +4959,30 @@ This is a Carpentries style single page lesson on setting up and working with Ni
 - [[https://www.youtube.com/watch?v=np6TPzME0aA][Session recording]]
 ** Ten seconds into Nix
 A few words to keep in mind, in no particular order.
-- Nix is based of good academic principles by @dolstraNixSafePolicyFree2004 and @dolstraNixOSPurelyFunctional2010
+- For the ideas behind Nix see @dolstraNixSafePolicyFree2004 and @dolstraNixOSPurelyFunctional2010
   + It has been used in large scientific projects for reproducibility (e.g. [[https://dseams.info][d-SEAMS]] of @goswamiDSEAMSDeferredStructural2020)
 - The Nix expression language is a *domain specific language*
   + Turing completeness is not a goal or a requirement
 - Can leverage binary caches
-  + Not _always_ true, only when installed in ~/nix~
+  + The store path needs to agree with the one used in the cache. More on
+    this in [[Local Nix without Root][my attempt at installing Nix on a cluster]].
 ** Setup
-For this particular tutorial, we will assume the standard Nix installation proceedure, that is, one where the installer has root access to create the initial ~/nix~ directory and set up the build users[fn:whynotsingle]. This follows directly from the [[https://nixos.org/nix/manual/#chap-installation][Nix Manual]]:
-#+BEGIN_SRC bash
-# You need root permissions for this!!!
-sh <(curl -L https://nixos.org/nix/install) --daemon
-#+END_SRC
-At this point we will also install the canonnical first package, the ~hello~ package, which simply outputs a friendly greeting.
-#+BEGIN_SRC bash
-nix-env -i hello
-#+END_SRC
-Note that the basic package search operation is ~nix search~ and it gives outputs which look like:
+For this tutorial I am assuming a [[https://nix.dev/manual/nix/latest/installation/installing-binary.html][multi-user installation]] of Nix[fn:whynotsingle]
+and a ~nixpkgs~ channel. I would check what I have managed to install
+before attempting to install anything else.
+
+#+begin_src bash
+nix-instantiate --find-file nixpkgs
+nix-shell -p hello --run hello
+#+end_src
+
+The first line tells me which copy of ~nixpkgs~ I am going to use. The
+second, rather more importantly, prints ~Hello, world!~. I can dispense
+with ~nix-env -i hello~ altogether.
+
+This is the output of ~nix search emacs~ from the workshop. With the
+~nix-command~ and ~flakes~ features enabled the corresponding [[https://nix.dev/manual/nix/latest/command-ref/new-cli/nix3-search.html][search]]
+is ~nix search nixpkgs emacs~. The rest of the lesson uses ~nix-shell~.
 
 #+DOWNLOADED: screenshot @ 2020-08-18 14:57:27
 #+caption: The ~nix search emacs~ output
@@ -4982,14 +4990,15 @@ Note that the basic package search operation is ~nix search~ and it gives output
 
 Though this is not bad by any standard, we will try to get a more interactive management tool.
 ** Basic Helpers
-The first few things to obtain are:
-- [[https://github.com/madjar/nox][nox]] :: This is a better package management helper
+These are the three utilities we used for the workshop in 2020. Only
+~niv~ is involved in producing the two files in the exercise below.
+- [[https://github.com/madjar/nox][nox]] :: An interactive search
 - [[https://github.com/nmattia/niv][niv]] :: For pinning dependencies as discussed later
 - [[https://github.com/target/lorri][lorri]] :: For working smoothly with project environments
 
 *** Exercise 1
 #+BEGIN_QUOTE
-Try installing these and use ~nox emacs~ to test the output
+Compare the result of searching for ~emacs~ with the ~nox~ output below.
 #+END_QUOTE
 
 #+DOWNLOADED: screenshot @ 2020-08-18 15:06:17
@@ -5002,10 +5011,9 @@ Nix works by searching a repository (local or online) of package derivations. In
 
 #+BEGIN_SRC bash
 # don't run this, it is a large repo
-git clone https://github.com/NixOS/nixpkgs.git $mynixdir
-# make changes..
-$EDITOR $nixpkgs/pkgs/applications/editors/emacs/default.nix
-nix-env -i emacs -f $nixpkgs
+nixpkgs="$PWD/nixpkgs"
+git clone --depth 1 https://github.com/NixOS/nixpkgs.git "$nixpkgs"
+nix-shell -I "nixpkgs=$nixpkgs" -p emacs --run 'emacs --version'
 #+END_SRC
 
 - This might serve as a way to mass modify the ~nixpkgs~ in a pinch
@@ -5024,9 +5032,14 @@ cd myFirstNix
 niv init
 niv update nixpkgs -b nixpkgs-unstable
 #+END_SRC
-At this stage your project should have the following structure:
+Commit /both/ ~nix/sources.nix~ and ~nix/sources.json~. If each of
+us were to run the last command on a different day we would be in the
+slightly peculiar position of having pinned two different versions of
+~nixpkgs~ for a lesson on reproducibility.
+
+From within ~myFirstNix~ we should see the following.
 #+BEGIN_SRC bash :exports both
-tree myFirstNix
+tree .
 #+END_SRC
 
 #+RESULTS:
@@ -5038,7 +5051,7 @@ tree myFirstNix
 | 1          | directory,   | 2 | files |
 We can now move on to the heart of this tutorial, the ~nix-shell~. In a nutshell, running ~nix-shell~ when there is a defined ~shell.nix~ will spawn a virtual environment with the nix packages requested.
 *** lorri and direnv
-Though we haven't as yet generated a ~shell.nix~ we should point out that writing one by hand will mean that we need to rebuild the enviroment when we make changes using ~nix-shell~ every time. A more elegant approach is to offload the rebuilding of the environment to ~lorri~ which also has a neat ~direnv~ integrration. Let's try that out.
+Though we haven't as yet generated a ~shell.nix~ we should point out that writing one by hand will mean that we need to rebuild the environment when we make changes using ~nix-shell~ every time. A more elegant approach is to offload the rebuilding of the environment to ~lorri~ which also has a neat ~direnv~ integration. Let's try that out.
 #+BEGIN_SRC bash :exports both
 cd myFirstNix
 lorri init
@@ -5365,56 +5378,65 @@ Tyson Whitehead from Compute Canada was kind enough to bring the folllowing addi
 The standard dive into Nix is based on building derivations and playing with language, which is in no means a bad one, just too long for the time allocated. The best way to get into Nix is to start using it for everything.
 
 ** Reading list
-Nix, reproducible environments, and the deployment work the tutorial builds on,
-collected as a citation list:
-[[https://ookcite.turtletech.us/shared/pnp72FXomHq3][3 references]]. The collection exports to BibTeX
-or any CSL style, so it can go straight into a bibliography.
+I have put the two papers by Dolstra et al. and [[https://ookcite.turtletech.us/shared/pnp72FXomHq3][our paper on d-SEAMS]]
+together. The last is an example of what I wanted to do with Nix in the
+first place.
 
 [fn:whynotsingle] For reasons pertaining to latency and ease-of-use, we will assume the multi-user installation
 * DONE Nix Shells for Node Projects :@programming:tools:nix:workflow:node:
 CLOSED: [2020-08-23 Sun 10:09]
 :PROPERTIES:
 :EXPORT_FILE_NAME: nix-shell-node
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :END:
 ** Background
 As a prelude to writing up the details of how this site is generated, I realized I should write up a ~nix~ oriented workflow for ~node~ packages.
 ** Tooling and Idea
-The basic concepts are:
-- Use ~npm~ to generate a ~package-lock.json~ file
-- Use ~node2nix~ in a shell to generate a set of ~nix~ derivations
-- Enter a shell environment with the ~nix~ inputs
-- Profit
 
-However, the nuances of this are a bit annoying at first.
+It turns out I went to quite some lengths to avoid running one command.
+For instance, in a clean checkout of [[https://github.com/HaoZeke/haozeke.github.io/tree/src][this blog]] there is a ~package.json~
+/and/ a ~package-lock.json~. From the directory containing the two,
+
+#+begin_src bash
+nix-shell -p nodejs --run 'npm ci && npm test'
+#+end_src
+
+~nix-shell~ supplies ~node~ and ~npm~. The versions of the Javascript
+packages are in the lock file. [[https://docs.npmjs.com/cli/v11/commands/npm-ci/][npm ci]] complains if the two files disagree
+and removes an existing ~node_modules~. Hence the bit about a clean
+checkout. The tests here happen to exercise, amongst other things, the
+table of contents on this site.
+
+This leaves the version of ~node~ itself at the mercy of whichever
+~nixpkgs~ I happen to have picked up. For a project I would use the
+~pkgs~ from the [[A Tutorial Introduction to Nix][CarpentryCon lesson]] and put ~pkgs.nodejs~ in
+~mkShell~.
+
 ** Packaging Requirements
-We will use the standard ~npm~ installation method at first, but since we shouldn't keep installing and removing things, so we need a way to modify ~package.json~ without running ~npm~ and will therefore add ~add-dependency~.
-#+BEGIN_SRC bash
-npm install add-dependency
-#+END_SRC
+
+What I was trying to do in 2020 was a little different. I wanted the
+/individual/ packages in the Nix store as well. ~node2nix~ and the
+~nodePackages~ set have since been [[https://nixos.org/manual/nixpkgs/stable/release-notes.html][removed from Nixpkgs]]. The rest of
+this post describes the files one is liable to run into in an older
+checkout.
+
 ** Setting up Node2Nix
-We will first clean the directory of what we do not need.
 
-#+BEGIN_SRC bash
-rm -rf default.nix node-env.nix node-packages.nix node_modules
-#+END_SRC
+With the copy of ~nixpkgs~ from that project, in a directory without
+a ~default.nix~ of one's own,
 
-Now we can enter a shell with ~node2nix~ and generate files for the node packages.
+#+begin_src bash
+nix-shell -p 'nodePackages.node2nix' --run 'node2nix -l package-lock.json'
+#+end_src
 
-#+BEGIN_SRC bash
-nix-shell -p 'nodePackages.node2nix'
-node2nix -l package-lock.json
-#+END_SRC
+This accounts for ~default.nix~, ~node-env.nix~ and ~node-packages.nix~.
 
 ** A Nix Environment
 
-We will use the standard setup described in [[A Tutorial Introduction to Nix][the tutorial post]]:
-#+BEGIN_SRC bash
-nix-env -i niv lorri
-niv init
-niv update nixpkgs -b nixpkgs-unstable
-#+END_SRC
+Here ~niv~ provides ~nix/sources.nix~ and ~nix/sources.json~ as in
+[[A Tutorial Introduction to Nix][the tutorial]]. Retain the revision in the latter file.
 
 This is to be in conjunction with the following ~shell.nix~ file [fn:whythis].
 
@@ -5435,22 +5457,23 @@ Note that we have overridden the ~nodePackages~ shell which is defined in the fi
 We can now enter the environment and setup ~node_modules~[fn:whatlorri].
 #+BEGIN_SRC bash
 nix-shell
-ln -s $NODE_PATH node_modules
+ln -s "$NODE_PATH" node_modules
 #+END_SRC
 
 ** Updates
-Unfortunately, this setup is a little fragile to updates. We will need to exit and re-create the setup. Note that we are removing the lock file now as well.
+I had suggested throwing away ~package-lock.json~ on adding a
+dependency. This is a fairly good way of updating everything else in
+the bargain! For example, to add ~babel-loader~ to a project which
+already uses Babel,
 
-#+BEGIN_SRC bash
-# In the nix-shell
-add-dependencies babel-loader @babel/core @babel/preset-env core-js @babel/plugin-transform-regenerator
-# Do not run in nix-shell
-rm -rf default.nix node-env.nix node-packages.nix node_modules package-lock.json
-# Update in a line
-nix-shell -p 'nodePackages.node2nix' --run 'node2nix package.json'
-#+END_SRC
+#+begin_src bash
+npm install --save-dev --package-lock-only babel-loader
+git diff -- package.json package-lock.json
+#+end_src
 
-The single line update mechanism can be run in the ~nix-shell~ itself. This makes things marginally less painful.
+In the ~node2nix~ case regenerate the expressions from this lock file
+and check the diff for those as well.
+
 ** Conclusions
 This has been a short introduction to working with the ~nix-shell~ ecosystem. It isn't as fast as working with the normal setup, and it is a pretty annoying workflow. Given that most CI setups have good support for caching ~npm~ dependencies, it doesn't seem worthwhile at the moment.
 
