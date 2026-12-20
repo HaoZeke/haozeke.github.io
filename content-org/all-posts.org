@@ -26895,6 +26895,7 @@ This file is too large to be auto-exported on each save.
 CLOSED: [2026-06-02 Tue 18:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-visualizations
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
@@ -26945,11 +26946,19 @@ pinned one does.
 #+begin_src bash
 git clone https://github.com/HaoZeke/nebviz_repro
 cd nebviz_repro
+git switch --detach 5d3316132dcc20a88647ff76f626f3a515147980
 pixi run -e cpu dry-run
 pixi run -e cpu all
 #+end_src
 
-The =pixi= tasks call Snakemake under ~eonRuns~.
+I generally have to remind myself that ~dry-run~ will happily print
+the jobs for a calculation without running any of them.
+To ask for just the dependencies of ~all_figures~ and the figures
+themselves, I can also use ~pixi run -e cpu figures~.
+
+The ~pixi~ tasks call Snakemake under ~eonRuns~.
+For the equivalent invocations from a ~pixi shell -e cpu~ at the
+root of the checkout
 
 #+begin_src bash
 cd eonRuns
@@ -26970,10 +26979,11 @@ per-step energies and forces are in ~neb_*.dat~, and the path snapshots are
 ~neb_path*.con~. ~python -m rgpycrumbs.cli eon plt-neb~ draws the profiles and
 landscapes, and the three table diagnostics read the eOn tables directly.
 
-The blog source also has a smaller bundle under =repro/neb-visualizations/=,
-which does not rerun any calculation. Its CSV files are the NEB outputs cut
-down to the columns the figures use, and
-=pixi run -C repro/neb-visualizations figures= rebuilds the images from them.
+Of course, re-running an NEB calculation to change the label on
+an axis is a fairly expensive way of going about things.
+For the plots below I cut the output down to the columns I needed.
+The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/plot_figures.py][plotting script]] in the blog repository takes these tables as input.
+The checkout above has the workflow for producing the data.
 
 ** One dimension, three coordinates
 A standard NEB profile fixes the horizontal axis before you look at it. I plot
@@ -27178,8 +27188,6 @@ adaptive criterion.
 - The $s,d$ frame: [@goswamiTwodimensionalRMSDProjections2026]
 - OCI-NEB and the call-count numbers: [@goswamiEnhancedClimbingImage2026]
 - The Snakemake / eOn lifecycle: [@goswamiReproducibleOrchestrationBest2026]
-
-The images here are built from the reduced tables in =repro/neb-visualizations/=.
 
 ** Conclusions
 On the cycloaddition the highest image levels off near 1.03 eV above the
