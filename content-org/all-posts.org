@@ -1450,34 +1450,60 @@ CLOSED: [2020-04-26 Sun 20:01]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("The Orgmode Almanac")
 :END:
 ** Background
-I have been wanting to find a workflow which allows me to bypass writing a lot of TeX by hand for a while now. To that end I looked into using a computer algebra system (CAS). Naturally, my first choice was the [[http://maxima.sourceforge.net/][FOSS Maxima]] (also because it uses Lisp under the hood). However, for all the reasons [[http://thingwy.blogspot.com/2015/07/maxima-versus-mathematica-should-i-go.html][listed here]], relating to its accuracy, which have not been fixed even though the post was over 5 years ago, I ended up having to go with the closed source [[https://www.wolfram.com/mathematica/][Mathematica]].
+I have been wanting to find a workflow which allows me to bypass writing a lot of TeX by hand for a while now. To that end I looked into using a computer algebra system (CAS). Naturally, my first choice was the [[https://maxima.sourceforge.io/][FOSS Maxima]] (also because it uses Lisp under the hood). The
+[[http://thingwy.blogspot.com/2015/07/maxima-versus-mathematica-should-i-go.html][example with the logarithm]] was one of the reasons I ended up using
+[[https://www.wolfram.com/mathematica/][Mathematica]]. I shall get back to the logarithm in a bit.
+
 ** Packages
-Support for Mathematica in modern orgmode is mainly through the use of [[https://github.com/emacsmirror/org/blob/master/contrib/lisp/ob-mathematica.el][ob-mathematica]], which is the official org-babel extension (from ~contrib~) for working with Mathematica. However, ~ob-mathematica~ relies on the now-defunct ~mma~ package for font-locking, which is less than ideal. Thankfully, there exists the excellent [[https://github.com/kawabata/wolfram-mode][wolfram-mode]] package which happens to be in MELPA as well. Finally, since the default return type of a ~mathematica~ block is an input-string meant to be used in another ~mathematica~ block, which is not useful when we work with ~org-babel~, we will use the excellent ~mash.pl~ utility [[http://ai.eecs.umich.edu/people/dreeves/mash/][from here]], as suggested by the ~ob-mathematica~ package to sanitize our output and set a unifying path.
+There are two quite distinct things I want to do. One is to edit the
+Mathematica code with some semblance of font locking. The other is to
+get the result of evaluating the code back into the Org buffer, preferably
+as TeX. Installing [[https://github.com/kawabata/wolfram-mode][wolfram-mode]] from MELPA takes care of the first.
 
-So to recap, use your favorite manager to get:
-- [x] ~ob-mathematica~ (in contrib)
-- [x] ~wolfram-mode~ ([[https://melpa.org/#/wolfram-mode][MELPA]])
-- [x] ~mash.pl~ ([[http://ai.eecs.umich.edu/people/dreeves/mash][from here]])[fn:aboutmash]
+For the second I had used ~ob-mathematica.el~ from ~contrib~. A minor
+complication with trying this on a new installation of Emacs is that
+~M-x locate-library RET ob-mathematica RET~ may turn up absolutely
+nothing. The old ~contrib/~ directory is [[https://github.com/emacsmirror/org-contrib/blob/master/README.org][no longer part of Org]].
 
-After obtaining the packages, the configuration is then simply[fn:fullconf]:
+I am referring specifically to [[https://github.com/analyticd/wy-els/blob/master/ob-mathematica.el][this copy of ob-mathematica.el]]. It
+writes a temporary file, wraps the expression in ~Print~ and passes
+the name of the file to ~org-babel-mathematica-command~. No persistent
+kernel here. I had used [[http://ai.eecs.umich.edu/people/dreeves/mash/][mash.pl]][fn:aboutmash] for the latter, since
+I wanted the TeX from ~TeXForm~ verbatim. This does require an actual
+Mathematica installation.
+
+There is one more wrinkle. On Org 9.7.11, I get
+
+#+begin_example
+Symbol's function definition is void: org-babel-get-header
+#+end_example
+
+In the local copy of ~org-babel-expand-body:mathematica~, replace the
+binding of ~vars~ with
 
 #+begin_src emacs-lisp
-;; Load mathematica from contrib
-(org-babel-do-load-languages 'org-babel-load-languages
-                             (append org-babel-load-languages
-                                     '((mathematica . t))
-                                     ))
-;; Sanitize output and deal with paths
-(setq org-babel-mathematica-command "~/.local/bin/mash")
-;; Font-locking
-(add-to-list 'org-src-lang-modes '("mathematica" . wolfram))
-;; For wolfram-mode
-(setq mathematica-command-line "~/.local/bin/mash")
+(vars (cl-loop for (key . value) in params
+               when (eq key :var) collect value))
 #+end_src
+
+An ~assoc~ would have got me the /first/ variable. I can have several
+~:var~ arguments. With the edited file in my ~load-path~, the rest of
+the configuration[fn:fullconf] is
+
+#+begin_src emacs-lisp
+(require 'cl-lib)
+(require 'ob-mathematica)
+(add-to-list 'org-src-lang-modes '("mathematica" . wolfram))
+(setq org-babel-mathematica-command
+      (shell-quote-argument (expand-file-name "~/.local/bin/mash")))
+#+end_src
+
+The inferior shell in ~wolfram-mode~ has its own ~wolfram-program~
+variable. Changing that does precious little for Babel.
 
 ** Results
 *** LaTeX
-Now we are in a position to simply evaluate content with font-locking. We will test our set up with an example lifted from the ~ob-mathematica~ [[https://github.com/analyticd/wy-els/blob/master/ob-mathematica.el][source-code]].
+I have lifted this example from the docstring for ~org-babel-mathematica-command~.
 
 #+NAME: example-table
 #+caption: A table
@@ -1492,35 +1518,63 @@ Now we are in a position to simply evaluate content with font-locking. We will t
 #+END_SRC
 
 #+RESULTS:
-#+begin_export latex
+
+\[
 \left(
 \begin{array}{ccccc}
  2 & 3 & 4 & 5 & 8 \\
  5 & 5 & 7 & 9 & 1 \\
 \end{array}
 \right)
-#+end_export
+\]
 
-Where our header-line (with ~#+begin_src~) is:
+With point in the block, ~C-c C-v v~ expands it. In particular the
+first line of the input to Mathematica should be
+
+#+begin_src mathematica
+x={{1, 4}, {2, 4}, {3, 6}, {4, 8}, {7, 0}};
+#+end_src
+
+For this HTML export I have put the matrix between display delimiters.
+A raw LaTeX export block merrily disappears from the web page.
+
+The header on the block above the matrix is
 #+BEGIN_SRC orgmode
 mathematica :var x=example-table :results latex
 #+END_SRC
 
 *** Sanity Checks
 
-We can also test the example from the [[http://thingwy.blogspot.com/2015/07/maxima-versus-mathematica-should-i-go.html][blog post]] earlier to test basic mathematical sanity.
+Now for the logarithm. With $a>b>0$, the point $b-a$ lies on the
+[[https://reference.wolfram.com/language/ref/Log.html][branch cut]]. Which way does $\eta$ approach zero?
 
 #+BEGIN_SRC mathematica :results raw
-Limit[Log[b - a + I eta], eta -> 0, Direction -> -1,Assumptions -> {a > 0, b > 0, a > b}]
-TeXForm[Limit[Log[b - a + I eta], eta -> 0, Direction -> 1,Assumptions -> {a > 0, b > 0, a > b}]]
+Table[Limit[Log[b - a + I eta], eta -> 0,
+            Direction -> dir, Assumptions -> a > b > 0],
+      {dir, {"FromAbove", "FromBelow"}}] // TeXForm
 #+END_SRC
 
-#+RESULTS:
-$(I*Pi + Log[a - b])*\log (a-b)-i \pi$
+From above I get
+
+\[
+\lim_{\eta \to 0^+}\log(b-a+i\eta)
+= \log(a-b)+i\pi.
+\]
+
+From below I get
+
+\[
+\lim_{\eta \to 0^-}\log(b-a+i\eta)
+= \log(a-b)-i\pi.
+\]
+
+I have spelt out [[https://reference.wolfram.com/language/ref/Direction.html][the directions]] since ~Direction -> -1~ is
+the one which gives me the /plus/ sign.
 
 *** Inline Math
 
-Note that we can now also write fractions, integrals and other cumbersome TeX objects a lot faster with this syntax, like src_mathematica[:exports none :results raw]{Integrate[x^2,x] // TeXForm} $\frac{x^3}{3}$. Where we are using the following snippet:
+For the antiderivative $\frac{x^3}{3}$ I can dispense with the block
+altogether.
 
 #+BEGIN_SRC orgmode
 src_mathematica[:exports none :results raw]{Integrate[x^2,x] // TeXForm}
@@ -1528,11 +1582,11 @@ src_mathematica[:exports none :results raw]{Integrate[x^2,x] // TeXForm}
 
 *** Plots
 
-For plots, the standard ~orgmode~ rules apply, that is, we have to export to a file and return the name through our code snippet. Consider:
+For the plot I need a filename. With an ~images/~ directory alongside
+the Org file I can simply return the result of ~Export~.
 #+BEGIN_SRC mathematica :results file
 p=Plot[Sin[x], {x, 0, 6 Pi},Frame->True];
-Export["images/sine.png",p];
-Print["images/sine.png"]
+Export["images/sine.png", p]
 #+END_SRC
 
 #+RESULTS:
@@ -1540,7 +1594,8 @@ Print["images/sine.png"]
 #+ATTR_HTML: :class plot :alt Three periods of the sine function, from zero to six pi.
 [[file:images/sine.png]]
 
-Where we have used ~mathematica :results file~ as our header line.
+Note the change to ~:results file~. An additional ~Print~ in the block
+would leave me printing the result of a ~Print~.
 
 # ** Comments
 # The older commenting system was implemented with [[https://utteranc.es][utteranc.es]] as seen below.
