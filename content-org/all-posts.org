@@ -24345,10 +24345,11 @@ I rather like having both operations spelt out when looking at what
 [fn:dangling] See F2018 19.5.2.5. Deallocating a target can leave another pointer with undefined association status. Calling ~associated~ on such a pointer is itself invalid (16.9.16).
 [fn:charloc] The dummy ~buf(*)~ has character kind ~c_char~ and length one. There is no trailing NUL in the Fortran string. Here we pass the length separately.
 [fn:padding] This is a choice made by the wrapper. ~len("ab ")~ is 3, even if I personally have little use for the extra blank. Remove the trimming loop if the blanks are significant.
-* DONE Finalizers and Generic Bindings :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Finalizers and Generic Bindings :@notes:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -24356,33 +24357,28 @@ CLOSED: [2026-08-10 Mon 20:14]
 :END:
 
 #+begin_quote
-Cleanup should never be the programmer's problem, and the right interface hides
-exactly the right amount of detail. Fortran's finalizers and generic bindings
-are built on these two convictions.
+How many times should a Fortran finalizer be called if I have two Python
+names for the same object?
 #+end_quote
 
 ** Background
 
-[[Pointer Members and Deferred-Length Strings][Last time]] we dealt with pointer members
-and deferred-length character strings. This time we have two features from the
-type-bound procedure side of F2018: finalizers and generic bindings.
+In the [[Pointer Members and Deferred-Length Strings][pointer example]] it was rather convenient that the target belonged to
+the module. For ~Tracked~ I want to know /when/ the Fortran object is
+destroyed. For ~Scaler~ I want to be able to write ~s.scale(2.5)~ without
+first looking up what I happened to call the double precision routine.
 
-Both sit in the ~CONTAINS~ block of a derived type definition. That matters
-because ~crackfortran~ ignores ~CONTAINS~ entirely at the type level[fn:finalparsing].
-Everything in this post relies on scanning the original Fortran source directly.
-
-The code corresponds to the [[https://github.com/HaoZeke/numpy/releases/tag/post/f2py-finalizers-generics][post/f2py-finalizers-generics]] tag.
+I have put these two together since both declarations occur after
+~contains~ in the type definition[fn:finalparsing]. I am using the [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics-202612][post/f2py-finalizers-generics-202612]] tag.
 
 ** Finalizers
 
 *** What finalization means
 
-F2018 7.5.6 defines finalization as automatic cleanup that runs when a
-finalizable entity ceases to exist. The standard lays out a three-step process
-(F2018 7.5.6.2):
+F2018 7.5.6.2[fn:f18part8] gives the order. For our scalar object,
 
 1. If the entity's type has a matching ~FINAL~ subroutine, call it.
-2. Finalize each finalizable component of the entity.
+2. Finalize the finalizable components declared in the type, in processor-dependent order.
 3. If the entity's parent type is finalizable, finalize the parent component.
 
 F2018 7.5.6.3 paragraph 2 says that ~DEALLOCATE~ on a finalizable entity
@@ -24392,6 +24388,7 @@ level.
 
 *** The Fortran type
 
+#+name: final-source
 #+begin_src f90
 module finalizer_mod
   use iso_c_binding
@@ -24425,6 +24422,7 @@ end module
 The wrappers are the same create/destroy pattern. The important thing is the
 destructor:
 
+#+name: final-wrapper
 #+begin_src f90
 module tracked_wrappers
   use finalizer_mod
@@ -24470,6 +24468,7 @@ standard does the work.
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+name: final-c
 #+begin_src c
 /* test_finalizer.c */
 #include <stdio.h>
@@ -24514,12 +24513,34 @@ Each ~destroy~ triggers one finalization. No cleanup code needed on the C side.
 
 *** The C/Python chain
 
-On the Python side, ~del obj~ drops the reference count to zero. CPython fires
-the PyCapsule destructor, which calls ~tracked_destroy~, which calls
-~deallocate(obj)~, which triggers ~tracked_finalize~. The full chain:
+Suppose I do the following with the extension built from ~finalizer_mod.f90~.
+The name of the Python extension is ~fini~. The counter lives in the
+Fortran module, hence the extra ~finalizer_mod~.
 
-~del obj~ -> refcount zero -> PyCapsule destructor -> ~tracked_destroy~ ->
-~deallocate~ -> Fortran runtime calls ~tracked_finalize~
+#+begin_src sh
+python -m numpy.f2py -c finalizer_mod.f90 -m fini --backend meson
+#+end_src
+
+#+name: final-python
+#+begin_src python
+import fini
+
+counter = fini.finalizer_mod
+counter.reset_finalize_count()
+t = fini.tracked(value=42)
+alias = t
+del t
+print(alias.value, counter.get_finalize_count())  # 42 0
+del alias
+print(counter.get_finalize_count())               # 1
+#+end_src
+
+If ~del t~ had called ~tracked_finalize~, I would have had a decidedly
+short lived ~alias~. [[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name. In this little example it
+is the second ~del~ that drops the last reference on CPython. The
+[[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper, which deallocates the
+object. Fortran takes it from there. I would be rather wary of using
+this as a portable way of deciding /when/ to close a file.
 
 *** Parsing FINAL declarations
 
@@ -24540,6 +24561,7 @@ not runtime polymorphism.
 
 *** The Fortran type
 
+#+name: scale-source
 #+begin_src f90
 module generic_tbp_mod
   use iso_c_binding
@@ -24576,6 +24598,7 @@ sits downstream of that[fn:pydispatch].
 <summary>Full Scaler wrapper module (click to expand)</summary>
 #+end_export
 
+#+name: scale-wrapper
 #+begin_src f90
 module scaler_wrappers
   use generic_tbp_mod
@@ -24635,6 +24658,7 @@ end module
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+name: scale-c
 #+begin_src c
 /* test_generic.c */
 #include <stdio.h>
@@ -24661,6 +24685,7 @@ int main() {
 }
 #+end_src
 
+#+name: final-meson
 #+begin_src meson
 project('finalizer_generic_test', 'c', 'fortran',
         version : '0.1',
@@ -24690,39 +24715,52 @@ Destroyed.
 
 Both specific bindings (~scale_int~, ~scale_real~) work correctly from C.
 
-*** The limitation
+*** Which specific?
 
-The C/Python boundary has no access to Fortran's compile-time type
-information, so the current f2py implementation maps the generic name to
-the first specific binding and always calls that one. To invoke
-~scale_real~, call ~scl.scale_real(2.5)~ directly; every specific binding
-stays reachable as its own method.
+My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] at this was rather optimistic. I picked the first
+name on the right hand side of ~generic :: scale~. Of course ~s.scale(3)~
+worked. It also happened to be the only one I tried in that example.
 
 ** f2py automation
 
-Finalizers need no special generated code. The destructor already calls
-~deallocate~, which triggers finalization automatically. The only work is parsing
-~FINAL~ declarations from source and keeping those subroutines out of the
-callable routine list.
+Save the original ~Scaler~ module as ~generic_tbp_mod.f90~.
 
-Generic bindings are scanned from the type's ~CONTAINS~ block and exposed as
-Python methods. The generic name is an alias for the first specific. All
-specific bindings are also available individually.
+#+begin_src sh
+python -m numpy.f2py -c generic_tbp_mod.f90 -m factors --backend meson
+#+end_src
+
+#+name: scale-python
+#+begin_src python
+import factors
+
+s = factors.scaler(value=2.0)
+s.scale(3)
+print(s.value)       # 6.0
+s.scale(2.5)
+print(s.value)       # 15.0
+#+end_src
+
+I picked 2.5 quite deliberately. Converting the argument to an integer
+would give me 12.0. The [[https://github.com/HaoZeke/numpy/blob/post/f2py-finalizers-generics-202612/numpy/f2py/_dt_routines.py][generated method]] tries the signatures of the
+specifics in order, using ~f2py_dt_args_match~ on the positional and
+keyword arguments. It calls the first match. With ~s.scale("2")~ neither
+matches and we get a ~TypeError~.
+
+Fortran has rules about which procedures are distinguishable in a generic
+interface (15.4.3.4.5). There is no reason for every such distinction to
+survive a trip through a Python ~float~. I can still call ~s.scale_real~
+or ~s.scale_int~ by name.
 
 ** Conclusions
 
-Finalizers ride on the standard: ~deallocate~ triggers ~tracked_finalize~,
-no extra C or Python code required. Parsing ~FINAL~ declarations from
-source keeps them off the Python-callable list.
+The one place I didn't have to put in a call was the finalizer. For
+~scale~ I had to go to the trouble of choosing a routine even though
+I'd gone to much the same trouble specifying the generic in Fortran.
+The [[Parameterized Types and MSVC Complex Portability][kind of a component]] complicates this a little further.
 
-Generics give every specific binding its own wrapper and its own Python
-method. The generic name becomes an alias for the first specific. The C
-boundary cannot replicate compile-time overload resolution, but the specific
-bindings themselves work correctly.
-
-[fn:f18ref] All F2018 section numbers refer to the J3/18-007r1 interpretation document (WD 1539-1).
+[fn:f18part8] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:finalparsing] The scanner uses a simple state machine: find the ~type :: Tracked~ line, enter the type block, find ~contains~, then match lines against the ~FINAL~ regex. This is intentionally separate from ~crackfortran~.
-[fn:pydispatch] Python's ~functools.singledispatch~ handles exactly this for standalone functions. For methods, ~singledispatchmethod~ exists since 3.8. A future version could wire this into the generated C extension.
+[fn:pydispatch] Python also has [[https://docs.python.org/3/library/functools.html#functools.singledispatchmethod][~singledispatchmethod~]]. It dispatches on the first argument other than ~self~ or ~cls~. A Fortran generic can depend on more than one dummy argument.
 
 * DONE Parameterized Types and MSVC Complex Portability :@notes:python:fortran:numpy:f2py:ramblings:
 CLOSED: [2026-08-16 Sun 15:52]
