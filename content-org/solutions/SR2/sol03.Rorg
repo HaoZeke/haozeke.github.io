@@ -674,20 +674,45 @@ exp(1.7)
 #+RESULTS:
 : [1] 5.473947
 
-Note that this is not really the change in the variable, but the *proportional odds*.
-*** HOLD 11E4
+The odds are multiplied by about 5.47 for a unit increase in this
+predictor with the others held fixed. The proportional /increase/
+in the odds is $5.47-1$, or about 447 percent. I have said nothing
+about a 447 percent increase in the probability.
+
+*** DONE 11E4
 Why do Poisson regressions sometimes require the use of an /offset/? Provide an example.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-11e4
 :END:
-The Poisson distribution is often understood as a limiting distribution of the Binomial where $λ=np$ as $n→∞$ and $p→0$. The single parameter thus expresses the expected value, but is often used to encode different time-steps as well. Essentially, the distribution assumes a constant rate in time or space, and thus the change in exposure, is expressed by the offset, which is the logarithm of the exposure.
+One monastery reports a weekly count and the other a daily count.
+Even if both have precisely the same rate I would expect seven times
+as many events in the weekly tally.
 
-For any case where samples are drawn from populations which have different aggregation time periods but are still within the purview of a Poisson distribution, the offset is a natural way of expressing these.
+Let $t_i$ be the number of days and $\lambda_i$ the rate per day.
 
-To leverage the example of the book, when constructing a model to account for the fact that one Monastery calculates their averages on a weekly basis, while the other averages by day, this constraint should be modeled by having differing offsets.
+$$Y_i\sim\mathrm{Poisson}(t_i\lambda_i)$$
+$$\log\mathrm{E}(Y_i)=\log t_i+\alpha+\beta x_i.$$
+
+I know the coefficient of $\log t_i$ already. It is one. Hence
+the [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/offset.html][offset]] in the formula below.
+
+#+BEGIN_SRC R
+monastery <- data.frame(events = c(14, 2), days = c(7, 1))
+m <- glm(events ~ 1 + offset(log(days)), family = poisson, data = monastery)
+round(exp(coef(m)), 3)
+#+END_SRC
+
+#+RESULTS:
+: (Intercept)
+:           2
+
+I have left $x$ out to estimate a common rate. Two events per day. If I had been given
+the daily averages in the first place I would have to recover the
+counts and the exposures.
+
 ** Questions of Medium Complexity (Ch11)
-*** HOLD 11M2
+*** DONE 11M2
 If a coefficient in a Poisson regression has values $1.7$, what does this imply about the change in the outcome?
 **** Solution
 :PROPERTIES:
@@ -700,53 +725,50 @@ exp(1.7)
 #+RESULTS:
 : [1] 5.473947
 
-The coefficient in a Poisson regression implies that the *proportional change* in the count will be ~5.474 when the predictor variable increase by one unit.
+With a log link this is the ratio of the two /expected/ counts for
+a unit change in the predictor. I have kept the exposure and the
+other predictors fixed. It is also the rate ratio. The same piece
+of R code gave me an odds ratio in 11E3.
 
-*** HOLD 11M3
+*** DONE 11M3
 Explain why the logit link is appropriate for a binomial generalized linear model.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-11m3
 :END:
-The logit link essentially connects a parameter constrained between zero and one and the real space. The logit function is defined as:
+Take a linear predictor $\eta=X\beta$. There is no reason whatsoever
+for this to lie between zero and one. The log odds, on the other hand,
+can take any real value.
 
-$$\mathrm{logit}(pᵢ)=\log{\frac{pᵢ}{1-pᵢ}}$$
+$$\mathrm{logit}(p)=\log\frac{p}{1-p}=\eta$$
+$$p=\frac{1}{1+\exp(-\eta)}$$
 
-Where $pᵢ$ is a probability mass. This link makes sense for a GLM since the predicted value is a probability distribution parameter, and we would like to obtain this from a linear model which spans the entire set of real numbers.
+For $n$ trials I have an expected count of $np$. It is the probability
+of success on a trial which I have transformed.
 
-
-#+header: :width 720 :height 720 :units px
-#+BEGIN_SRC R :file img/logitFunction.png :results graphics file :cache no :exports both
-curve(logit,from=-0.5,to=1.5)
-#+END_SRC
-
-#+RESULTS:
-#+ATTR_HTML: :alt The log odds pass through zero at a probability of one half and diverge towards either end.
-[[file:img/logitFunction.png]]
-
-The link function maps a parameter onto a linear model.
-*** HOLD 11M4
+*** DONE 11M4
 Explain why the log is appropriate for a Poisson generalized linear model.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-11m4
 :END:
-The log function ensures that the parameter cannot take values which are less than zero. This is a natural consequence of the function definition.
+The logarithm of a positive number can be negative. In fact it is
+negative for every mean in the example in 11M5. What I need is
+the /inverse/ link, $\mu=\exp(\eta)$, to be positive.
+
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/logFunction.png :results graphics file :cache no :exports both
-curve(log,from=-0.5,to=100000)
+curve(log, from = 0.01, to = 100000)
 #+END_SRC
 
 #+RESULTS:
 #+ATTR_HTML: :alt The logarithm rises very rapidly near zero and flattens as its argument increases.
 [[file:img/logFunction.png]]
 
+The exponential also makes it particularly straightforward to account
+for an exposure as in 11E4.
 
-The log link assumes that the parameter value is the exponentiation of the linear model.
-
-This makes sense for a Poisson GLM as the Poisson distribution does not accept negative values.
-
-*** HOLD 11M5
+*** DONE 11M5
 What would it imply to use a logit link for the mean of a Poisson generalized linear model? Can you think of a real research problem for which this would make sense?
 **** Solution
 :PROPERTIES:
@@ -780,7 +802,7 @@ argument. The suggestion on the class forum of using
 $\log(\mu/(S-\mu))$ is rather more useful, since I can put the
 limiting mean for the exposure in $S$.
 
-*** HOLD 11M6
+*** DONE 11M6
 State the constraints for which the binomial and Poisson distributions have maximum entropy. Are the constraints different at all for binomial and Poisson? Why or why not?
 **** Solution
 :PROPERTIES:
@@ -803,7 +825,7 @@ $\lambda$, I get the geometric distribution instead. See
 log-concave distributions.[fn:: [[https://kconrad.math.uconn.edu/blurbs/analysis/entropypost.pdf][Keith Conrad's notes]] have a particularly
 nice discussion of the geometric distribution.]
 
-*** HOLD 11M8
+*** DONE 11M8
 Revisit the ~data(Kline)~ islands example. This time drop Hawaii from the sample and refit the models. What changes do you observe?
 **** Solution
 :PROPERTIES:
@@ -845,23 +867,52 @@ m11m10res %>% precis(2)
 : b[1] 0.19 0.13 -0.01  0.39  1639     1
 : b[2] 0.19 0.16 -0.06  0.44  1830     1
 
-We see that the slopes are now the same, which makes sense since in this data-set Hawaii was the only outlier.
+That is an unfortunate number of decimal places. The two posterior
+means happen to round to 0.19. The model has two quite distinct
+slopes.
+
+I standardised the logarithm of the population /before/ dropping
+Hawaii. Otherwise I would have changed the units of the slopes as
+well. I can check the effect of omitting this one observation by
+summing the posterior on a grid over the intercept and slope in each
+group. Here are the results from ~counts.R~.
+
+| Contact | Islands included | Mean slope | Standard deviation |
+|---------+------------------+------------+--------------------|
+| Low     | All              |      0.377 |              0.052 |
+| Low     | Except Hawaii    |      0.190 |              0.127 |
+| High    | All              |      0.193 |              0.159 |
+
+Hawaii has a population of 275000 in [[https://github.com/rmcelreath/rethinking/blob/2.13/data/Kline.csv][these data]]. The next largest
+population in the low contact group is 13000. Removing Hawaii costs
+me a fair bit of leverage. With independent priors and no shared
+parameters there is no reason at all for the high contact fit to
+change.
 
 * Chapter XII: Monsters and Mixtures
 ** Easy Questions (Ch12)
-*** HOLD 12E4
+*** DONE 12E4
 Over-dispersion is common in count data. Give an example of a natural process that might produce over-dispersed counts. Can you also give an example of a process that might produce /under-/dispersed counts?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-12e4
 :END:
-***** Over-dispersion
-Over dispersion is essentially the occurrence of greater variability than accounted for based on the statistical model. The presence of over-dispersion is typically due to heterogeneity in populations.
-This heterogeneity may arise from simple aggregation issues like in the case considered in the text, of Monasteries which accumulate data weekly or daily, in-spite of following the same Poisson model.
-***** Under-dispersion
-Under dispersion is essentially the occurrence of less variability than accounted for based on the statistical model.
-The clearest example of under-dispersion is from the draws of an MCMC sampler. The number of effective samples is typically lower than the number of samples, as the data is highly correlated (autocorrelated) as the sampler draws sequential samples.
-For a count model, if a hidden rate limiting variable exists and has not been accounted for, then the variation in counts is lowered, and will show up as under-dispersion.
+Suppose I count the number of photons in successive exposures of
+the same duration. Given a fixed intensity my model is Poisson. If
+the intensity $\Lambda$ fluctuates between exposures, I get
+
+$$\mathrm{E}(Y)=\mathrm{E}(\Lambda)$$
+$$\mathrm{Var}(Y)=\mathrm{E}(\Lambda)+\mathrm{Var}(\Lambda).$$
+
+This gives me overdispersion even though the count /conditional/ on
+the intensity is Poisson.
+
+For underdispersion consider a detector with $n$ pixels which can
+each register at most one hit during an exposure. With independent
+pixels and the same hit probability $p$, the number of pixels hit
+has mean $np$ and variance $np(1-p)$. I have lost the information
+about multiple hits on a pixel.
+
 ** Hard Questions (Ch12)
 *** DONE 12H1
 CLOSED: [2020-06-20 Sat 23:43]
