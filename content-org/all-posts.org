@@ -920,6 +920,7 @@ models required for working with ~git~ is [[https://onlywei.github.io/explain-gi
 * DONE Trees and Bags :@notes:theory:statistics:math:
 :PROPERTIES:
 :EXPORT_FILE_NAME: trees-and-bags
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :link-citations true
 :EXPORT_HUGO_PANDOC_CITATIONS: t
@@ -935,240 +936,231 @@ models required for working with ~git~ is [[https://onlywei.github.io/explain-gi
 
 ** Introduction
 
-Bagging (or Bootstrap Aggregation) is one of the most commonly used
-ensemble method for improving the prediction of trees. We will broadly
-follow a historical development trend to understand the process. That
-is, we will begin by considering the Bootstrap method. This in turn
-requires knowledge of the Jacknife method, which is understandable from
-a simple bias variance perspective. Finally we will close out the
-discussion by considering the utility and trade-offs of the Bagging
-technique, and will draw attention to the fact that the Bagging method
-was contrasted to another popular ensemble method, namely the Random
-Forest method, in the previous section.
+I seem to have referred to both the code above and the previous section
+in answering this question. Neither made it to the blog. In any case, the
+part of the question I find interesting is the /generally/. What stops me
+from doing the same thing with, say, the mean?
 
 Before delving into the mathematics, recall that the approach taken by
-bagging is given as per @cichoszDataMiningAlgorithms2015 to be:
+bagging, or bootstrap aggregating [@breimanBaggingPredictors1996], is to
 
 - create base models with *bootstrap* samples of the training set
 - combine models by unweighted voting (for classification) or by
-  averaging (for regression)
+  averaging (for regression).
 
-The reason for covering the Jacknife method is to develop an intuition
-relating to the sampling of data described in the following table:
-
-| Data-set   Size  per   sample | Estimator         |
-| Reduces                       | Jacknife          |
-| Remains    the   same         | Bootstrap         |
-| Increases                     | data-augmentation |
+I am following @cichoszDataMiningAlgorithms2015 here. I will stick to
+regression for the derivation. There is a fairly substantial difference
+between averaging a set of numbers and taking a vote!
 
 ** Bias Variance Trade-offs
 
-We will recall, for this discussion, the bias variance trade off which
-is the basis of our model accuracy estimates (for regression) as per the
-formulation of @jamesIntroductionStatisticalLearning2013.
+We will recall, for this discussion, the bias variance trade-off as per
+@jamesIntroductionStatisticalLearning2013. At a fixed $x_0$, let
+$Y_0=f(x_0)+\epsilon_0$ be a fresh observation. The error has mean zero
+and variance $\sigma^2$ and is independent of our training data.
 
 \begin{equation}
-E(y₀-\hat{f}(x₀))²=\mathrm{Var}(\hat{f}(x₀))+[\mathrm{Bias(\hat{f(x₀)})}]²+\mathrm{Var}(ε)
+E\left[\left(Y_0-\hat f(x_0)\right)^2\right]
+= \mathrm{Var}\left(\hat f(x_0)\right)
++ \left[E\left(\hat f(x_0)\right)-f(x_0)\right]^2
++ \sigma^2
 \end{equation}
 
-Where:
+It is worth being a bit pedantic about the square here. In particular,
+I can have a perfectly unbiased estimate of $f(x_0)$, i.e. the second
+term on the right hand side is zero, and still have a fairly atrocious
+mean squared error.
 
-- $E(y_{0}-\hat{f}(x_{0}))²$ is the expected test MSE, or the average
-  test MSE if $f$ is estimated with a large number of training sets and
-  tested at each $x₀$
-- The variance is the amount by which our approximation $\hat{f}$ will
-  change if estimated by a different training set, or the *flexibility*
-  error
-- The bias is the (reducible) *approximation* error, caused by not
-  fitting to the training set exactly
-- $\mathrm{Var}(ε)$ is the *irreducible* error
+- The first term tells us how much our prediction changes on fitting
+  the same model to different training sets.
+- The term in square brackets is the bias. The expectation here is over
+  the training sets as well.
+- $\sigma^2$ is the *irreducible* error.
 
-We will also keep in mind, going forward the following requirements of a
-good estimator:
-
-- Low variance AND low bias
-- Typically, the variance increases while the bias decreases as we use
-  more flexible methods (i.e. methods which fit the training set
-  better[fn:smooth])
-
-Also for the rest of this section, we will need to recall from
-@hastieElementsStatisticalLearning2009, that the bias is given by:
-
-\begin{equation}
-[E(\hat{f_{k}}(x₀)-f(x₀)]²
-\end{equation}
-
-Where the expectation averages over the randomness in the training data.
-
-To keep things in perspective, recall from
-@hastieElementsStatisticalLearning2009:
+Typically, the variance increases while the bias decreases as we use
+more flexible methods[fn:smooth]. To keep things in perspective, recall
+the following figure from @hastieElementsStatisticalLearning2009.
 
 #+CAPTION: Test and training error as a function of model complexity
+#+ATTR_HTML: :alt Training error falls throughout. Test error initially falls and then increases as the model gets more flexible.
 [[file:images/biasVar.png]]
 
-** Jacknife Estimates
+** Jackknife Estimates
     :PROPERTIES:
     :CUSTOM_ID: jacknife-estimates
     :END:
 
 We will model our discussion on the work of
-@efronJackknifeBootstrapOther1982. Note that:
+@efronJackknifeBootstrapOther1982. Given $n$ observations, put a mass
+of $1/n$ on each of them to get the empirical distribution $\hat F$.
+If we are interested in a quantity $\theta(F)$, we could start off
+with $\hat\theta=\theta(\hat F)$. Its bias is
+$E_F[\theta(\hat F)]-\theta(F)$.
 
-- The $\hat{θ}$ symbol is an estimate of the true quantity $θ$
-- This is defined by the estimate being $\hat{θ}=θ(\hat{F})$
-- $\hat{F}$ is the empirical probability distribution, defined by mass
-  $1/n$ at $xᵢ ∀ i∈I$, i is from 1 to n
+Let us throw away observation $i$ and work out $\hat\theta_{(i)}$
+with the remaining $n-1$ observations. Put the observation *back* before
+throwing away the next one. This gives us $n$ estimates, each obtained
+with $n-1$ observations.
 
-The points above establishes our bias to be given by
-$E_Fθ(\hat{F})-θ(F)$ such that $E_F$ is the expectation under x₁⋯xₙ~F.
+\begin{align}
+\bar\theta_{(\cdot)} &= \frac{1}{n}\sum_{i=1}^n\hat\theta_{(i)} \\
+\widehat{\mathrm{Bias}}_{\mathrm{jack}} &=
+    (n-1)(\bar\theta_{(\cdot)}-\hat\theta) \\
+\tilde\theta &= \hat\theta-\widehat{\mathrm{Bias}}_{\mathrm{jack}}
+ = n\hat\theta-(n-1)\bar\theta_{(\cdot)}
+\end{align}
 
-To derive the Jacknife estimate $(\tilde{θ})$ we will simply
-sequentially delete points xᵢ (changing $\hat{F}$), and recompute our
-estimate $\hat{θ}$, which then simplifies to:
-
-\begin{equation}
-\tilde{θ}\equiv n\hat{θ}-(\frac{n-1}{n})∑_{i=1}ⁿ\hat{θ}
-\end{equation}
-
-In essence, the Jacknife estimate is obtained by making repeated
-estimates on increasingly smaller data-sets. This intuition lets us
-imagine a method which actually makes estimates on larger data-sets
-(which is the motivation for data augmentation) or, perhaps not so
-intuitively, on estimates on data-sets of the same size.
+Leaving the subscript off the $\hat\theta$ in the sum, as I had done,
+has the rather unfortunate effect of giving us back $\hat\theta$ for
+all our troubles.
 
 ** Bootstrap Estimates
 
-Continuing with the same notation, we will note that the bootstrap is
-obtained by draw random data-sets with replacement from the training
-data, where each sample is the same size as the original; as noted by @hastieElementsStatisticalLearning2009.
+For the ordinary nonparametric bootstrap we draw $n$ observations
+independently from $\hat F$. This is precisely sampling from the
+training data *with replacement*. Work out $\hat\theta^*$ on this
+sample and repeat the procedure $B$ times.
 
-We will consider the bootstrap estimate for the standard deviation of
-the $\hat{θ}$ operator, which is denoted by $σ(F,n,\hat{\theta})=σ(F)$
+I find the distinction between the two averages a little easier to
+remember by writing out the estimates for the bias and the standard
+error together.
 
-The bootstrap is simple the standard deviation at the approximate F,
-i.e., at $F=\hat{F}$:
+\begin{align}
+\bar\theta^* &= \frac{1}{B}\sum_{b=1}^B \hat\theta_b^* \\
+\widehat{\mathrm{Bias}}_{\mathrm{boot}} &= \bar\theta^*-\hat\theta \\
+\widehat{\mathrm{SE}}_{\mathrm{boot}} &=
+\left[\frac{1}{B-1}\sum_{b=1}^B(\hat\theta_b^*-\bar\theta^*)^2\right]^{1/2}
+\end{align}
 
-\begin{equation}
-\hat{\mathrm{SD}}=\sigma(\hat{F})
-\end{equation}
-
-Since we generally have no closed form analytical form for $σ(F)$ we
-must use a Monte Carlo algorithm:
-
-1. Fit a non parametric maximum likelihood estimate (MLE) of F,
-   i.e. $\hat{F}$
-2. Draw a sample from $\hat{F}$ and calculate the estimate of $\hat{θ}$
-   on that sample, say, $\hat{θ}^*$
-3. Repeat 2 to get multiple (say B) replications of $\hat{θ}^*$
-
-Now we know that as $B→∞$ then our estimate would match $σ(\hat{F})$
-perfectly, however, since that itself is an estimate of the value we are
-actually interested in, in practice there is no real point using a very
-high B value.
-
-Note that in actual practice we simply use the given training data with
-repetition and do not actually use an MLE of the approximate true
-distribution to generate samples. This causes the bootstrap estimate to
-be unreasonably good, since there is always significant overlap between
-the training and test samples during the model fit. This is why cross
-validation demands non-overlapping data partitions.
+Increasing $B$ lets us work out the answers for $\hat F$ to whatever
+precision we please, subject to the usual Monte Carlo considerations.
+It doesn't give us any more information about $F$.
 
 *** Connecting Estimates
 
-The somewhat surprising result can be proved when $\hat{θ}=θ(\hat{F}$ is
-a quadratic functional, namely:
+Consider the variance, with $n$ in the denominator. I am being rather
+specific about this since ~var~ in ~R~ would divide by $n-1$ and spoil
+the example.
 
-\begin{equation}\hat{\mathrm{Bias}}_{boot}=\frac{n-1}{n} \hat{\mathrm{Bias}}_{jack}\end{equation}
+Take three observations, 1, 1 and 4. The variance is 2. Leaving one out
+at a time gives 2.25, 2.25 and 0. So the jackknife estimate of the bias
+is $2(1.5-2)=-1$. Subtracting this gives us 3, which is precisely what
+~var(c(1, 1, 4))~ would have given us to begin with.
 
-In practice however, we will simply recall that the Jacknife tends to
-overestimate, and the Bootstrap tends to underestimation.
+Since there are only $3^3=27$ possible ordered draws of the *indices*,
+we can dispense with the Monte Carlo bit altogether.
+
+#+begin_src R :results output :exports both
+x <- c(1, 1, 4)
+v <- function(y) mean((y - mean(y))^2)
+leave <- vapply(seq_along(x), function(i) v(x[-i]), numeric(1))
+indices <- expand.grid(i = 1:3, j = 1:3, k = 1:3)
+boot <- apply(indices, 1, function(i) v(x[i]))
+c(original = v(x), jack = 2 * (mean(leave) - v(x)),
+  bootstrap = mean(boot) - v(x))
+#+end_src
+
+#+RESULTS:
+:   original       jack  bootstrap
+:  2.0000000 -1.0000000 -0.6666667
+
+There is a reason I picked the variance. For a quadratic functional we
+have, on averaging over all the bootstrap samples,
+
+\begin{equation}
+\widehat{\mathrm{Bias}}_{\mathrm{boot}} =
+\frac{n-1}{n}\widehat{\mathrm{Bias}}_{\mathrm{jack}}.
+\end{equation}
+
+Here we can check this directly. If $v$ is the variance of the empirical
+distribution, the expected value of the variance computed on a bootstrap
+sample is $(n-1)v/n$. The bootstrap bias estimate is thus $-v/n$.
+The jackknife gave us $-v/(n-1)$.
 
 ** Bagging
 
-Bagging, is motivated by using the bootstrap methodology to improve the
-estimate or prediction directly, instead of using it as a method to
-asses the accuracy of an estimate. It is a representative of the
-so-called parallel ensemble methods where the base learners are
-generated in parallel. As such, the motivation is to reduce the error by
-exploiting the independence of base learners (true for mathematically
-exact bootstrap samples, but not really true in practice).
+Having spent all this time trying to estimate the bias and standard
+error, for bagging we simply use $\bar\theta^*$ itself as our prediction!
 
-Mathematically the formulation of @hastieElementsStatisticalLearning2009
-establishes a connection between the Bayesian understanding of the
-bootstrap mean as a posterior average, however, here we will use a more
-heuristic approach.
+For the mean, each of the $n$ draws from $\hat F$ has expectation
+$\bar x$. Hence the average of the bootstrap means, as $B$ tends to
+infinity, gives us $\bar x$. This is a remarkably expensive way of
+adding three numbers and dividing by three.
 
-We have noted above that the bagging process simply involves looking at
-different samples in differing orders. This has some stark repercussions
-for tree-based methods, since the trees are grown with a /greedy/
-approach.
+A regression tree is a slightly different beast. Suppose the first
+split changes on leaving out a few observations. All the subsequent
+splits on either side are affected. This sensitivity to the training
+set is precisely what makes trees attractive candidates for bagging
+[@breimanBaggingPredictors1996].
 
-- Bootstrap samples may cause different trees to be produced
-- This causes a reduction in the *variance*, especially when not too
-  many samples are considered
-- Averaging, reduces variance while leaving bias unchanged
+There is a particularly neat way to see what the averaging buys us.
+Write $\bar T$ for the average prediction at $x_0$. For any observed
+value $y_0$,
 
-Practically, these separate trees being averaged allows for varying
-importance values of the variables to be calculated.
+\begin{equation}
+\frac{1}{B}\sum_{b=1}^B(y_0-T_b)^2
+=(y_0-\bar T)^2 + \frac{1}{B}\sum_{b=1}^B(T_b-\bar T)^2.
+\end{equation}
 
-In particular, following @hastieElementsStatisticalLearning2009, it is
-possible to see that the MSE tends to decrease by bagging.
+The cross term vanishes since $\sum_b(T_b-\bar T)=0$. We can therefore
+do at least as well as the *average* squared error of the individual
+trees. This still leaves us with the question of how different the
+trees are.
+
+Following @hastieElementsStatisticalLearning2009, suppose the predictions
+$T_b(x_0)$ have the same variance $\tau^2$ and pairwise correlation
+$\rho$. We have $B$ variance terms and $B(B-1)$ covariance terms.
 
 \begin{align}
- E_P[Y-\hat{f}^*(x)]² & = & E_P[Y-f*{ag}(x)+f^*_{ag}(x)-\hat{f}^*(x)]² \\
-& = & E_P[Y-f^*_{ag}(x)]²+E_P[\hat{f}^*(x)-f^*_{ag}(x)]² ≥ E_P[Y-f^*_{ag}(x)]²
+\mathrm{Var}\left(\frac{1}{B}\sum_{b=1}^B T_b(x_0)\right)
+&= \frac{B\tau^2+B(B-1)\rho\tau^2}{B^2} \\
+&= \rho\tau^2+\frac{1-\rho}{B}\tau^2.
 \end{align}
 
-Where:
+Two things are worth pointing out here.
 
-- The training observations are independently drawn from a distribution
-  $P$
-- $f_{ag}(x)=E_P\hat{f}^*(x)$ is the ideal aggregate estimator
+- I can generate bootstrap samples independently *given* the training
+  set. If I repeat the whole experiment, the trees in a particular
+  forest still share a training set.
+- The average has the same expectation as a single *bootstrap* tree.
+  We haven't shown that this is the expectation of the tree fitted to
+  the original data.
 
-For the formulation above, we assume that $f_{ag}$ is a true bagging
-estimate, which draws samples from the actual population. The upper
-bound is obtained from the variance of the $\hat{f}^*(x)$ around the
-mean, $f_{ag}$
+So, for example, for $\rho=0.9$, growing a hundred trees gets us down
+to $0.901\tau^2$. Growing another nine hundred gets us to
+$0.9001\tau^2$. There is considerably more to be gained by getting the
+trees to disagree a bit. In a random forest we restrict the choice of
+variables at *each split* [@breimanRandomForests2001]. With all the
+variables available at every split, and otherwise identical sampling
+and tree building rules, we are back to bagging.
 
-Practically, we should note the following:
+*** Out of bag error
 
-- The regression trees are deep
-- The greedy algorithm growing the trees cause them to be unstable
-  (sensitive to changes in input data)
-- Each tree has a high variance, and low bias
-- Averaging these trees reduces the variance
+A particular row has probability $1/n$ of being picked on any one
+draw. The probability of missing it altogether is thus
 
-Missing from the discussion above is how exactly the training and test
-sets are used in a bagging algorithm, as well as an estimate for the
-error for each base learner. This has been reported in the code above as
-the OOB error, or out of bag error. We have, as noted by
-@zhouEnsembleMethodsFoundations2012 and @breimanBaggingPredictors1996
-the following considerations.
+\begin{equation}
+\left(1-\frac{1}{n}\right)^n \longrightarrow e^{-1}\simeq 0.368.
+\end{equation}
 
-- Given $m$ training samples, the probability that the iᵗʰ sample is
-  selected 0,1,2... times is approximately Poisson distributed with
-  $λ=1$
-- The probability of the iᵗʰ example will occur at least once is then
-  $1-(1/e)≈0.632$
-- This means for each base learner, there are around $36.8$ % original
-  training samples which have not been used in its training process
+For our three observations this is $8/27$. In particular, when I leave
+out the first 1 there is nothing to prevent me from picking the second
+1 several times.
 
-The goodness can thus be estimated using these OOB error, which is
-simply an estimate of the error of the base tree on the OOB samples.
-
-As a final note, random forests are conceptually easily understood by combining
-bagging with subspace sampling, which is why in most cases and packages, we used
-bagging as a special case of random forests, i.e. when no subspace sampling is
-performed, random forests algorithms perform bagging.
-
+To obtain an out of bag prediction for row $i$, average the predictions
+for that row from *only* the trees which didn't see it. Do this for
+each row, and work out the mean squared error using those predictions
+[@zhouEnsembleMethodsFoundations2012; @breimanRandomForests2001].
+I had suggested computing the error of each tree on the observations
+left out of its bootstrap sample. That would be a perfectly reasonable
+thing to do if I were going to use one tree!
 
 ** Reading list
-Bagging, random forests, and the statistical learning texts they come from,
-collected as a citation list:
-[[https://ookcite.turtletech.us/shared/h5h-bzQMa519][5 references]]. The collection exports to BibTeX
-or any CSL style, so it can go straight into a bibliography.
 
-[fn:smooth] This is mostly true for reasonably smooth true functions
+The [[https://ookcite.turtletech.us/shared/h5h-bzQMa519][collection]] has BibTeX entries for the papers and books I had collected
+for this question.
+
+[fn:smooth] This is mostly true for reasonably smooth true functions.
 * TODO d-SEAMS got published
 * TODO Why I don't cure cancer
 With the coronavirus pandemic going on, some of the louder rabble of the
