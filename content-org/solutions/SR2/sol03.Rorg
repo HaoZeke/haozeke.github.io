@@ -352,30 +352,47 @@ I would be particularly wary of reporting that posterior mean for
 make up for the part of the posterior the integrator has trouble with.
 
 ** Questions of Medium Complexity (Ch9)
-*** HOLD 9M1
+*** DONE 9M1
 Re-estimate the terrain ruggedness model from the chapter, but now using a uniform prior for the standard deviation, ~sigma~. The uniform prior should be ~dunif(0,1)~. Use ~ulam~ to estimate the posterior. Does the different prior have any detectable influence on the posterior distribution of ~sigma~? What or why not?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-9m1
 :END:
-Instead of using the ~complete.cases~ formulation in the book, we will instead use a more ~tidyverse~ friendly approach.
+Something is amiss in my solution to 9E6. The subscript on ~b~
+was to have distinguished the countries in Africa from the others.
+Where is ~b[2]~?
 
 #+BEGIN_SRC R
 data(rugged)
-rugDat<-rugged
-rugDat<-rugDat %>% dplyr::mutate(logGDP=log(rgdppc_2000)) %>% tidyr::drop_na() %>% dplyr::mutate(logGDP_std=logGDP/mean(logGDP),
-                                                                                                 rugged_std=rugged/max(rugged),
-                                                                                                 cid=ifelse(cont_africa==1,1,2))
-datList<-list(
-  logGDP_std=rugDat$logGDP_std,
-  rugged_std=rugDat$rugged_std,
-  cid=as.integer(rugDat$cid)
-)
+with(rugged, table(cont_africa[complete.cases(rugged)]))
 #+END_SRC
 
 #+RESULTS:
+:  1
+: 45
 
-We can now formulate a model with a uniform prior on sigma.
+I had very helpfully asked [[https://tidyr.tidyverse.org/reference/drop_na.html][drop_na]] to check /all/ the columns in
+~rugged~, including the ones I had no intention of using. So much
+for comparing Africa with the rest of the world. I need three
+columns.
+
+#+BEGIN_SRC R
+d <- subset(rugged, is.finite(log(rgdppc_2000)) & is.finite(rugged) &
+              !is.na(cont_africa))
+datList <- list(
+  logGDP_std = log(d$rgdppc_2000) / mean(log(d$rgdppc_2000)),
+  rugged_std = d$rugged / max(d$rugged),
+  cid = ifelse(d$cont_africa == 1, 1L, 2L)
+)
+table(datList$cid)
+#+END_SRC
+
+#+RESULTS:
+:   1   2
+:  49 121
+
+Note that the denominator in each of the first two lines of the list
+has changed as well. With the two groups present the fits are
 
 #+BEGIN_SRC R :cache no
 m91unif<-ulam(
@@ -385,7 +402,7 @@ m91unif<-ulam(
     a[cid]~dnorm(1,0.1),
     b[cid]~dnorm(0,0.3),
     sigma~dunif(0,1)
-  ), data=datList, chains=4, cores=4
+  ), data=datList, chains=4, cores=4, cmdstan=FALSE
 )
 #+END_SRC
 
@@ -397,114 +414,33 @@ m91exp<-ulam(
     a[cid]~dnorm(1,0.1),
     b[cid]~dnorm(0,0.3),
     sigma~dexp(1)
-  ), data=datList, chains=4, cores=4
+  ), data=datList, chains=4, cores=4, cmdstan=FALSE
 )
 #+END_SRC
 
-#+RESULTS:
-#+begin_example
-SAMPLING FOR MODEL '9b462775c5cc2badb2b667c53f2020c8' NOW (CHAIN 1).
-Chain 1:
-Chain 1: Gradient evaluation took 2.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 1: Iteration:   1 / 1000 [  0%]  (Warmup)
+I can also do the integrals without asking Stan to sample anything.
+For a given ~sigma~ the intercept and slope have a bivariate normal
+posterior in each group. Integrate them out, multiply the two
+contributions and put the prior on the /one/ residual standard
+deviation. This leaves me with a one dimensional integral.
 
-SAMPLING FOR MODEL '9b462775c5cc2badb2b667c53f2020c8' NOW (CHAIN 2).
-Chain 2:
-Chain 2: Gradient evaluation took 3.3e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.33 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 2: Iteration:   1 / 1000 [  0%]  (Warmup)
+I have put this calculation in ~terrain.R~ under /Code/. Using the
+[[https://github.com/rmcelreath/rethinking/blob/2.13/data/rugged.csv][data from the book]] I get the following posterior means.
 
-SAMPLING FOR MODEL '9b462775c5cc2badb2b667c53f2020c8' NOW (CHAIN 3).
-Chain 3:
-Chain 3: Gradient evaluation took 2.6e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.26 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 3: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 2: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 3: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 1: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 3: Iteration: 200 / 1000 [ 20%]  (Warmup)
+| Prior on $\sigma$ | $\sigma$ |   $b_1$ |    $b_2$ |
+|-------------------+----------+---------+----------|
+| Uniform           |  0.11163 | 0.13226 | -0.14237 |
+| Exponential       |  0.11159 | 0.13226 | -0.14237 |
 
-SAMPLING FOR MODEL '9b462775c5cc2badb2b667c53f2020c8' NOW (CHAIN 4).
-Chain 4:
-Chain 4: Gradient evaluation took 2.5e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.25 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 3: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 4: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 1: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 2: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 3: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 3: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 3: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 1: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 2: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 4: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 2: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 1: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 4: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 2: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 2: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 3: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 1: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 1: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 2: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 1: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 3: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 1: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 2: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 3: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 1: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 2: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 1: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 2: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 3: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 1: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 1:
-Chain 1:  Elapsed Time: 0.048459 seconds (Warm-up)
-Chain 1:                0.017728 seconds (Sampling)
-Chain 1:                0.066187 seconds (Total)
-Chain 1:
-Chain 2: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 2:
-Chain 2:  Elapsed Time: 0.043574 seconds (Warm-up)
-Chain 2:                0.018569 seconds (Sampling)
-Chain 2:                0.062143 seconds (Total)
-Chain 2:
-Chain 3: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 3:
-Chain 3:  Elapsed Time: 0.03201 seconds (Warm-up)
-Chain 3:                0.024666 seconds (Sampling)
-Chain 3:                0.056676 seconds (Total)
-Chain 3:
-Chain 4: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 4: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 4: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 4: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 4: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 4:
-Chain 4:  Elapsed Time: 0.040804 seconds (Warm-up)
-Chain 4:                0.018479 seconds (Sampling)
-Chain 4:                0.059283 seconds (Total)
-Chain 4:
-#+end_example
+There isn't much to choose between the two. Over the small interval
+of interest around 0.11 the density $\exp(-\sigma)$ changes very
+little. The upper bound of one on the uniform prior is a long way off.
 
-The posterior distributions are simply:
+***** The original plots
+
+These are the plots for the 45 observations in 9E6. I have left
+them here since they explain the 0.12 in the printout in 9M2.
+The blue curve is for the uniform prior.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m91densPost.png :results graphics file :cache no :exports both
@@ -517,7 +453,7 @@ mtext("posterior")
 #+ATTR_HTML: :alt The posterior densities for sigma largely coincide, with a peak near 0.12.
 [[file:img/m91densPost.png]]
 
-With the priors being:
+The prior densities themselves look quite different.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m91densPrior.png :results graphics file :cache no :exports both
@@ -530,13 +466,16 @@ mtext("prior")
 #+ATTR_HTML: :alt One prior is uniform between zero and one. The exponential prior has a long right tail.
 [[file:img/m91densPrior.png]]
 
-This makes sense, since we know that uniform prior is essentially a step function between 0 and 1 with a value of 1, while the exponential function decays normally, but should actually be spiked upwards to 1 as well.
-*** HOLD 9M2
+*** DONE 9M2
 Modify the terrain ruggedness model again. This times, change the prior for ~b[cid]~ to ~dexp(0.3)~. What does this do to the posterior distribution? Can you explain it?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-9m2
 :END:
+A standard deviation of 0.3 and a /rate/ of 0.3 do very different
+things. The mean of the exponential prior is $1/0.3$ and I cannot
+draw a negative slope from it.
+
 #+BEGIN_SRC R :cache no
 m92exp<-ulam(
   alist(
@@ -545,11 +484,34 @@ m92exp<-ulam(
     a[cid]~dnorm(1,0.1),
     b[cid]~dexp(0.3),
     sigma~dexp(1)
-  ),data=datList, chains=4, cores=4
+  ),data=datList, chains=4, cores=4, cmdstan=FALSE
 )
 #+END_SRC
 
-Priors:
+I would look at the slopes first.
+
+#+BEGIN_SRC R
+precis(m92exp, depth = 2)
+#+END_SRC
+
+I get the following means by the same integration as in 9M1, with
+the integral over each slope restricted to the positive half line
+and the exponential density included.
+
+| Prior on the slopes |  $b_1$ |    $b_2$ |
+|---------------------+--------+----------|
+| Normal              | 0.1323 |  -0.1424 |
+| Exponential         | 0.1467 |   0.0185 |
+
+The second column of slopes makes the point of the exercise rather
+nicely. The likelihood favours a negative slope for the countries
+outside Africa and I have gone to considerable trouble to forbid one.
+I had also managed to remove precisely these countries from my data.
+
+***** The original plots and output
+
+Both plots below are for ~sigma~. It is quite possible to stare at
+these for some time without discovering what happened to ~b~.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m92densPrior.png :results graphics file :cache no :exports both
@@ -561,7 +523,7 @@ mtext("prior")
 #+ATTR_HTML: :alt The exponential prior concentrates mass near zero and tapers off to the right.
 [[file:img/m92densPrior.png]]
 
-Posterior:
+The corresponding posterior is
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m92densPost.png :results graphics file :cache no :exports both
@@ -597,1020 +559,76 @@ b[1]  0.10 0.09 -0.05  0.25  1874     1
 sigma 0.12 0.01  0.10  0.15  1824     1
 #+end_example
 
-We can see that there isn't much difference, however, the main difference is in the ~b~ parameter, which seems to have fewer samples, and is also no longer takes any negative values.
+There is only one slope here. The interval for this slope starts
+at 0.02 in the first fit. It can straddle zero in the other two.
 
-*** HOLD 9M3
+*** DONE 9M3
 Re-estimate one of the Stan models from the chapter, but at different numbers of ~warmup~ iterations. Be sure to use the same number of sampling iterations in each case. Compare the ~n_eff~ values. How much warmup is enough?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-9m3
 :END:
-For brevity, we will re-use the same data and model as used in the previous questions.
+The call to ~ulam~ counts the warmup in ~iter~. I want 1000
+retained draws /per chain/, irrespective of the length of the warmup.
+Also, my three column matrix from the course is two columns short
+for the data in 9M1. I shall let the fit tell me how many parameters
+there are.
 
 #+BEGIN_SRC R
-warmTrial<-seq.int(10,10000,length.out = 10)
-nSampleEff<-matrix(NA,nrow=length(warmTrial),ncol=3)
-nSampleEffExp<-matrix(NA,nrow=length(warmTrial),ncol=3)
-#+END_SRC
-
-#+RESULTS:
-
-***** Uniform Model
-
-#+BEGIN_SRC R
-for(i in 1:length(warmTrial)){
-  tmp<-ulam(m91unif,chains=4,cores=4,refresh=-1,warmup=warmTrial[i],iter=1000+warmTrial[i])
-  nSampleEff[i,]<-precis(tmp,2)$n_eff
+warmTrial <- seq.int(10, 10000, length.out = 10)
+try_warmup <- function(model, w) {
+  fit <- ulam(model, chains = 4, cores = 4, refresh = 0,
+              warmup = w, iter = 1000 + w, cmdstan = FALSE)
+  tab <- precis(fit, depth = 2)
+  data.frame(warmup = w, parameter = rownames(tab), n_eff = tab$n_eff)
 }
+ess <- function(model) {
+  do.call(rbind, lapply(warmTrial, function(w) try_warmup(model, w)))
+}
+unif <- ess(m91unif)
+expo <- ess(m91exp)
 #+END_SRC
 
-#+RESULTS:
-#+begin_example
+This uses the RStan backend and the column names from the course.
+Here is my original output for the single group, with the two
+runs side by side. The first set of three columns is for the uniform
+prior on $\sigma$, the second for the exponential prior.
 
-Chain 1:
-Chain 1: Gradient evaluation took 9.7e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.97 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
+| Warmup | $a$ | $b$ | $\sigma$ | $a$ | $b$ | $\sigma$ |
+|--------+-----+-----+----------+-----+-----+----------|
+| 10 | 1051 | 399 | 45.8 | 3063 | 1265 | 1045 |
+| 1120 | 3101 | 3085 | 3135 | 3238 | 2909 | 3425 |
+| 2230 | 3515 | 3529 | 3214 | 3268 | 2949 | 2966 |
+| 3340 | 3122 | 3277 | 3522 | 3123 | 3257 | 3218 |
+| 4450 | 3145 | 3382 | 3322 | 3227 | 3449 | 3554 |
+| 5560 | 3378 | 3193 | 3701 | 3494 | 3743 | 3343 |
+| 6670 | 3299 | 3539 | 3149 | 3200 | 3012 | 2879 |
+| 7780 | 3570 | 3050 | 3079 | 3210 | 3207 | 3125 |
+| 8890 | 3247 | 3148 | 3340 | 2919 | 3329 | 3060 |
+| 10000 | 3159 | 2929 | 2960 | 2951 | 3461 | 3078 |
+
+I have managed to get an effective sample size of 45.8 out of 4000
+draws for $\sigma$ in the first row. Stan was quite explicit about
+the ten warmup iterations.
+
+#+begin_example
 Chain 1: WARNING: No variance estimation is
 Chain 1:          performed for num_warmup < 20
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 9.6e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.96 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 2: WARNING: No variance estimation is
-Chain 2:          performed for num_warmup < 20
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 0.000107 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 1.07 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 3: WARNING: No variance estimation is
-Chain 3:          performed for num_warmup < 20
-Chain 3:
-Chain 1:
-Chain 1:  Elapsed Time: 0.00162 seconds (Warm-up)
-Chain 1:                0.1738 seconds (Sampling)
-Chain 1:                0.17542 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.003755 seconds (Warm-up)
-Chain 3:                0.059869 seconds (Sampling)
-Chain 3:                0.063624 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 9.2e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.92 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 4: WARNING: No variance estimation is
-Chain 4:          performed for num_warmup < 20
-Chain 4:
-Chain 2:
-Chain 2:  Elapsed Time: 0.003924 seconds (Warm-up)
-Chain 2:                0.257815 seconds (Sampling)
-Chain 2:                0.261739 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.003735 seconds (Warm-up)
-Chain 4:                0.127719 seconds (Sampling)
-Chain 4:                0.131454 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 0.000209 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 2.09 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 7.8e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.78 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 6.2e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.62 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 8.2e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.82 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.118609 seconds (Warm-up)
-Chain 1:                0.075057 seconds (Sampling)
-Chain 1:                0.193666 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.122167 seconds (Warm-up)
-Chain 2:                0.05402 seconds (Sampling)
-Chain 2:                0.176187 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.118156 seconds (Warm-up)
-Chain 3:                0.035528 seconds (Sampling)
-Chain 3:                0.153684 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.073505 seconds (Warm-up)
-Chain 4:                0.040445 seconds (Sampling)
-Chain 4:                0.11395 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 9.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.98 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 7.3e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.73 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 0.000107 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 1.07 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 0.000109 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 1.09 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.23286 seconds (Warm-up)
-Chain 1:                0.032903 seconds (Sampling)
-Chain 1:                0.265763 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.196139 seconds (Warm-up)
-Chain 2:                0.032946 seconds (Sampling)
-Chain 2:                0.229085 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.15298 seconds (Warm-up)
-Chain 3:                0.042238 seconds (Sampling)
-Chain 3:                0.195218 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.109015 seconds (Warm-up)
-Chain 4:                0.041119 seconds (Sampling)
-Chain 4:                0.150134 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 7.4e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.74 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 7.9e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.79 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 0.000109 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 1.09 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 0.000101 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 1.01 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.304209 seconds (Warm-up)
-Chain 1:                0.038004 seconds (Sampling)
-Chain 1:                0.342213 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.274087 seconds (Warm-up)
-Chain 2:                0.034831 seconds (Sampling)
-Chain 2:                0.308918 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.231719 seconds (Warm-up)
-Chain 3:                0.038131 seconds (Sampling)
-Chain 3:                0.26985 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.177718 seconds (Warm-up)
-Chain 4:                0.038546 seconds (Sampling)
-Chain 4:                0.216264 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 0.000117 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 1.17 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 7.3e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.73 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 7.2e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.72 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 7.3e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.73 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.322041 seconds (Warm-up)
-Chain 1:                0.048995 seconds (Sampling)
-Chain 1:                0.371036 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.293325 seconds (Warm-up)
-Chain 2:                0.032541 seconds (Sampling)
-Chain 2:                0.325866 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.264383 seconds (Warm-up)
-Chain 3:                0.04051 seconds (Sampling)
-Chain 3:                0.304893 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.220301 seconds (Warm-up)
-Chain 4:                0.040218 seconds (Sampling)
-Chain 4:                0.260519 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 4.9e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.49 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 5.1e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.51 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 3.9e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.39 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 3.9e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.39 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.306918 seconds (Warm-up)
-Chain 1:                0.048194 seconds (Sampling)
-Chain 1:                0.355112 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.299256 seconds (Warm-up)
-Chain 2:                0.052776 seconds (Sampling)
-Chain 2:                0.352032 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.300093 seconds (Warm-up)
-Chain 3:                0.052132 seconds (Sampling)
-Chain 3:                0.352225 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.278897 seconds (Warm-up)
-Chain 4:                0.053532 seconds (Sampling)
-Chain 4:                0.332429 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 9.4e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.94 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 8.4e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.84 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 7.1e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.71 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 6.2e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.62 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.437519 seconds (Warm-up)
-Chain 1:                0.04052 seconds (Sampling)
-Chain 1:                0.478039 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.3479 seconds (Warm-up)
-Chain 3:                0.033007 seconds (Sampling)
-Chain 3:                0.380907 seconds (Total)
-Chain 3:
-Chain 2:
-Chain 2:  Elapsed Time: 0.412403 seconds (Warm-up)
-Chain 2:                0.052948 seconds (Sampling)
-Chain 2:                0.465351 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.315601 seconds (Warm-up)
-Chain 4:                0.038006 seconds (Sampling)
-Chain 4:                0.353607 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 8.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.88 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 5.8e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.58 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 5.9e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.59 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 4.4e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.44 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.387624 seconds (Warm-up)
-Chain 1:                0.033915 seconds (Sampling)
-Chain 1:                0.421539 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.385989 seconds (Warm-up)
-Chain 2:                0.044089 seconds (Sampling)
-Chain 2:                0.430078 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.409957 seconds (Warm-up)
-Chain 3:                0.039642 seconds (Sampling)
-Chain 3:                0.449599 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.363549 seconds (Warm-up)
-Chain 4:                0.042624 seconds (Sampling)
-Chain 4:                0.406173 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 7.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.78 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 5.1e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.51 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 4.7e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.47 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 5.1e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.51 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 2:
-Chain 2:  Elapsed Time: 0.355205 seconds (Warm-up)
-Chain 2:                0.051537 seconds (Sampling)
-Chain 2:                0.406742 seconds (Total)
-Chain 2:
-Chain 1:
-Chain 1:  Elapsed Time: 0.394264 seconds (Warm-up)
-Chain 1:                0.037432 seconds (Sampling)
-Chain 1:                0.431696 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.383287 seconds (Warm-up)
-Chain 3:                0.036322 seconds (Sampling)
-Chain 3:                0.419609 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.335487 seconds (Warm-up)
-Chain 4:                0.048271 seconds (Sampling)
-Chain 4:                0.383758 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 5e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.5 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 5.5e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.55 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 6.3e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.63 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 5.1e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.51 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.454863 seconds (Warm-up)
-Chain 1:                0.037816 seconds (Sampling)
-Chain 1:                0.492679 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.415499 seconds (Warm-up)
-Chain 2:                0.037093 seconds (Sampling)
-Chain 2:                0.452592 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.363295 seconds (Warm-up)
-Chain 3:                0.061002 seconds (Sampling)
-Chain 3:                0.424297 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.462541 seconds (Warm-up)
-Chain 4:                0.043532 seconds (Sampling)
-Chain 4:                0.506073 seconds (Total)
-Chain 4:
-Warning messages:
-1: There were 470 divergent transitions after warmup. Increasing adapt_delta above 0.95 may help. See
-http://mc-stan.org/misc/warnings.html#divergent-transitions-after-warmup
-2: There were 1 chains where the estimated Bayesian Fraction of Missing Information was low. See
-http://mc-stan.org/misc/warnings.html#bfmi-low
-3: Examine the pairs() plot to diagnose sampling problems
-
-4: The largest R-hat is 1.05, indicating chains have not mixed.
-Running the chains for more iterations may help. See
-http://mc-stan.org/misc/warnings.html#r-hat
-5: Bulk Effective Samples Size (ESS) is too low, indicating posterior means and medians may be unreliable.
-Running the chains for more iterations may help. See
-http://mc-stan.org/misc/warnings.html#bulk-ess
-6: Tail Effective Samples Size (ESS) is too low, indicating posterior variances and tail quantiles may be unreliable.
-Running the chains for more iterations may help. See
-http://mc-stan.org/misc/warnings.html#tail-ess
 #+end_example
 
-#+BEGIN_SRC R
-nSampleEff %>% tibble(nWarmup=warmTrial)
-#+END_SRC
+The original runs also produced warnings about divergent transitions
+after warmup. I did not record the counts against each row, so I cannot
+blame a dip in the last two rows on divergences.
 
-#+RESULTS:
-#+begin_example
-[90m# A tibble: 10 x 2[39m
-   .[,"a[1]"] [,"b[1]"] [,"sigma"] nWarmup
-        [3m[90m<dbl>[39m[23m     [3m[90m<dbl>[39m[23m      [3m[90m<dbl>[39m[23m   [3m[90m<int>[39m[23m
-[90m 1[39m      [4m1[24m051.      399.       45.8      10
-[90m 2[39m      [4m3[24m101.     [4m3[24m085.     [4m3[24m135.     [4m1[24m120
-[90m 3[39m      [4m3[24m515.     [4m3[24m529.     [4m3[24m214.     [4m2[24m230
-[90m 4[39m      [4m3[24m122.     [4m3[24m277.     [4m3[24m522.     [4m3[24m340
-[90m 5[39m      [4m3[24m145.     [4m3[24m382.     [4m3[24m322.     [4m4[24m450
-[90m 6[39m      [4m3[24m378.     [4m3[24m193.     [4m3[24m701.     [4m5[24m560
-[90m 7[39m      [4m3[24m299.     [4m3[24m539.     [4m3[24m149.     [4m6[24m670
-[90m 8[39m      [4m3[24m570.     [4m3[24m050.     [4m3[24m079.     [4m7[24m780
-[90m 9[39m      [4m3[24m247.     [4m3[24m148.     [4m3[24m340.     [4m8[24m890
-[90m10[39m      [4m3[24m159.     [4m2[24m929.     [4m2[24m960.    [4m1[24m[4m0[24m000
-#+end_example
-
-***** Exponential Model
-#+BEGIN_SRC R
-for(i in 1:length(warmTrial)){
-  tmp<-ulam(m91exp,chains=4,cores=4,refresh=-1,warmup=warmTrial[i],iter=1000+warmTrial[i])
-  nSampleEffExp[i,]<-precis(tmp,2)$n_eff
-}
-#+END_SRC
-
-#+RESULTS:
-#+begin_example
-
-Chain 1:
-Chain 1: Gradient evaluation took 3e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.3 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 1: WARNING: No variance estimation is
-Chain 1:          performed for num_warmup < 20
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.8e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 2: WARNING: No variance estimation is
-Chain 2:          performed for num_warmup < 20
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.7e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 3: WARNING: No variance estimation is
-Chain 3:          performed for num_warmup < 20
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.5e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.25 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 4: WARNING: No variance estimation is
-Chain 4:          performed for num_warmup < 20
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.000825 seconds (Warm-up)
-Chain 1:                0.074412 seconds (Sampling)
-Chain 1:                0.075237 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.000433 seconds (Warm-up)
-Chain 3:                0.05124 seconds (Sampling)
-Chain 3:                0.051673 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.001827 seconds (Warm-up)
-Chain 4:                0.059028 seconds (Sampling)
-Chain 4:                0.060855 seconds (Total)
-Chain 4:
-Chain 2:
-Chain 2:  Elapsed Time: 0.005092 seconds (Warm-up)
-Chain 2:                0.111894 seconds (Sampling)
-Chain 2:                0.116986 seconds (Total)
-Chain 2:
-Chain 1:
-Chain 1: Gradient evaluation took 2.7e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.7e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.7e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 3.3e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.33 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.048625 seconds (Warm-up)
-Chain 1:                0.03552 seconds (Sampling)
-Chain 1:                0.084145 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.045476 seconds (Warm-up)
-Chain 2:                0.03068 seconds (Sampling)
-Chain 2:                0.076156 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.059723 seconds (Warm-up)
-Chain 3:                0.034697 seconds (Sampling)
-Chain 3:                0.09442 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.055658 seconds (Warm-up)
-Chain 4:                0.030508 seconds (Sampling)
-Chain 4:                0.086166 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 3.7e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.37 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.8e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.6e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.26 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.6e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.26 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.10462 seconds (Warm-up)
-Chain 1:                0.035886 seconds (Sampling)
-Chain 1:                0.140506 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.08377 seconds (Warm-up)
-Chain 3:                0.036938 seconds (Sampling)
-Chain 3:                0.120708 seconds (Total)
-Chain 3:
-Chain 2:
-Chain 2:  Elapsed Time: 0.096442 seconds (Warm-up)
-Chain 2:                0.0419 seconds (Sampling)
-Chain 2:                0.138342 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.091513 seconds (Warm-up)
-Chain 4:                0.062068 seconds (Sampling)
-Chain 4:                0.153581 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 3.1e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 3.1e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.6e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.26 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.4e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.24 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.12662 seconds (Warm-up)
-Chain 1:                0.033816 seconds (Sampling)
-Chain 1:                0.160436 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.119929 seconds (Warm-up)
-Chain 2:                0.048545 seconds (Sampling)
-Chain 2:                0.168474 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.118087 seconds (Warm-up)
-Chain 4:                0.040127 seconds (Sampling)
-Chain 4:                0.158214 seconds (Total)
-Chain 4:
-Chain 3:
-Chain 3:  Elapsed Time: 0.131859 seconds (Warm-up)
-Chain 3:                0.053882 seconds (Sampling)
-Chain 3:                0.185741 seconds (Total)
-Chain 3:
-Chain 1:
-Chain 1: Gradient evaluation took 2.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 3.1e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 3.8e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.38 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.8e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.178377 seconds (Warm-up)
-Chain 1:                0.051505 seconds (Sampling)
-Chain 1:                0.229882 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.19769 seconds (Warm-up)
-Chain 2:                0.028853 seconds (Sampling)
-Chain 2:                0.226543 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.209976 seconds (Warm-up)
-Chain 3:                0.049889 seconds (Sampling)
-Chain 3:                0.259865 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.233406 seconds (Warm-up)
-Chain 4:                0.03065 seconds (Sampling)
-Chain 4:                0.264056 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 3.1e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 3e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.3 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.9e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.29 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 3.3e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.33 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.226122 seconds (Warm-up)
-Chain 1:                0.031202 seconds (Sampling)
-Chain 1:                0.257324 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.229103 seconds (Warm-up)
-Chain 2:                0.028798 seconds (Sampling)
-Chain 2:                0.257901 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.238441 seconds (Warm-up)
-Chain 3:                0.03459 seconds (Sampling)
-Chain 3:                0.273031 seconds (Total)
-Chain 3:
-Chain 4:
-Chain 4:  Elapsed Time: 0.228212 seconds (Warm-up)
-Chain 4:                0.036574 seconds (Sampling)
-Chain 4:                0.264786 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 3e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.3 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.7e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.8e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.4e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.24 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.285094 seconds (Warm-up)
-Chain 1:                0.048246 seconds (Sampling)
-Chain 1:                0.33334 seconds (Total)
-Chain 1:
-Chain 4:
-Chain 4:  Elapsed Time: 0.263814 seconds (Warm-up)
-Chain 4:                0.034411 seconds (Sampling)
-Chain 4:                0.298225 seconds (Total)
-Chain 4:
-Chain 2:
-Chain 2:  Elapsed Time: 0.305613 seconds (Warm-up)
-Chain 2:                0.039627 seconds (Sampling)
-Chain 2:                0.34524 seconds (Total)
-Chain 2:
-Chain 3:
-Chain 3:  Elapsed Time: 0.314974 seconds (Warm-up)
-Chain 3:                0.040995 seconds (Sampling)
-Chain 3:                0.355969 seconds (Total)
-Chain 3:
-Chain 1:
-Chain 1: Gradient evaluation took 3e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.3 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.8e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.28 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 3e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.3 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 2.7e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.293873 seconds (Warm-up)
-Chain 1:                0.028447 seconds (Sampling)
-Chain 1:                0.32232 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.288431 seconds (Warm-up)
-Chain 3:                0.04518 seconds (Sampling)
-Chain 3:                0.333611 seconds (Total)
-Chain 3:
-Chain 2:
-Chain 2:  Elapsed Time: 0.36752 seconds (Warm-up)
-Chain 2:                0.027453 seconds (Sampling)
-Chain 2:                0.394973 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.383786 seconds (Warm-up)
-Chain 4:                0.032154 seconds (Sampling)
-Chain 4:                0.41594 seconds (Total)
-Chain 4:
-Chain 1:
-Chain 1: Gradient evaluation took 3.1e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 2.7e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.7e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.27 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 3.1e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.354637 seconds (Warm-up)
-Chain 1:                0.027996 seconds (Sampling)
-Chain 1:                0.382633 seconds (Total)
-Chain 1:
-Chain 2:
-Chain 2:  Elapsed Time: 0.339298 seconds (Warm-up)
-Chain 2:                0.030313 seconds (Sampling)
-Chain 2:                0.369611 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.319312 seconds (Warm-up)
-Chain 4:                0.027904 seconds (Sampling)
-Chain 4:                0.347216 seconds (Total)
-Chain 4:
-Chain 3:
-Chain 3:  Elapsed Time: 0.333814 seconds (Warm-up)
-Chain 3:                0.032747 seconds (Sampling)
-Chain 3:                0.366561 seconds (Total)
-Chain 3:
-Chain 1:
-Chain 1: Gradient evaluation took 3.8e-05 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 0.38 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-Chain 2:
-Chain 2: Gradient evaluation took 3.7e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.37 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 3:
-Chain 3: Gradient evaluation took 2.6e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.26 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 4:
-Chain 4: Gradient evaluation took 3.1e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1:
-Chain 1:  Elapsed Time: 0.343002 seconds (Warm-up)
-Chain 1:                0.028223 seconds (Sampling)
-Chain 1:                0.371225 seconds (Total)
-Chain 1:
-Chain 3:
-Chain 3:  Elapsed Time: 0.305501 seconds (Warm-up)
-Chain 3:                0.027824 seconds (Sampling)
-Chain 3:                0.333325 seconds (Total)
-Chain 3:
-Chain 2:
-Chain 2:  Elapsed Time: 0.358116 seconds (Warm-up)
-Chain 2:                0.02975 seconds (Sampling)
-Chain 2:                0.387866 seconds (Total)
-Chain 2:
-Chain 4:
-Chain 4:  Elapsed Time: 0.330673 seconds (Warm-up)
-Chain 4:                0.030407 seconds (Sampling)
-Chain 4:                0.36108 seconds (Total)
-Chain 4:
-Warning messages:
-1: There were 14 divergent transitions after warmup. Increasing adapt_delta above 0.95 may help. See
-http://mc-stan.org/misc/warnings.html#divergent-transitions-after-warmup
-2: Examine the pairs() plot to diagnose sampling problems
-#+end_example
-
-#+BEGIN_SRC R
-nSampleEffExp %>% tibble(nWarmup=warmTrial)
-#+END_SRC
-
-#+RESULTS:
-#+begin_example
-[90m# A tibble: 10 x 2[39m
-   .[,1]  [,2]  [,3] nWarmup
-   [3m[90m<dbl>[39m[23m [3m[90m<dbl>[39m[23m [3m[90m<dbl>[39m[23m   [3m[90m<int>[39m[23m
-[90m 1[39m [4m3[24m063. [4m1[24m265. [4m1[24m045.      10
-[90m 2[39m [4m3[24m238. [4m2[24m909. [4m3[24m425.    [4m1[24m120
-[90m 3[39m [4m3[24m268. [4m2[24m949. [4m2[24m966.    [4m2[24m230
-[90m 4[39m [4m3[24m123. [4m3[24m257. [4m3[24m218.    [4m3[24m340
-[90m 5[39m [4m3[24m227. [4m3[24m449. [4m3[24m554.    [4m4[24m450
-[90m 6[39m [4m3[24m494. [4m3[24m743. [4m3[24m343.    [4m5[24m560
-[90m 7[39m [4m3[24m200. [4m3[24m012. [4m2[24m879.    [4m6[24m670
-[90m 8[39m [4m3[24m210. [4m3[24m207. [4m3[24m125.    [4m7[24m780
-[90m 9[39m [4m2[24m919. [4m3[24m329. [4m3[24m060.    [4m8[24m890
-[90m10[39m [4m2[24m951. [4m3[24m461. [4m3[24m078.   [4m1[24m[4m0[24m000
-#+end_example
-
-It is important to note that the divergent transitions are probably why the number of effective samples decrease in the last two rows.
 ***** Results
-We can see that the number of effective samples increases almost constantly. This is probably due to correlations in the chain, which are removed during the warmup period.
+The jump from 10 to 1120 is conspicuous. Beyond that the entries
+go up /and/ down. I would start with 1120 for this example, check
+the divergences, $\hat R$, bulk and tail effective sample sizes and
+the Monte Carlo error in the estimates I wanted. This experiment
+says precious little about the 1109 choices in between.
+
+[[https://mc-stan.org/docs/reference-manual/mcmc.html][Warmup]] lets Stan adapt the step size and the metric. It is quite
+incapable of making successive draws independent.
 
 * Chapter XI: God Spiked The Integers
 ** Easy Questions (Ch11)
