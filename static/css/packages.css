@@ -99,7 +99,7 @@
   gap: 0.7rem;
   align-items: center;
   color: var(--fg) !important;
-  min-height: 1.25rem;
+  min-height: max(28px, 1.5rem);
 }
 
 .packages-dist__row:hover .packages-dist__name {
@@ -178,6 +178,7 @@
 .packages-filter__input {
   flex: 1;
   min-width: 0;
+  min-height: 44px;
   padding: 0.42rem 0.55rem;
   border: 1px solid var(--border);
   border-radius: 0;
@@ -189,14 +190,14 @@
 }
 
 .packages-filter__input:focus {
-  outline: 2px solid color-mix(in srgb, var(--link) 50%, transparent);
+  outline: 2px solid var(--link);
   outline-offset: 1px;
   border-color: var(--link);
 }
 
 .packages-filter__input::placeholder {
   color: var(--fg-secondary);
-  opacity: 0.7;
+  opacity: 1;
 }
 
 .packages-filter__status {
@@ -370,7 +371,7 @@
 
 .pkg-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   grid-template-areas:
     "name ver"
     "summary summary"
@@ -477,7 +478,7 @@
   font-size: 0.78rem;
   font-style: italic;
   color: var(--fg-secondary);
-  opacity: 0.88;
+  opacity: 1;
 }
 
 /* foot */
@@ -504,7 +505,7 @@
   border: 1px dashed var(--border);
 }
 
-.packages-eco[hidden] {
+.packages-catalog [hidden] {
   display: none !important;
 }
 
@@ -694,7 +695,7 @@
 }
 
 .wa__chip--private {
-  opacity: 0.75;
+  opacity: 1;
 }
 
 .wa__org-head {
@@ -737,7 +738,7 @@
 }
 
 .wa__filter-input:focus {
-  outline: 2px solid color-mix(in srgb, var(--link) 50%, transparent);
+  outline: 2px solid var(--link);
   outline-offset: 1px;
   border-color: var(--link);
 }
@@ -901,7 +902,7 @@
 }
 
 .wa__forge-n {
-  opacity: 0.75;
+  opacity: 1;
   font-size: 0.72rem;
 }
 
@@ -1031,7 +1032,7 @@
 .retired-reg__ver {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.78em;
-  opacity: 0.75;
+  opacity: 1;
 }
 
 /* retired reuses .wa collapse chrome */
@@ -1097,3 +1098,28 @@
   margin-left: 0;
 }
 
+.post-content .packages-catalog :is(p, .wa__repos-meta) a,
+.post-content .packages-catalog .retired-reg__hub {
+  text-decoration: underline !important;
+  text-underline-offset: .16em;
+}
+
+.packages-catalog .pkg-row__links a,
+.packages-catalog .wa__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  font-size: .78rem;
+}
+
+.packages-catalog :is(input, button, a, summary):focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
+@media (max-width: 30rem) {
+  .packages-filter { flex-wrap: wrap; }
+  .packages-filter__input { flex-basis: 100%; }
+  .packages-dist__name { white-space: normal; overflow: visible; }
+  .packages-dist__row { grid-template-columns: 6rem minmax(0, 1fr) 1.9rem; }
+}

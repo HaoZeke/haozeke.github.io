@@ -20,7 +20,7 @@
 <section class="packages-catalog" aria-label="Maintained packages inventory" data-total="{{ $total }}">
   {{- $ecoN := len $ecosystems -}}
   <header class="packages-mast">
-    <p class="packages-kicker">maintainer index · {{ $ecoN }} {{ if eq $ecoN 1 }}surface{{ else }}surfaces{{ end }}</p>
+    <p class="packages-kicker">Packages I maintain</p>
     <p class="packages-lede">
       {{- with $data.intro -}}{{ . | markdownify }}{{- end -}}
     </p>
@@ -46,7 +46,7 @@
       {{- end -}}
     </p>
 
-    <div class="packages-dist" role="img" aria-label="Package counts by ecosystem">
+    <nav class="packages-dist" aria-label="Package counts by ecosystem">
       {{- range $eco := $ecosystems -}}
       {{- $n := len $eco.packages -}}
       {{- $pct := 0 -}}
@@ -59,15 +59,15 @@
         <span class="packages-dist__n">{{ $n }}</span>
       </a>
       {{- end -}}
-    </div>
+    </nav>
 
     <div class="packages-tools">
       <label class="packages-filter">
-        <span class="packages-filter__label">Filter</span>
+        <span class="packages-filter__label">Filter packages</span>
         <input type="search" id="packages-filter" class="packages-filter__input"
                placeholder="name or summary…" autocomplete="off" spellcheck="false" />
       </label>
-      <p class="packages-filter__status" id="packages-filter-status" aria-live="polite"></p>
+      <p class="packages-filter__status" id="packages-filter-status" role="status" aria-atomic="true"></p>
       {{- /* Separate PDFs: packages ledger vs write-access ledger */ -}}
       <div class="packages-pdfs">
         {{- $.Page.Scratch.Set "pdfExportStyle" "catalog" -}}
@@ -192,10 +192,10 @@
         {{- end -}}
 
         {{- with .forge_summary }}
-        <div class="wa__forges" id="wa-forges" role="tablist" aria-label="Forge">
-          <button type="button" class="wa__forge is-active" data-forge="all" role="tab" aria-selected="true">All</button>
+        <div class="wa__forges" id="wa-forges" role="group" aria-label="Filter by forge">
+          <button type="button" class="wa__forge is-active" data-forge="all" aria-pressed="true">All</button>
           {{- range . }}
-          <button type="button" class="wa__forge" data-forge="{{ .id }}" role="tab" aria-selected="false">
+          <button type="button" class="wa__forge" data-forge="{{ .id }}" aria-pressed="false">
             {{ .name }}
             <span class="wa__forge-n">{{ .total }}</span>
           </button>
@@ -225,16 +225,16 @@
           <div class="wa__org-head">
             <h3 class="wa__label">Organizations</h3>
             <label class="wa__filter">
-              <span class="wa__filter-label">Filter</span>
+              <span class="wa__filter-label">Filter organizations</span>
               <input type="search" id="wa-org-filter" class="wa__filter-input"
                      placeholder="org name…" autocomplete="off" spellcheck="false" />
             </label>
           </div>
-          <p class="wa__status" id="write-access-status" hidden></p>
-          <div class="wa__org-table" id="write-access-orgs" role="list"></div>
+          <p class="wa__status" id="write-access-status" role="status" hidden></p>
+          <div class="wa__org-table" id="write-access-orgs" role="group" aria-label="Organizations"></div>
           <div class="wa__repos" id="write-access-repos" hidden>
             <div class="wa__repos-head">
-              <h3 class="wa__label" id="wa-repos-title">Repositories</h3>
+              <h3 class="wa__label" id="wa-repos-title" tabindex="-1">Repositories</h3>
               <span class="wa__repos-meta" id="wa-repos-meta"></span>
             </div>
             <div class="wa__ledger" id="wa-repos-list" role="list"></div>
@@ -276,14 +276,14 @@
             <span class="retired-reg__label">{{ $reg.label }}</span>
             {{- end -}}
             <span class="retired-reg__count">{{ len $reg.packages }}</span>
-            {{- with $reg.hub_url -}}
-            <a class="retired-reg__hub" href="{{ . }}" rel="noopener noreferrer" onclick="event.stopPropagation()">registry</a>
-            {{- end -}}
             <span class="retired-reg__toggle" aria-hidden="true">
               <span class="retired-reg__toggle-closed">show</span>
               <span class="retired-reg__toggle-open">hide</span>
             </span>
           </summary>
+          {{- with $reg.hub_url }}
+            <a class="retired-reg__hub" href="{{ . }}" rel="noopener noreferrer">{{ $reg.name }} registry</a>
+          {{- end }}
           {{- with $reg.note -}}
           <p class="retired-reg__note">{{ . }}</p>
           {{- end -}}
@@ -346,6 +346,10 @@
   if (input) {
     var rows = Array.prototype.slice.call(document.querySelectorAll('.pkg-row'));
     var ecos = Array.prototype.slice.call(document.querySelectorAll('.packages-eco'));
+    var jump = document.querySelectorAll('.packages-dist__row, .packages-toc__link');
+    var retired = document.querySelectorAll('.retired-wa, .retired-reg');
+    var saved = new Map();
+
     function apply() {
       var q = (input.value || '').trim().toLowerCase();
       var shown = 0;
@@ -360,11 +364,28 @@
         var any = eco.querySelectorAll('.pkg-row:not([hidden])').length > 0;
         eco.hidden = !any;
       });
+      jump.forEach(function (link) {
+        var section = document.getElementById(link.hash.slice(1));
+        if (section) link.hidden = section.hidden;
+      });
+      retired.forEach(function (group) {
+        if (q) {
+          if (!saved.has(group)) saved.set(group, group.open);
+          group.hidden = !group.querySelector('.pkg-row:not([hidden])');
+          group.open = !group.hidden;
+        } else if (saved.has(group)) {
+          group.hidden = false;
+          group.open = saved.get(group);
+          saved.delete(group);
+        }
+      });
       if (!status) return;
       if (!q) { status.textContent = ''; return; }
       status.textContent = shown + ' match' + (shown === 1 ? '' : 'es');
     }
     input.addEventListener('input', apply);
+    window.addEventListener('pageshow', apply);
+    apply();
   }
 
   /* Write access: multi-forge lazy JSON */
@@ -484,6 +505,7 @@
       empty = document.createElement('p');
       empty.id = 'wa-notables-empty';
       empty.className = 'wa__empty';
+      empty.setAttribute('role', 'listitem');
       empty.textContent = 'No highlights for this forge.';
       host.parentNode.insertBefore(empty, host.nextSibling);
     }
@@ -509,7 +531,8 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'wa__org-row' + (activeKey === key ? ' is-active' : '');
-      btn.setAttribute('role', 'listitem');
+      btn.setAttribute('aria-controls', 'write-access-repos');
+      btn.setAttribute('aria-pressed', String(activeKey === key));
       btn.dataset.key = key;
 
       var name = document.createElement('span');
@@ -541,7 +564,11 @@
 
   function selectOrg(org) {
     activeKey = org.forge + ':' + org.org;
-    renderOrgs((document.getElementById('wa-org-filter') || {}).value);
+    document.querySelectorAll('.wa__org-row').forEach(function (button) {
+      var current = button.dataset.key === activeKey;
+      button.classList.toggle('is-active', current);
+      button.setAttribute('aria-pressed', String(current));
+    });
 
     var panel = document.getElementById('write-access-repos');
     var list = document.getElementById('wa-repos-list');
@@ -593,7 +620,8 @@
       empty.textContent = org.private_count + ' private repositories (names not listed).';
       list.appendChild(empty);
     }
-    panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (title) title.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'nearest' });
   }
 
   function loadWriteAccess() {
@@ -634,7 +662,7 @@
             tabs.querySelectorAll('.wa__forge').forEach(function (b) {
               var on = b === btn;
               b.classList.toggle('is-active', on);
-              b.setAttribute('aria-selected', on ? 'true' : 'false');
+              b.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
             activeKey = null;
             var panel = document.getElementById('write-access-repos');
