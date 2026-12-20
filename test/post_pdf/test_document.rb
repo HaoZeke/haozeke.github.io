@@ -192,6 +192,33 @@ class TestDocument < Minitest::Test
     assert_includes doc.body_html, "\\("
   end
 
+  def test_diagrams_and_plots_keep_their_alternative_text_and_print_scheme
+    path = write_post("plot", <<~MD, title: "Plot")
+      {{< figure src="/a.svg" class="diagram" alt="A & B" caption="Dispatch" >}}
+
+      {{< figure src="/b.png" class="plot" alt="Error falls" >}}
+    MD
+    doc = PostPdf::Document.from_post(path)
+    dark = doc.render_html(theme: "dark", css_text: "")
+    light = doc.render_html(theme: "light", css_text: "")
+    assert_includes dark, 'class="pdf-figure diagram"'
+    assert_includes dark, 'alt="A &amp; B"'
+    assert_includes dark, '<figcaption>Dispatch</figcaption>'
+    assert_includes dark, 'class="pdf-figure plot"'
+    assert_includes dark, 'color-scheme: dark'
+    assert_includes dark, 'id="plot-ink"'
+    refute_includes light, 'id="plot-ink"'
+    assert_includes light, 'alt="Error falls"'
+  end
+
+  def test_screenshots_do_not_get_the_plot_filter
+    path = write_post("screen", '{{< figure src="/shot.png" caption="A screenshot" >}}', title: "Shot")
+    doc = PostPdf::Document.from_post(path)
+    assert_empty doc.plot_filter
+    assert_empty doc.figure_css
+    assert_includes doc.body_html, 'alt="A screenshot"'
+  end
+
   def test_no_mathjax_without_math
     path = write_post("plain", "No formulas here.", title: "Plain", draft: false)
     posts = File.join(@dir, "content/posts")

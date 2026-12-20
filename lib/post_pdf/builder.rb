@@ -103,7 +103,7 @@ module PostPdf
         "title" => doc.title,
         "meta" => doc.meta_line,
         "url" => doc.url,
-        "body" => Fingerprint.string_sha256(doc.body_html),
+        "body" => Fingerprint.string_sha256(doc.body_html + doc.figure_css + doc.plot_filter),
         "css" => css_digest,
         "themes" => THEMES
       )

@@ -79,7 +79,10 @@ end
         caption = clean_caption(caption) if caption
         href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
         cap_html = caption && !caption.empty? ? "<figcaption>#{caption}</figcaption>" : ""
-        %(<figure class="pdf-figure"><img src="#{CGI.escapeHTML(href)}" alt="#{CGI.escapeHTML(plain_caption(caption))}" />#{cap_html}</figure>\n\n)
+        alt = attr_value(attrs, "alt") || plain_caption(caption)
+        kind = attr_value(attrs, "class")
+        classes = %w[diagram plot].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
+        %(<figure class="#{classes}"><img src="#{CGI.escapeHTML(href)}" alt="#{CGI.escapeHTML(alt)}" />#{cap_html}</figure>\n\n)
       end
     end
 

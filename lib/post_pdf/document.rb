@@ -316,6 +316,18 @@ module PostPdf
       base
     end
 
+    def plot_filter
+      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?plot"/)
+
+      @plot_filter ||= File.read(File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/figures/plot-ink.svg"))
+    end
+
+    def figure_css
+      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot)"/)
+
+      @figure_css ||= File.read(File.join(__dir__, "../../assets/post-pdf/figures.css"))
+    end
+
     def render_html(theme:, css_text:)
       raise ArgumentError, "unknown theme #{theme}" unless THEMES.include?(theme.to_s)
 
@@ -330,10 +342,12 @@ module PostPdf
           <title>#{self.class.h(title)}</title>
           <style>
         #{css_text}
+        #{figure_css}
           </style>
           #{math}
         </head>
         <body class="theme-#{theme} kind-#{kind}">
+          #{plot_filter if theme == "dark"}
           <article class="pdf-page">
             <div class="pdf-banner">
               <strong>#{SITE_LABEL}</strong>
