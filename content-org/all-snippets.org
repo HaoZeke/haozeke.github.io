@@ -46,20 +46,32 @@ CLOSED: [2021-05-16 Sun 03:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: forward-multiport
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Most often it makes more sense to map the same ports on every intermediate machine.
+I generally end up with several things running on the *same* machine.
+In which case my =~/.ssh/config= has a stanza along the following lines.
+
 #+begin_src conf
 Host super
-  Hostname super.machine.location.is
+  HostName super.machine.location.is
   IdentityFile ~/.ssh/mykey
   User myuser
-  LocalForward 8001 localhost:8001
-  LocalForward 8002 localhost:8002
-  LocalForward 8003 localhost:8003
-  LocalForward 8004 localhost:8004
+  ExitOnForwardFailure yes
+  LocalForward 127.0.0.1:8001 127.0.0.1:8001
+  LocalForward 127.0.0.1:8002 127.0.0.1:8002
+  LocalForward 127.0.0.1:8003 127.0.0.1:8003
+  LocalForward 127.0.0.1:8004 127.0.0.1:8004
 #+end_src
-This is good for interactive sessions with multiple servers. For single servers, reverse proxy tunnels are more efficient.
+
+~ssh -N super~ sets up all four forwards. Annoyingly, a second
+~ssh super~ will also try to bind the same four ports. For a shell
+in another terminal I use ~ssh -o ClearAllForwardings=yes super~.
+
+The ports on either side of a [[https://man.openbsd.org/ssh_config#LocalForward][~LocalForward~]] needn't match. If 8001 is
+occupied on the laptop, changing the first 8001 to 9001 will do.
+For the slightly different problem of getting to the machine in the
+first place see [[https://rgoswami.me/snippets/ssh-port-forwarding/][this snippet]].
 ** DONE Programming Language Management :shell:lang:
 CLOSED: [2021-09-19 Sun 17:39]
 :PROPERTIES:
@@ -198,35 +210,44 @@ CLOSED: [2021-11-24 Wed 16:20]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: ssh-port-forwarding
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Whenever I need to access a server running on an HPC which does not support ~ngrok~ or ~localtunnel~ or even ~gsocket~; the fallback approach is always to rely on SSH port forwarding.
+What I actually wanted here was to look at an ~R~ plot on my laptop
+while running ~R~ on ~elja~. I could get to ~elja~ from ~krafla~.
 
-The sample problem here is running an HTTP server for viewing graphics in R via ~httpgd~.
 #+begin_src bash
-# Local
-export PORT=9899 && ssh -L "${PORT}:localhost:${PORT}" "rog32@krafla.rhi.hi.is" -N -L "${PORT}:localhost:${PORT}" elja
-# New tab
-ssh krafla
-ssh elja
-radian # or R
+ssh -N -o ExitOnForwardFailure=yes -J krafla \
+    -L 127.0.0.1:9899:127.0.0.1:9899 elja
 #+end_src
-Now in ~R~.
+
+This goes on the laptop. ~krafla~ and ~elja~ are names in my
+=~/.ssh/config=. There is only one ~-L~. There is, in particular,
+no reason for anything to be listening on port 9899 on ~krafla~.
+
+In the ~R~ session on ~elja~, assuming [[https://cran.r-project.org/package=httpgd][~httpgd~]] is installed,
+
 #+begin_src R
-library("httpgd")
-# else install.packages(c("httpgd"), repos='https://cran.hafro.is/')
-hgd(port=9899)
-#+end_src
-*** Conda and R
-Annoyingly if you are depending on ~conda~ or ~micromamba~ or some variant thereof on the remote sever then ~install.packages~ will fail and instead the environment needs to have the corresponding ~R~ packages installed after searching [[https://anaconda.org/][anaconda.org]].
-#+begin_src bash
-# minimal
-micromamba create -p $(pwd)/.tmp -c conda-forge r-tidyverse  git R
-micromamba activate $(pwd)/.tmp
-micromamba install -c nclibz r-httpgd
+library(httpgd)
+hgd(host = "127.0.0.1", port = 9899)
+plot(mpg ~ wt, data = mtcars)
+hgd_url()
 #+end_src
 
-These issues are not present when using a ~nix-shell~.
+Paste the URL, token and all, in the local browser. A second ~plot~
+in the same ~R~ session should give you another plot in the same tab.
+~httpgd::hgd_close()~ closes the device.
+
+*** Conda and R
+The package is [[https://anaconda.org/conda-forge/r-httpgd][~r-httpgd~]] on ~conda-forge~. To try this independently of
+the ~R~ I happen to have on my path,
+
+#+begin_src bash
+micromamba create -p "$PWD/.tmp" -c conda-forge r-base r-httpgd
+micromamba run -p "$PWD/.tmp" R --vanilla
+#+end_src
+
+For a Jupyter kernel I do [[https://rgoswami.me/posts/juliacon-remote-machines/#exposing-access][much the same thing]].
 ** DONE Mach-Nix and Shell Environments :nix:python:cmdline:
 CLOSED: [2022-01-17 Mon 02:28]
 :PROPERTIES:
@@ -669,35 +690,44 @@ CLOSED: [2024-04-15 Mon 00:44]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: jup-dat-helper
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Often my notebooks are organized with respect to ~GITROOT~, so this snippet
-makes for an easy way to construct relative paths.
+Often my notebooks are organized with respect to ~GITROOT~. The
+annoyance here is that I may have started JupyterLab several directories
+above the notebook, or in the directory containing the notebook.
+
 #+begin_src python
-gitroot = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                         check=True,
-                         capture_output=True).stdout.decode("utf-8").strip())
-# Usage
+from pathlib import Path
+import subprocess
+
+gitroot = Path(subprocess.check_output(
+    ["git", "rev-parse", "--show-toplevel"], text=True
+).removesuffix("\n"))
 exdata = gitroot / "data" / "very_important_folder"
 #+end_src
-For packages which demand string only paths, another helper can be used in tandem.
+
+This assumes that the kernel's working directory is somewhere in the
+[[https://git-scm.com/docs/git-rev-parse][working tree]]. ~Path.cwd()~ is worth a look when it isn't. For packages
+which insist on a string, ~str(exdata)~ suffices.
+
+I also had a context manager here, kanged from my ~f2py~ utilities.[fn:crumbs]
+As of Python 3.11 it has the considerable advantage of being in
+[[https://docs.python.org/3/library/contextlib.html#contextlib.chdir][the standard library]].
+
 #+begin_src python
-def getstrform(pathobj):
-    return str(pathobj.absolute())
-#+end_src
-Along with a context manager for running commands in a particular directory (kanged from my ~f2py~ utilities):
-#+begin_src python
-@contextlib.contextmanager
-def switchdir(path):
-    curpath = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(curpath)
+from contextlib import chdir
+
+with chdir(gitroot):
+    print(Path("data").resolve())
 #+end_src
 
-*EDIT*: These are now part of my ~pycrumbs~ (aka ~pycrumpets~) helper library..
+This changes the directory for the *whole* process. For running a
+single command I would much rather leave the kernel alone and use
+~subprocess.run(["git", "status", "--short"], cwd=gitroot, check=True)~.
+
+[fn:crumbs] The helpers also made their way into my ~pycrumbs~ (aka
+~pycrumpets~) library.
 ** DONE reMarkable Screen Sharing :devenv:cmdline:ssh:collab:
 CLOSED: [2024-06-15 Sat 20:55]
 :PROPERTIES:
