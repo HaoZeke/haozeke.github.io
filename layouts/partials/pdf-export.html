@@ -3,7 +3,7 @@
   Scratch (optional):
     pdfExportStyle  "title" | "catalog"
     pdfExportSlug   override asset basename (default: packages | page base)
-    pdfExportLabel  button label
+    pdfExportLabel  download label
 */ -}}
 {{- $enabled := site.Params.postPdf | default true -}}
 {{- if not $enabled -}}
@@ -31,7 +31,7 @@
 {{- $dark  := printf "/pdf/%s-dark.pdf"  $slug -}}
 {{- $lightFile := printf "static/pdf/%s-light.pdf" $slug -}}
 {{- $hasLight := fileExists $lightFile -}}
-{{- $defaultTheme := site.Params.defaultTheme | default "dark" -}}
+{{- $hasDark := fileExists (printf "static/pdf/%s-dark.pdf" $slug) -}}
 {{- $row := dict -}}
 {{- with site.Data.pdf_links -}}
   {{- with index . $slug -}}
@@ -52,15 +52,10 @@
     {{- $darkShort = true -}}
   {{- end -}}
 {{- end -}}
-{{- $primary := cond (eq $defaultTheme "light") $lightHref $darkHref -}}
-{{- $primaryShort := cond (eq $defaultTheme "light") $lightShort $darkShort -}}
-{{- if $hasLight -}}
-<div class="pdf-export pdf-export--{{ $style }}" data-pdf-slug="{{ $slug }}">
-  {{- if and (eq $style "catalog") (ne (.Scratch.Get "pdfExportHideLabel") true) -}}
-  <span class="pdf-export__label">Export</span>
-  {{- end -}}
-  <a class="pdf-export__btn" href="{{ $primary }}"{{ if not $primaryShort }} download{{ end }}
-     title="Download as PDF (Atkinson Hyperlegible)">
+{{- if or $hasLight $hasDark -}}
+<div role="group" aria-label="{{ $label }} in Atkinson Hyperlegible"
+     class="pdf-export pdf-export--{{ $style }}" data-pdf-slug="{{ $slug }}">
+  <span class="pdf-export__label">
     <svg class="pdf-export__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -69,20 +64,24 @@
       <polyline points="9 14 12 18 15 14"/>
     </svg>
     {{ $label }}
-  </a>
-  <div class="pdf-export__menu" role="group" aria-label="PDF theme for {{ $slug }}">
-    <a href="{{ $lightHref }}"{{ if not $lightShort }} download{{ end }} class="{{ if eq $defaultTheme `light` }}is-active{{ end }}">
+  </span>
+  {{- $title := cond (eq $style "catalog") $label (.Title | markdownify | plainify) -}}
+  <span class="pdf-export__menu">
+    {{- if $hasLight }}
+    <a href="{{ $lightHref }}"{{ if not $lightShort }} download{{ end }}
+       aria-label="Light PDF, {{ $title }}" title="Light PDF in Atkinson Hyperlegible">
       <span class="pdf-export__dot pdf-export__dot--light" aria-hidden="true"></span>
       Light
     </a>
-    <a href="{{ $darkHref }}"{{ if not $darkShort }} download{{ end }} class="{{ if eq $defaultTheme `dark` }}is-active{{ end }}">
+    {{- end }}
+    {{- if $hasDark }}
+    <a href="{{ $darkHref }}"{{ if not $darkShort }} download{{ end }}
+       aria-label="Dark PDF, {{ $title }}" title="Dark PDF in Atkinson Hyperlegible">
       <span class="pdf-export__dot pdf-export__dot--dark" aria-hidden="true"></span>
       Dark
     </a>
-  </div>
-  {{- if ne $style "catalog" -}}
-  <span class="pdf-export__hint">Atkinson Hyperlegible</span>
-  {{- end -}}
+    {{- end }}
+  </span>
 </div>
 {{- end -}}
 {{- end -}}
