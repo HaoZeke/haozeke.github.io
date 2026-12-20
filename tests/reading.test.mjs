@@ -41,3 +41,26 @@ test("archives and navigation do not incur formatting work", () => {
   const source = "<main><p>A. B.<nav><p>C. D.</nav></main>";
   assert.deepEqual(annotate(source, assert.fail), { html: source, count: 0 });
 });
+
+test("the formatter sees the same prose before and after TeX is typeset", () => {
+  const raw = String.raw`For \(x. y\), use \(z\). Another sentence.`;
+  const source = { nodeName: "#text", value: raw };
+  const rendered = [
+    { nodeName: "#text", value: "For " },
+    { nodeName: "mjx-container", childNodes: [{ nodeName: "#text", value: "x. y" }] },
+    { nodeName: "#text", value: ", use " },
+    { nodeName: "mjx-container", childNodes: [] },
+    { nodeName: "#text", value: ". Another sentence." },
+  ];
+  const { text, nodes } = reader.collect(source);
+  assert.equal(text, reader.collect({ nodeName: "p", childNodes: rendered }).text);
+  const cuts = reader.sentenceBreaks(text, lineBreaks);
+  assert.deepEqual(cuts, [text.indexOf(" Another")]);
+  assert.equal(reader.rawOffset(nodes[0], cuts[0]), raw.indexOf(" Another"));
+  assert.equal(reader.rawOffset(nodes[0], text.indexOf(" use")), raw.indexOf(" use"));
+  const display = String.raw`<article><p>\begin{align*}
+    f(x) &amp;= 1. \\
+    f(y) &amp;= 2.
+  \end{align*}</p></article>`;
+  assert.deepEqual(annotate(display, assert.fail), { html: display, count: 0 });
+});
