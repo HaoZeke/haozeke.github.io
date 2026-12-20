@@ -1,0 +1,43 @@
+#+TITLE: NEB visualization figure reproduction
+
+This directory regenerates the figures used by the blog post
+=neb-visualizations=. It is a figure reproduction bundle, not the full
+computational benchmark repository. The full eOn/PET-MAD runs live in
+[[https://github.com/HaoZeke/nebviz_repro][nebviz_repro]] and the OCI-NEB paper workflow lives in
+[[https://github.com/HaoZeke/nebmmf_repro][nebmmf_repro]].
+
+The reduced CSV tables (=data/profiles.csv= and =data/geometry.csv=) are not
+committed in this repository. They are generated from a local =nebviz_repro=
+checkout and hold the path-coordinate, energy, parallel-force, and
+Kabsch-aligned RMSD projection data needed for the blog figures.
+
+* Build reduced data
+
+Point =NEBVIZ_RESULTS= (or =upstream.nebviz_results= in =config/config.yaml=)
+at the =eonRuns/results/02_neb= directory of a local =nebviz_repro= checkout,
+then run:
+
+#+begin_src bash
+NEBVIZ_RESULTS=/path/to/nebviz_repro/eonRuns/results/02_neb pixi run reduce
+#+end_src
+
+* Regenerate figures
+
+Once =data/profiles.csv= and =data/geometry.csv= exist (or in one step when
+=NEBVIZ_RESULTS= is set):
+
+#+begin_src bash
+pixi run figures
+#+end_src
+
+The workflow writes PNG files into:
+
+#+begin_src text
+../../content-org/images/neb-viz
+#+end_src
+
+To inspect the Snakemake plan without writing outputs:
+
+#+begin_src bash
+pixi run dry-run
+#+end_src

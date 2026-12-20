@@ -1,0 +1,51 @@
+# -*- mode: snakemake; -*-
+
+import os
+
+configfile: "config/config.yaml"
+
+IMAGE_DIR = config["paths"]["image_dir"]
+FIGURES = [f"{IMAGE_DIR}/{name}" for name in config["figures"]]
+NEBVIZ_RESULTS = os.environ.get("NEBVIZ_RESULTS", config["upstream"]["nebviz_results"])
+
+
+rule all:
+    input:
+        config["paths"]["stack"],
+        FIGURES,
+
+
+rule check_stack:
+    output:
+        config["paths"]["stack"],
+    shell:
+        "python scripts/check_stack.py --output {output}"
+
+
+rule reduce_from_upstream:
+    output:
+        profiles=config["paths"]["profiles"],
+        geometry=config["paths"]["geometry"],
+    params:
+        nebviz_results=NEBVIZ_RESULTS,
+    shell:
+        'python scripts/reduce_upstream_data.py '
+        '--nebviz-results "{params.nebviz_results}" '
+        '--profiles "{output.profiles}" '
+        '--geometry "{output.geometry}"'
+
+
+rule plot_figures:
+    input:
+        profiles=config["paths"]["profiles"],
+        geometry=config["paths"]["geometry"],
+        stack=config["paths"]["stack"],
+    output:
+        FIGURES,
+    params:
+        image_dir=IMAGE_DIR,
+    shell:
+        "python scripts/plot_figures.py "
+        "--profiles {input.profiles} "
+        "--geometry {input.geometry} "
+        "--output-dir {params.image_dir}"
