@@ -129,8 +129,8 @@ c%shape   0.000000
 c        78.539816
 #+end_src
 
-In the first call I have very helpfully picked out the parent component of the
-circle and passed it along.
+In the first call I have rather helpfully picked out the parent component of
+the circle and passed it along.
 I haven't provided a ~type is (shape)~ block.
 Neither of the guards matches, so the area retains the value I initialized it
 to.
@@ -360,7 +360,8 @@ int main(void)
 
 Notice the difference between ~measure(c, &x)~ and ~release(&c)~.
 In ~measure~ the handle has the ~value~ attribute.
-In ~release~ I want to modify the handle itself.
+Had I done the same with ~release~ I would have cleared ~ptr~ in a copy of
+~c~.
 I have also checked for a null pointer and an unknown tag in ~measure~.
 Nothing in this code allows me to check that someone hasn't put a perfectly
 legitimate tag for a rectangle on a pointer to a circle.
@@ -370,7 +371,7 @@ It pays to leave the construction of the handles to Fortran.
 
 For the heck of it, let's see how little work we can get away with on the Python
 side.
-I want to be able to write
+I would be quite happy with
 
 #+begin_src python
 import pygeometry as g
@@ -765,8 +766,8 @@ Consider this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorph
   end type with_proc_ptr
 #+end_src
 
-It is worth paying attention to the conspicuous absence of a ~contains~ in the
-definition of ~with_proc_ptr~.
+Where is the ~contains~?
+There isn't one.
 ~func~ is a /component/ (F2018 7.5.4.1, R741 and R742).
 Each instance has its own ~func~.
 
@@ -798,10 +799,10 @@ The module also provides a perfectly ordinary function which calls whatever
 
 *** What should ~obj.func(3.)~ return?
 
-Given the above I am reasonably certain I know what ~apply_func(obj, 3.)~ should
-return for a freshly constructed ~obj~.
-But where, in the declaration of ~func~, have I said anything about returning
-zero?
+For a freshly constructed ~obj~, ~apply_func(obj, 3.)~ returns zero.
+I have gone to the trouble of writing out the ~else~ block for precisely this
+purpose.
+Where, in the declaration of ~func~, have I said anything about returning zero?
 
 For this I need a second return value.
 The following is from
@@ -939,7 +940,7 @@ We have managed to get back to the first example as well.
 
 *** Getting at a private component
 
-It is quite possible to get at the value of a private component from Python.
+How do I get at the value of a private component from Python?
 Take the following type in [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/private_member.f90][~private_member.f90~]].
 
 #+begin_src f90
@@ -1043,7 +1044,7 @@ with zero.
 All I have to do is pass ~c%shape~.
 
 [fn:dimensions] Two should suffice.
-                I have spent quite enough time trying to [[https://rgoswami.me/posts/neb-visualizations/][get things down to two dimensions]].
+                Getting [[https://rgoswami.me/posts/neb-visualizations/][down to two dimensions]] has kept me sufficiently occupied.
 [fn:standard] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]]
               throughout.
 [fn:tags] The numbers are local to the generated code.
