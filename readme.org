@@ -63,3 +63,60 @@ eval "$(rbenv init -)"
 gem install bundler
 bundle
 #+end_src
+
+* Code for a post
+
+I have a tendency to write up an example on a branch and then go on working
+on the branch. This is all very well till someone tries to build the example.
+The bit at the top of [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][the post on polymorphism]] comes from [[file:data/post_code.toml][post_code.toml]].
+
+For example, to get the entry for that post, from the top of this checkout,
+
+#+begin_src bash
+uv run --no-project --python 3.13 python scripts/check_post_code.py \
+    --resolve f2py-polymorphic-proc-ptrs HaoZeke/numpy tag \
+    post/f2py-polymorphic-proc-ptrs-202612
+#+end_src
+
+#+begin_src toml
+["f2py-polymorphic-proc-ptrs"]
+repository = "HaoZeke/numpy"
+kind = "tag"
+ref = "post/f2py-polymorphic-proc-ptrs-202612"
+host = "github.com"
+commit = "94d7321d7dcb94ceba682cae88ae708ffb5e8e8e"
+#+end_src
+
+The first argument is the ~EXPORT_FILE_NAME~. For a snippet exported as
+~index.md~, use the ~EXPORT_HUGO_BUNDLE~ instead. For a file exported as a
+whole I set ~#+hugo_draft: false~. With a GitLab repository add
+~--host gitlab.com~. Substitute ~branch~ for ~tag~ for a branch. For an
+example at a particular commit I use ~kind = "commit"~ and leave out ~ref~.
+
+Copy the table to ~data/post_code.toml~. For NumPy I add the following
+three lines. The first saves the reader a fair bit of clicking.
+
+#+begin_src toml
+path = "numpy/f2py/tests/src/derived_types"
+label = "Fortran examples"
+submodules = true
+#+end_src
+
+~path~ is a directory relative to the top of the repository. A short ~note~
+is useful if there is more than one example in the directory. The tag or
+branch link goes to the named reference. The link to the example and the
+commands under /Check out the code/ use the commit.
+
+#+begin_src bash
+uv run --no-project --python 3.13 python scripts/check_post_code.py --check-remote \
+    --checkout https://github.com/HaoZeke/numpy ../numpy
+uv run --no-project --python 3.13 python scripts/check_post_code.py --site public
+#+end_src
+
+I have assumed a checkout of the fork at ~../numpy~ and the output of Hugo
+in ~public~. A tag pointing elsewhere is an error. A branch moving is fairly
+much the point of having a branch. The first command reports the difference
+and checks the example directory in the local checkout at the recorded
+commit. The second reads back the links and commands from the HTML.
+
+For the actual Fortran programs see [[file:repro/f2py-series/README.org][the notes on running the listings]].
