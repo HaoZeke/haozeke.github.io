@@ -91,8 +91,8 @@
 <script defer src="{{ $search.RelPermalink }}"></script>
 {{- end }}
 
-{{ range $val := $.Site.Params.customJS }}
-	{{ if gt (len $val) 0 }}
-		<script defer src="{{ $val }}"></script>
-	{{ end }}
-{{ end }}
+{{- range $val := .Site.Params.customJS }}
+  {{- if and $val (or (ne $val "/js/reading.js") (in $.Content "<pre")) }}
+    <script defer src="{{ partialCached "static-asset.html" $val $val }}"></script>
+  {{- end }}
+{{- end }}
