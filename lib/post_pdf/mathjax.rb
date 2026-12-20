@@ -34,6 +34,7 @@ module PostPdf
     def needed?(html)
       h = html.to_s
       h.include?('\\(') || h.include?('\\[') || h.include?('$$') ||
+        h.match?(/\\begin\{(?:align|equation|gather|multline)\*?\}/) ||
         h.match?(/\$[^$\n]+\$/)
     end
   end

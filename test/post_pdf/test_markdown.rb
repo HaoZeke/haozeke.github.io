@@ -50,6 +50,50 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "sample.png"
   end
 
+  def test_tex_rows_survive_the_markdown_and_html_readers
+    md = <<~'MARKDOWN'
+      \begin{align\*}
+      y\_i &\sim \mathrm{Normal}(\mu,1) \\\\
+      \mu &= a\\,x\_i
+      \end{align\*}
+    MARKDOWN
+    html = PostPdf::Markdown.to_html(md)
+    assert PostPdf::MathJax.needed?(html)
+    assert_includes html, 'y_i &amp;\sim'
+    assert_includes html, '\begin{align*}'
+    assert_includes html, '\end{align*}'
+    assert_includes html, "\\\\\n"
+    assert_includes html, 'a\,x_i'
+    refute_includes html, "<em>"
+    assert_equal 1, html.scan("<p>").length
+  end
+
+  def test_math_delimiters_and_literal_less_than
+    md = <<~'MARKDOWN'
+      \\(p < 0.5\\), \(p > 0\) and \\[a\_i+b\_i\\]
+    MARKDOWN
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, '\(p &lt; 0.5\)'
+    assert_includes html, '\(p &gt; 0\)'
+    assert_includes html, '\[a_i+b_i\]'
+  end
+
+  def test_code_in_a_tex_tutorial_is_literal
+    md = <<~'MARKDOWN'
+      Use `\(a\_i\)` in the paragraph.
+
+      ```tex
+      \begin{align\*}
+      y\_i &= 1 \\\\
+      \end{align\*}
+      ```
+    MARKDOWN
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, '<code>\(a\_i\)</code>'
+    assert_includes html, '\begin{align\*}'
+    assert_includes html, 'y\_i &amp;= 1'
+  end
+
   def test_missing_asset_falls_back_to_site_url
     text = '{{< figure src="/ox-hugo/missing.png" >}}'
     html = PostPdf::Markdown.to_html(text, root: @root, base_url: "https://rgoswami.me")

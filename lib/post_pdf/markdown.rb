@@ -31,42 +31,50 @@ module PostPdf
       rewrite_html_img_srcs(html, root: root, base_url: base_url, page_dir: page_dir)
     end
 
-# Keep TeX delimiters out of kramdown; normalize ox-hugo \\( \\).
-def protect_math(text)
-  slots = []
-  # Match 1–2 backslashes before delimiters (ox-hugo often double-escapes)
-  t = text.gsub(/\\{1,2}\[(.+?)\\{1,2}\]/m) do
-    tex = normalize_tex(Regexp.last_match(1))
-    slots << "\\[#{tex}\\]"
-    math_token(slots.size - 1)
-  end
-  t = t.gsub(/\\{1,2}\((.+?)\\{1,2}\)/m) do
-    tex = normalize_tex(Regexp.last_match(1))
-    slots << "\\(#{tex}\\)"
-    math_token(slots.size - 1)
-  end
-  t = t.gsub(/\$\$(.+?)\$\$/m) do
-    tex = normalize_tex(Regexp.last_match(1))
-    slots << "$$#{tex}$$"
-    math_token(slots.size - 1)
-  end
-  [t, slots]
-end
+    # ox-hugo quotes Markdown punctuation in TeX. Keep an entire environment
+    # together, including its alignment marks, without touching literal code.
+    MATH = /
+      (?<code>
+        ^[ ]{0,3}(?<fence>\x60{3,}|~{3,})[^\n]*\n.*?^[ ]{0,3}\k<fence>[ \t]*$
+        | (?<ticks>\x60+)[^\n]*?\k<ticks>
+        | <(?:pre|code)\b[^>]*>.*?<\/(?:pre|code)>
+      )
+      | \\begin\{(?<environment>(?:align|equation|gather|multline)(?:\\?\*)?)\}
+        .*?\\end\{\k<environment>\}
+      | \\{1,2}\[.+?\\{1,2}\]
+      | \\{1,2}\(.+?\\{1,2}\)
+      | \$\$.+?\$\$
+    /mx
 
-def math_token(i)
-  "@@MATH#{i}@@"
-end
+    def protect_math(text)
+      slots = []
+      body = text.gsub(MATH) do |token|
+        next token if Regexp.last_match(:code)
 
-def restore_math(html, slots)
-  slots.each_with_index do |tex, i|
-    html = html.gsub(math_token(i), tex)
-  end
-  html
-end
+        slots << normalize_tex(token)
+        math_token(slots.size - 1)
+      end
+      [body, slots]
+    end
 
-def normalize_tex(tex)
-  tex.to_s.gsub("\\_", "_")
-end
+    def math_token(i)
+      "@@MATH#{i}@@"
+    end
+
+    def restore_math(html, slots)
+      slots.each_with_index do |tex, i|
+        html = html.gsub(math_token(i)) { CGI.escapeHTML(tex) }
+      end
+      html
+    end
+
+    def normalize_tex(tex)
+      tex.gsub(/\\([_*])/) { Regexp.last_match(1) }
+         .gsub(/\\{4}/) { "\\\\" }
+         .sub(/\A\\{2}(?=[(\[])/) { "\\" }
+         .sub(/\\{2}(?=[)\]]\z)/) { "\\" }
+         .gsub(/\\{2}(?=[,!;:])/) { "\\" }
+    end
 
     # Expand {{< figure src="..." caption="..." >}} into HTML figures.
     def expand_figures(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
