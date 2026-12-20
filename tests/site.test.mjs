@@ -97,3 +97,20 @@ test("a post can have a different position in two series containing the same cha
   files[paths[1]] = files[paths[1]].replace("aria-current=page", "aria-current=false");
   assert.ok(run(files).errors.includes("/snippets/b/: invalid reading list for /series/letters/"));
 });
+
+test("each paragraph contains a complete display, ignoring quoted TeX", () => {
+  const files = site();
+  const path = "/posts/a/";
+  const original = files[path] + '<p><code>\\[</code> opens a display.</p>';
+  const matrix = "\\begin{pmatrix}1 & 2\\\\3 & 4\\end{pmatrix}";
+  files[path] = original + "<p>\\[\\left(" + matrix + "\\right)\\]</p>";
+  assert.deepEqual(run(files).errors, []);
+  for (const broken of [
+    "\\[\\left(</p><p>" + matrix + "</p><p>\\right)\\]",
+    "\\begin{align*}x</p><p>=1\\end{align*}",
+    "\\begin{equation}" + matrix + "\\end{align}",
+  ]) {
+    files[path] = original + "<p>" + broken + "</p>";
+    assert.ok(run(files).errors.includes(path + ": split display math delimiter"));
+  }
+});

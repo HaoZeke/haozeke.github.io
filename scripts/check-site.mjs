@@ -24,6 +24,21 @@ function localPath(url) {
   return path;
 }
 
+// An Org export can put the two ends of a display in different paragraphs.
+// Check the prose, including spans inserted by the reading controls, but
+// leave literal TeX in code samples alone.
+function splitDisplay(paragraph) {
+  const text = node => node.tagName === "code" ? "" :
+    node.value ?? (node.childNodes || []).map(text).join("");
+  const stack = [];
+  for (const token of text(paragraph).matchAll(/(?<!\\)\\(?:([\[\]])|(begin|end)\{([a-zA-Z*]+)\})/g)) {
+    const [, bracket, action, env] = token;
+    if (bracket === "[" || action === "begin") stack.push(env || "]");
+    else if (stack.pop() !== (env || "]")) return true;
+  }
+  return stack.length !== 0;
+}
+
 function inspect(doc, name, report, fragment = false) {
   const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
   const readingLists = new Map();
@@ -43,7 +58,7 @@ function inspect(doc, name, report, fragment = false) {
     }
     if (tag === "img" && !attr(el, "alt")?.trim() && attr(el, "role") !== "presentation" &&
         attr(el, "aria-hidden") !== "true") report(name, "missing alt for " + attr(el, "src"));
-    if (tag === "p" && /^\\[\[\]]$/.test(label(el))) report(name, "split display math delimiter");
+    if (tag === "p" && splitDisplay(el)) report(name, "split display math delimiter");
     const ref = tag === "a" ? attr(el, "href") :
       ["img", "source", "audio", "video"].includes(tag) ? attr(el, "src") : null;
     if (ref) refs.push(ref);
