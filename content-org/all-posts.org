@@ -12545,8 +12545,9 @@ C FILE: FIB1.F
 C
 C     CALCULATE FIRST N FIBONACCI NUMBERS
 C
-      INTEGER N
-      REAL*8 A(N)
+      IMPLICIT NONE
+      INTEGER N, I
+      DOUBLE PRECISION A(N)
       DO I=1,N
          IF (I.EQ.1) THEN
             A(I) = 0.0D0
@@ -12559,6 +12560,12 @@ C
       END
 C END FILE FIB1.F
 #+end_src
+
+I had left the declaration of ~I~ to the compiler. This works
+quite nicely with a bare ~gfortran fib1.f main.f~. Somewhat less
+so with the ~meson.build~ below, which gives me ~-fimplicit-none~
+with ~gfortran~ at warning level 3. Hence the rather innocuous
+~, I~ in the declaration above.
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+name: fib-free-source
