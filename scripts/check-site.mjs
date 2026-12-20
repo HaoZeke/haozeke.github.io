@@ -39,9 +39,25 @@ function splitDisplay(paragraph) {
   return stack.length !== 0;
 }
 
+function sourceRow(el, name, report) {
+  const series = has(el, "series-entry");
+  const fields = [...elements(el)];
+  const titles = fields.filter(node => has(node, series ? "series-part" : "archive-title"));
+  const sources = fields.filter(node => has(node, series ? "series-source" : "archive-source"));
+  const title = titles[0];
+  const path = title && (attr(title, "aria-current") === "page" ? name : attr(title, "href"));
+  if (titles.length !== 1 || !path) report(name, "missing or ambiguous article link");
+  for (const link of sources) {
+    if (link.tagName !== "a" || attr(link, "href") !== path + "#article-code" ||
+        !attr(link, "aria-label")?.startsWith("Code for ")) report(name, "wrong code link for " + path);
+  }
+  return { path, count: sources.length };
+}
+
 function inspect(doc, name, report, fragment = false) {
   const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
-  const readingLists = new Map();
+  const readingLists = new Map(), rows = [];
+  let hasCheckout = false;
   const archive = /^\/series\/[^/]+\/$/.test(name);
   let main = 0, headings = 0, title = "";
   for (const el of elements(doc)) {
@@ -51,6 +67,8 @@ function inspect(doc, name, report, fragment = false) {
       if (ids.has(id)) report(name, "duplicate #" + id);
       ids.add(id);
     }
+    if (tag === "aside" && id === "article-code" && has(el, "post-code")) hasCheckout = true;
+    if (has(el, "archive-entry") || has(el, "series-entry")) rows.push(sourceRow(el, name, report));
     if (tag === "main") main++;
     if (tag === "h1") {
       title = label(el);
@@ -88,11 +106,15 @@ function inspect(doc, name, report, fragment = false) {
     }
   }
   if (!fragment && (main !== 1 || headings !== 1 || !title)) report(name, "expected one main and one named h1");
-  return { ids, refs, parts, positions, topics, title, readingLists };
+  return { ids, refs, parts, positions, topics, title, readingLists, rows, hasCheckout };
 }
 
 function checkOrder(pages, report) {
-  for (const [url, { parts, positions, readingLists }] of pages) {
+  for (const [url, { parts, positions, readingLists, rows }] of pages) {
+    for (const { path, count } of rows) {
+      const target = pages.get(path);
+      if (!target || count !== Number(target.hasCheckout)) report(url, "wrong code link count for " + path);
+    }
     if (/^\/series\/[^/]+\/$/.test(url) && !parts.length) report(url, "empty series");
     if (new Set(parts).size !== parts.length) report(url, "duplicate series entry");
     parts.forEach((part, i) => {

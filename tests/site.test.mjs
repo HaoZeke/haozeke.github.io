@@ -114,3 +114,28 @@ test("each paragraph contains a complete display, ignoring quoted TeX", () => {
     assert.ok(run(files).errors.includes(path + ": split display math delimiter"));
   }
 });
+
+test("the archive and chapter lists link to the checkout of their own article", () => {
+  const path = "/posts/a/";
+  const source = '<aside id="article-code" class="post-code"></aside>';
+  for (const section of ["archive", "series", "current"]) {
+    const current = section === "current";
+    const owner = current ? path : "/";
+    const style = current ? "series" : section;
+    const item = current ? '<span class=series-part aria-current=page>A</span>' :
+      '<a class=' + style + (style === "series" ? "-part" : "-title") + ' href="' + path + '">A</a>';
+    const code = '<a class=' + style + '-source href="' + path + '#article-code" aria-label="Code for A">Code</a>';
+    const example = (links, panel = source) => {
+      const files = site();
+      files[path] += panel;
+      files[owner] += '<div class="' + style + '-entry">' + item + links + '</div>';
+      return run(files).errors;
+    };
+    assert.deepEqual(example(code), []);
+    assert.deepEqual(example("", ""), []);
+    for (const invalid of [example(""), example(code + code), example(code, "")])
+      assert.ok(invalid.some(e => e.includes("code link count")));
+    const wrong = example(code.replace(path, "/snippets/b/"));
+    assert.ok(wrong.some(e => e.includes("wrong code link")));
+  }
+});
