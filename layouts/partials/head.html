@@ -1,6 +1,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="author" content="{{ with .Params.author }}{{ if reflect.IsSlice . }}{{ delimit . ", " }}{{ else }}{{ . }}{{ end }}{{ else }}{{ site.Params.author.name | default site.Title }}{{ end }}">
+<meta name="author" content="{{ delimit (partial "article-authors.html" .) ", " }}">
 {{- $metaDesc := "" -}}
 {{- with or .Description .Summary site.Params.description site.Params.summary -}}
 {{- $metaDesc = . | plainify | htmlUnescape | replaceRE `\s+#\s+` " " | replaceRE `\s+#$` "" | replaceRE `\s+` " " | strings.TrimSpace | truncate 155 -}}
@@ -106,10 +106,16 @@
 {{- $schema := dict "@context" "https://schema.org" "@graph" (slice $website $person) -}}
 {{ $schema | jsonify | safeJS }}
 </script>
-{{- else if and .IsPage (or (eq .Section "posts") (eq .Type "posts")) }}
+{{- else if and .IsPage (in (slice "posts" "snippets") .Section) }}
+<meta name="prism.genre" content="blogentry">
 <script type="application/ld+json">
-{{- $author := dict "@type" "Person" "@id" $personID "name" "Rohit Goswami" "url" "https://research.rgoswami.me/" "sameAs" $sameAs -}}
-{{- $posting := dict "@type" "BlogPosting" "headline" (.Title | plainify) "description" $metaDesc "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "datePublished" (.PublishDate.Format "2006-01-02T15:04:05Z07:00") "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00") "author" $author -}}
+{{- $authors := slice -}}
+{{- range partial "article-authors.html" . -}}
+  {{- $author := dict "@type" "Person" "name" . -}}
+  {{- if eq . site.Params.author.byline }}{{ $author = $person }}{{ end -}}
+  {{- $authors = $authors | append $author -}}
+{{- end -}}
+{{- $posting := dict "@type" "BlogPosting" "headline" (.Title | plainify) "description" $metaDesc "url" .Permalink "mainEntityOfPage" (dict "@type" "WebPage" "@id" .Permalink) "datePublished" (.PublishDate.Format "2006-01-02T15:04:05Z07:00") "dateModified" (.Lastmod.Format "2006-01-02T15:04:05Z07:00") "author" $authors "publisher" (dict "@id" $personID) -}}
 {{- with $img }}{{ $posting = merge $posting (dict "image" .) }}{{ end }}
 {{- $schema := dict "@context" "https://schema.org" "@graph" (slice $posting $person) -}}
 {{ $schema | jsonify | safeJS }}
