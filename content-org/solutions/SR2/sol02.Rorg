@@ -156,59 +156,107 @@ in common, namely the mean for $C$. I need to carry the prior along
 with the change of variables for the posteriors to agree.
 
 ** Questions of Medium Complexity (Ch5)
-*** HOLD 5M1
+*** DONE 5M1
 Invent your own example of a spurious correlation. An outcome variable should be correlated with both predictor variables. But when both predictors are entered in the same model, the correlation between the outcome and one of the predictors should mostly vanish (or at least be greatly reduced).
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-5m1
 :END:
-For this example, consider the total potential energy of a molecular system. We will recall that this can be written as follows:
-$$ E_{total}=E_{electrostatics}+E_{1B}+E_{2B} + \cdots$$
-Where the $B$ terms indicate the correction terms. When predicting the total
-energy, if the electrostatic energy is a function of the atomic descriptors, and
-is entered in a model, then it masks the effect of the correction terms which
-also rely on the atomic descriptors. This means that correction terms to the
-total energy can also be thought of as a correction to the electrostatics, thus
-following the pattern of the divorce rate and waffles example in the chapter.
+How long will my calculation take? I could ask for the number of atoms
+or, for that matter, the size of the input file. Most of my input file
+is a list of coordinates, so the latter ought to do quite well.
 
-To put this is more context, let us introduce more explicit variables.
+Let us make this particularly silly. Each atom costs two units of time.
+I can pad the file with comments at no cost whatsoever to the calculation.
+I have used all combinations of the two errors so as to avoid mucking about
+with the seed.
 
-$$ E_{T}=E_{Elec}(\theta)+E_{1B}(\theta)+E_{2B}(\theta)+\cdots$$
+#+BEGIN_SRC R
+d <- expand.grid(n = c(6, 7, 9, 10), u = c(-1, 1), e = c(-1, 1))
+d$size <- d$n + d$u
+d$time <- 2 * d$n + d$e
+round(coef(lm(time ~ size, d)), 3)
+round(coef(lm(time ~ size + n, d)), 3)
+#+END_SRC
 
-In this setting it is clear to see that the masking of variables is artificially induced.
+#+RESULTS:
+: (Intercept)        size
+:       4.571       1.429
+: (Intercept)        size           n
+:           0           0           2
 
-Another possible example is from textcite:wainerMostDangerousEquation, where the utility of having smaller schools is a function of school size and the average number of achievements. The school size also affects the average number of achievements, as well as the actual utility. This then implies that there is a spurious correlation which does not exist when the variances are taken into account.
-*** HOLD 5M2
+An excellent reason to remove all the comments from one's input files!
+Except, of course, that for a /given/ number of atoms, there is no
+association left to explain.
+
+I had also suggested the example of the small schools from Howard
+Wainer's [[https://doi.org/10.1511/2007.65.249][The Most Dangerous Equation]]. That is a different problem. Even
+with the same population mean, the smaller schools turn up at /both/
+ends of the ranking since the standard error of the mean goes as
+$\sigma/\sqrt{n}$.
+
+*** DONE 5M2
 Invent your own example of a masked relationship. An outcome variable should be correlated with both predictor variables, but in opposite directions. And the two predictor variables should be correlated with one another.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-5m2
 :END:
-Let us consider a simple case of student completion rate based on the influences of college tuition and faculty members. Assuming that college tuition is negatively correlated, and the number of faculty is positively correlated. However, since there are more wealthy people who can afford college, a chosen sample may show a spurious where examining either variable shows a weak correlation with completion rate, due to the positive association in the wealthy population.
+I tend to ask for more processors for a larger calculation. Plot the
+wall time against the number of processors and one might be rather
+disappointed with the scaling.
 
-It is important to note that masked relationships usually arise when the population is incorrectly sampled.
+I shall reuse the data from 5M1, with $p$ processors. The linear
+dependence on $p$ is quite contrived and I would be loath to extrapolate
+this particular scaling curve.
+
+#+BEGIN_SRC R
+d$p <- d$n + d$u
+d$time <- 10 + 1.2 * d$n - d$p + d$e
+round(cor(d$n, d$p), 3)
+round(coef(lm(time ~ n, d)), 3)
+round(coef(lm(time ~ p, d)), 3)
+round(coef(lm(time ~ n + p, d)), 3)
+#+END_SRC
+
+#+RESULTS:
+: [1] 0.845
+: (Intercept)           n
+:          10         0.2
+: (Intercept)           p
+:      12.743      -0.143
+: (Intercept)           n           p
+:        10.0         1.2        -1.0
+
+The coefficient of $p$ changes from $-1/7$ to $-1$. The latter
+comparison is the one I normally make. Run the /same/ calculation on
+one more processor. Incidentally I have retained every single observation.
+
 *** DONE 5M3
 It is sometimes observed that the best predictor of fire risk is the presence of firefighters-States and localities with many firefighters also have more fires. Presumably firefighters do not /cause/ fires. Nevertheless, this is not a  spurious correlation. Instead fires cause firefighters. Consider the same reversal of causal inferences in the context of the divorce and marriage data. How might a high divorce rate cause a higher marriage rate? Can you think of a way to evaluate this relationship, using multiple regression?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-5m3
 :END:
-The example given simply allows for the inference that areas with a higher
-incidence of fires do tend to allocated more money and resources to prevent
-them, hence the observed larger number of firefighters. Similarly, a reversal of
-the divorce and marriage data might be focused on the possibility that divorcees
-tend to get married more often than other singles. However, to understand this
-further, more categorical variables would be required, though this information
-might also be best represented by a time series of life events. We can posit the
-following:
+One has to get married to get divorced. One can, of course, get
+married again.
 
-$$M\sim\mathrm{Normal}(μᵢ,σ)$$
-$$μᵢ=α+β_{L}Lᵢ+β_{R}Rᵢ$$
+Suppose the propensity of a divorced person to remarry were identical
+across states. A state with more divorcees could still record more
+marriages per head of population. I would start by separating first
+marriages from remarriages in the records.
 
-Where:
-- $M$ is the marriage rate
-- $L$ is the probability of being married based on "love"
-- $R$ is the variable accounting for remarriage
+For state $s$ in year $t$, let $N_{st}$ be the number of divorced people
+at the start of the year and $R_{st}$ the number of /these people/ who
+remarry during the year. One regression I can fit is
+
+$$R_{st} \sim \mathrm{Binomial}(N_{st},p_{st})$$
+$$\mathrm{logit}(p_{st})=\alpha_s+\gamma_t+\beta D_{s,t-1}+\delta A_{st}$$
+
+where $D$ is the divorce rate and $A$ the mean age of this group. I would
+repeat the exercise for first marriages, with the never married as the
+denominator. A larger pool of people who can remarry and a higher
+probability of remarriage are two quite different explanations. Lagging
+$D$ alone will hardly dispose of the common causes of the two rates.
 
 *** DONE 5M5
 One way to reason through multiple causation hypotheses is to imagine detailed mechanisms through which predictor variables may influence outcomes. For example, it is sometimes argued that the price of gasoline (predictor variable) is positively associated with lower obesity rates (outcome variable). However, there are at least two important mechanisms by which the price of gas could reduce obesity. First, it could lead to less driving and therefore more exercise. Second, it could lead to less driving, which leads to less eating out, which leads to less consumption of huge restaurant meals. Can you outline one or more multiple regressions that address these two mechanisms? Assume you can have any predictor data you need.
@@ -217,13 +265,14 @@ One way to reason through multiple causation hypotheses is to imagine detailed m
 :PROPERTIES:
 :CUSTOM_ID: solution-5m5
 :END:
-We adopt the following notation:
+I shall use
 - $P$ is price (predictor)
 - $O$ is obesity (outcome)
 - $D$ is for driving
-- $E$ for eating out
-- $E_{x}$ for exercise
-Let us try to put this in the form of a DAG.
+- $E$ for the number of meals eaten out
+- $E_{x}$ for time spent exercising
+
+The corresponding DAG is
 
 #+BEGIN_SRC R :exports both :results output
 dag5m5<- dagitty("dag{
@@ -241,25 +290,36 @@ dag5m5 %>% graphLayout %>% plot
 #+ATTR_HTML: :alt Price affects driving, which in turn affects both eating out and exercise. Both paths end at obesity.
 [[file:img/dag5m5.png]]
 
-We should note that it seems straightforward, but it is nice to check as well.
+What do I adjust for to estimate the /total/ effect of the price of petrol?
 
 #+BEGIN_SRC R
 dag5m5 %>% adjustmentSets(exposure="P",outcome="O") %>% print
 #+END_SRC
 #+RESULTS:
-:
 :  {}
 
-Now we can start working our way through the set of regressions by the most basic walk through the DAG.
+Nothing, as it turns out, in this particular DAG. I have drawn no arrows
+/into/ $P$. Regressing $O$ on $P$, $D$, $E$ and $E_x$ in one go would
+be singularly unhelpful for this purpose. I would have blocked both
+routes out of $P$.
 
-***** Path One
-1. $D(P)$ decreases
-2. $E_{x}(D)$ increases
-3. $O(E_{x})$ decreases
-***** Path Two
-1. $D(P)$ decreases
-2. $E(D)$ decreases
-3. $O(E)$ decreases
+For the two mechanisms, suppose I am dealing with averages by locality.
+I can fit four linear regressions. Writing down just the means,
+
+$$\mu_D=a_D+b_D P$$
+$$\mu_E=a_E+b_E D$$
+$$\mu_{E_x}=a_x+b_x D$$
+$$\mu_O=a_O+c_E E+c_x E_x$$
+
+The change in $O$ per unit change in $P$ along the first route
+(exercise) is $b_D b_x c_x$ and along the second (eating out) is
+$b_D b_E c_E$. As a check on the signs, if I drive less, I must
+actually walk or cycle more for the first argument to work. I could
+quite as easily have taken the bus.
+
+Adding the two products assumes the linear, additive model above and
+the absence of unaccounted common causes at /each/ step. The empty
+adjustment set only answers the question about the total effect.
 
 * Chapter VI: The Haunted DAG & The Causal Terror
 ** Easy Questions (Ch6)
