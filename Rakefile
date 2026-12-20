@@ -44,7 +44,10 @@ task :hugoBuild, [:cachedir] => %i[md postPdf postPdfMintLinks] do |_t, args|
 end
 
 desc "Orgmode to markdown with Emacs"
-task md: ORG_FILES.ext(".md")
+task md: ORG_FILES.ext(".md") do
+  require_relative "lib/article_figures"
+  ArticleFigures.prepare(Dir.pwd, ORG_FILES)
+end
 
 rule ".md" => ->(f) { source_for_md(f) } do |t|
   file t.name => t.source do
