@@ -94,7 +94,7 @@ def check(browser, args, width, scripts):
     page.locator(".archive-entry").first.wait_for()
     page.evaluate("document.fonts.ready")
     previous = None
-    for scheme in (("dark", "light") if scripts else ("default",)):
+    for scheme in ("dark", "light") if scripts else ("default",):
         if scripts:
             toggle = page.locator("#toggleTheme")
             if toggle.get_attribute("aria-pressed") != str(scheme == "dark").lower():
@@ -106,10 +106,15 @@ def check(browser, args, width, scripts):
             errors.append(f"{label} unchanged background {previous}")
         previous = data["background"]
         errors.extend(f"{label} {problem}" for problem in problems(data, width))
-        print(f"{label}   {data['visible']} rows   {data['title']}px   {previous}", flush=True)
+        print(
+            f"{label}   {data['visible']} rows   {data['title']}px   {previous}",
+            flush=True,
+        )
         if args.screenshots:
             page.screenshot(path=args.screenshots / f"{label}.png")
-            page.locator("footer.footer").screenshot(path=args.screenshots / f"{label}-footer.png")
+            page.locator("footer.footer").screenshot(
+                path=args.screenshots / f"{label}-footer.png"
+            )
     ctx.close()
     return errors
 
@@ -117,7 +122,9 @@ def check(browser, args, width, scripts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--root", type=Path, help="Hugo output directory (default public)")
+    target.add_argument(
+        "--root", type=Path, help="Hugo output directory (default public)"
+    )
     target.add_argument("--url", help="test a deployed site instead")
     parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
