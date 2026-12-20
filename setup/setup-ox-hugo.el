@@ -34,7 +34,7 @@
     (if missing-packages t nil)))
 
 ;; List of required packages
-(defvar required-packages '(use-package org org-contrib htmlize lua-mode ox-hugo))
+(defvar required-packages '(use-package org org-contrib htmlize lua-mode ox-hugo citeproc))
 
 ;; Refresh package contents only if any required package is missing
 (when (required-packages-missing-p required-packages)
@@ -69,6 +69,24 @@
                                         (file-name-directory load-file-name))))
   (when (file-exists-p vendor-ox-hugo)
     (load vendor-ox-hugo nil 'nomessage)))
+;; Citations. Org citations ([cite:@key] with #+print_bibliography:) are
+;; formatted by citeproc and printed by the ookcite processor, which writes the
+;; ids and links that Pandoc's citeproc writes. Posts that cite with [@key]
+;; keep ox-hugo's Pandoc route; ookcite.lua runs after its --citeproc step.
+;; The two files and the Lua filter are copies of ookcite.el at the commit
+;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
+;; MELPA.
+(use-package citeproc)
+(let* ((setup-dir (file-name-directory load-file-name))
+       (vendor-ookcite (expand-file-name "vendor/ookcite" setup-dir)))
+  ;; Org posts cite from the author's own bibliography as well as the file
+  ;; named by #+bibliography:, which the Pandoc route reads on its own.
+  (setq org-cite-global-bibliography
+        (list (expand-file-name "../content-org/biblio/myWork.bib" setup-dir)))
+  (when (file-directory-p vendor-ookcite)
+    (add-to-list 'load-path vendor-ookcite)
+    (require 'oc-ookcite)
+    (oc-ookcite-setup-ox-hugo-pandoc)))
 ;; Some sane settings
 (setq-default require-final-newline t)
 (setq-default indent-tabs-mode nil)
