@@ -19,7 +19,7 @@
     {{ if .IsHome }}
     {{ site.Title }} {{ with site.Params.Subtitle }} - {{ . }} {{ end }}
     {{ else }}
-    {{ .Title }} :: {{ site.Title }} {{ with site.Params.Subtitle }} - {{ . }}{{ end }}
+    {{ partial "topic-title.html" . }} :: {{ site.Title }} {{ with site.Params.Subtitle }} - {{ . }}{{ end }}
     {{ end }}
 </title>
 {{ end }}
@@ -80,7 +80,7 @@
 {{- $img = index . 0 | absURL -}}
 {{- end -}}
 {{- end -}}
-{{- $metaTitle := cond .IsHome site.Title (.Title | plainify) -}}
+{{- $metaTitle := cond .IsHome site.Title (partial "topic-title.html" . | plainify) -}}
 {{- $imgAlt := cond $hasPageImg $metaTitle site.Title -}}
 {{- $twitterCard := cond $hasPageImg "summary_large_image" "summary" -}}
 
