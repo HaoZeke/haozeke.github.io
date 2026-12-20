@@ -51,6 +51,16 @@ class TestAnticsLinks < Minitest::Test
     assert_empty result.errors
   end
 
+  def test_replaying_a_renamed_post_keeps_the_same_request
+    meta = { "title" => "Old", "year" => "2021", "files" => { "light" => "a-light.pdf" } }
+    assert_equal 1, @minter.mint("a" => meta).created
+    @status = 200
+    meta.merge!("title" => "Revised", "year" => "2026")
+    assert_equal 1, @minter.mint("a" => meta).replayed
+    assert_equal @calls.first, @calls.last
+    assert_equal "Revised", meta["title"]
+  end
+
   def test_year_from_offset_date
     assert_equal "2020", PostPdf::AnticsLinks.year_for("date" => "2020-02-11T23:28:00-06:00")
     assert_equal "2020", PostPdf::AnticsLinks.year_for("year" => "2020")

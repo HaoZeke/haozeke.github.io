@@ -19,7 +19,7 @@ module PostPdf
       paths = DEFAULT_GLOBS.flat_map do |g|
         Dir.glob(File.join(@root, g))
       end
-      paths.select { |p| File.file?(p) }.uniq.sort
+      paths.select { |p| File.basename(p) != "_index.md" && File.file?(p) }.uniq.sort
     end
 
     def packages_yaml

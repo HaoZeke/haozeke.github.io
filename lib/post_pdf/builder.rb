@@ -70,7 +70,11 @@ module PostPdf
             @printer.print(html_path, pdf_path)
             files[theme] = rel
           end
+          # Antics uses the complete request to check a replay. Older manifests
+          # only have the title used to mint the link, alongside the PDF.
+          prior = @manifest[doc.slug] || {}
           @manifest.record!(doc.slug, {
+            "short_link" => prior.fetch("short_link") { prior.slice("title", "year") },
             "digest" => digest,
             "kind" => doc.kind,
             "title" => doc.title,

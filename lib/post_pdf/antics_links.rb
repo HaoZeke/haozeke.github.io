@@ -166,8 +166,9 @@ module PostPdf
       errors = []
 
       entries.each do |slug, meta|
-        title = (meta["title"] || slug).to_s
-        year = self.class.year_for(meta)
+        link = meta.fetch("short_link", {})
+        title = (link["title"] || meta["title"] || slug).to_s
+        year = self.class.year_for(link) || self.class.year_for(meta)
         files = meta["files"] || {}
         row = {}
         files.each_key do |theme|
@@ -184,7 +185,10 @@ module PostPdf
             break if e.message.include?(" 429:")
           end
         end
-        table[slug] = row unless row.empty?
+        unless row.empty?
+          table[slug] = row
+          meta["short_link"] = { "title" => title, "year" => year }
+        end
         break if errors.any? { |err| err["error"].include?(" 429:") }
       end
 

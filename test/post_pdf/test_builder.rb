@@ -95,6 +95,33 @@ class TestBuilder < Minitest::Test
     PostPdf::Builder.new(root: @root, out_dir: @out, printer: @printer, force: force)
   end
 
+  def test_section_indexes_are_not_articles
+    dir = File.join(@root, "content/snippets")
+    FileUtils.mkdir_p(File.join(dir, "example"))
+    File.write(File.join(dir, "_index.md"), "Snippets.")
+    File.write(File.join(@root, "content/posts/_index.md"), "Posts.")
+    File.write(File.join(dir, "example/index.md"), "Example.")
+    result = builder.run
+    assert_empty result.errors
+    refute_includes result.built, "_index"
+    assert_includes result.built, "example"
+  end
+
+  def test_preserves_the_minted_title_across_rebuilds
+    builder.run
+    manifest = builder.manifest
+    manifest["alpha"].delete("short_link") # Published legacy manifest.
+    manifest.save!
+    path = File.join(@root, "content/posts/alpha.md")
+    %w[Revised Corrected].each do |title|
+      File.write(path, File.read(path).sub(/^title: .*/, "title: #{title}"))
+      assert_includes builder.run.built, "alpha"
+      entry = JSON.parse(File.read(File.join(@out, "index.json")))["entries"]["alpha"]
+      assert_equal title, entry["title"]
+      assert_equal "Alpha", entry.dig("short_link", "title")
+    end
+  end
+
   def test_incremental_skips_unchanged
     r1 = builder.run
     assert_equal 4, r1.built.size # alpha, beta, packages, write-access

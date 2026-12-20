@@ -175,6 +175,12 @@ task :postPdfMintLinks do
   PostPdf::AnticsLinks.enrich_years!(entries, root: Dir.pwd)
   minter = PostPdf::AnticsLinks.new(token: token)
   result = minter.mint(entries)
+  manifest = PostPdf::Manifest.new(File.join(post_pdf_out_dir, ".manifest.json"))
+  result.table.each_key do |slug|
+    entry = manifest[slug]
+    entry["short_link"] = entries.fetch(slug).fetch("short_link") if entry
+  end
+  manifest.save! unless manifest.slugs.empty?
   dest = File.expand_path(ENV.fetch("POST_PDF_LINKS", "data/pdf_links.json"), Dir.pwd)
   FileUtils.mkdir_p(File.dirname(dest))
   minter.write_json!(dest, result.table)
