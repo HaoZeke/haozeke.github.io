@@ -54,6 +54,36 @@ function sourceRow(el, name, report) {
   return { path, count: sources.length };
 }
 
+function checkAuthors(doc, name, report) {
+  const names = [], metadata = new Map(), posts = [];
+  let entries = 0;
+  for (const el of elements(doc)) {
+    if (has(el, "h-entry")) entries++;
+    if (has(el, "p-author")) names.push(label(el));
+    if (el.tagName === "meta") metadata.set(attr(el, "name"), attr(el, "content"));
+    if (el.tagName === "script" && attr(el, "type") === "application/ld+json") {
+      try {
+        const schema = JSON.parse(content(el));
+        for (const node of schema["@graph"] ?? [schema]) {
+          if (node["@type"] === "BlogPosting") posts.push(node);
+        }
+      } catch {
+        report(name, "invalid JSON-LD");
+      }
+    }
+  }
+  if (entries !== 1 || !names.length || names.some(n => !n) ||
+      metadata.get("author") !== names.join(", ") || metadata.get("prism.genre") !== "blogentry")
+    report(name, "inconsistent article byline or genre");
+  if (posts.length !== 1 || !sameAuthors(posts[0].author, names)) report(name, "wrong BlogPosting author");
+  return names;
+}
+
+function sameAuthors(authors, names) {
+  return Array.isArray(authors) && authors.length === names.length &&
+    authors.every((author, i) => author?.name === names[i]);
+}
+
 function inspect(doc, name, report, fragment = false) {
   const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
   const readingLists = new Map(), rows = [];
@@ -106,7 +136,8 @@ function inspect(doc, name, report, fragment = false) {
     }
   }
   if (!fragment && (main !== 1 || headings !== 1 || !title)) report(name, "expected one main and one named h1");
-  return { ids, refs, parts, positions, topics, title, readingLists, rows, hasCheckout };
+  const authors = /^\/(?:posts|snippets)\/[^/]+\/$/.test(name) ? checkAuthors(doc, name, report) : [];
+  return { ids, refs, parts, positions, topics, title, readingLists, rows, hasCheckout, authors };
 }
 
 function checkOrder(pages, report) {
@@ -200,6 +231,7 @@ export function checkSite(read, exists) {
     last = date;
     seen.add(path);
     const name = "feed.json " + path;
+    if (!sameAuthors(item.authors, pages.get(path)?.authors || [])) report(name, "wrong feed byline");
     const fragment = inspect(parseFragment(item.content_html || ""), name, report, true);
     checkLinks(path, fragment.refs, name);
   }

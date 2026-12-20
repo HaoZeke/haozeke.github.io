@@ -24,8 +24,14 @@ function site() {
       '">Letters</a> <span>Part ' + (i + 1) + ' of 2</span><a aria-label="' + direction +
       ' part, Chapter" href="' + paths[1-i] + '">Go</a></nav>' +
       '<nav class=article-terms><a href="/tags/cpp/">C++</a></nav>');
+    const author = i ? "Emmy" : "Ada";
+    const authors = [{ name: author }];
+    const schema = { "@graph": [{ "@type": "BlogPosting", author: authors }] };
+    files[path] = '<meta name=author content="' + author + '"><meta name=prism.genre content=blogentry>' +
+      '<script type="application/ld+json">' + JSON.stringify(schema) + '</script>' +
+      '<article class=h-entry><span class=p-author>' + author + '</span>' + files[path] + '</article>';
     index.push({ title, link: url, section: path.split("/")[1], terms: [tag] });
-    items.push({ id: url, url, title, date_published: "2026-04-0" + (2-i), content_html: content });
+    items.push({ authors, id: url, url, title, date_published: "2026-04-0" + (2-i), content_html: content });
   }
   files["/sitemap.xml"] = '<urlset>' + Object.keys(files).filter(p => p.endsWith("/"))
     .map(p => "<url><loc>" + base + p + "</loc></url>").join("") + "</urlset>";
@@ -52,6 +58,10 @@ for (const [description, path, from, to, reason] of [
   ["series count", "/posts/a/", "1 of 2", "1 of 3", "wrong reading order"],
   ["contents", "/series/letters/", "series-part", "unrelated", "absent from"],
   ["topic misspelling", "/index.json", "C++", "Cpp", "inconsistent topic"],
+  ["byline", "/posts/a/", "p-author>Ada", "p-author>Other", "article byline"],
+  ["article type", "/posts/a/", "blogentry", "journal", "article byline"],
+  ["metadata", "/posts/a/", '"name":"Ada"', '"name":"Other"', "BlogPosting author"],
+  ["feed author", "/feed.json", '"name":"Ada"', '"name":"Other"', "feed byline"],
   ["feed image", "/feed.json", 'alt=\\"Plot\\"', "", "missing alt"],
   ["feed order", "/feed.json", "2026-04-02", "2026-01-01", "invalid entry"],
 ]) {
