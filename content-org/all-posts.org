@@ -717,14 +717,15 @@ Word → Notepad++ → Sublime Text 3 → VIM → Emacs (Spacemacs) → Emacs (d
 * DONE Provisioning Dotfiles on an HPC :@programming:workflow:projects:hpc:dots:
 :PROPERTIES:
 :EXPORT_FILE_NAME: prov-dots
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("$HOME...")
 :EXPORT_DATE: 2020-03-16 00:06
 :END:
 ** Background
-[[https://github.com/HaoZeke/Dotfiles][My dotfiles]] turned 4 years old a few months ago (since 9th Jan 2017) and remains one of my most
+[[https://github.com/HaoZeke/Dotfiles][My dotfiles]] date back to 9th January 2017. The repository remains one of my most
 frequently updated projects for obvious reasons. Going through the changes
-reminds me of a whole of posts I never got around to writing.
+reminds me of a whole lot of posts I never got around to writing.
 
 Anyway, recently I gained access to another HPC cluster, with a standard configuration
 (bash, old CentOS) and decided to track my provisioning steps. This is really a
@@ -745,103 +746,83 @@ alternatives, especially [[https://www.gnu.org/software/stow/][GNU stow]].
 ** Preliminaries
 The environment into which I had to get my setup matters here.
 *** SSH Setup
-- The very first thing to do is to use a new ~ssh-key~
-#+BEGIN_SRC bash
-export myKey="someName"
-ssh-keygen -f $HOME/.ssh/$myKey
-# I normally don't set a password
-ssh-add $HOME/.ssh/$myKey
-ssh-copy-id $myHPC
-# myHPC being an IP address
-#+END_SRC
-I more often than not tend to back this up with a cutesy alias, also because I
-do not always get my username of choice on these machines. So in
-~$HOME/.ssh/config~ I use:
-#+BEGIN_SRC conf
+I more often than not end up with a cutesy alias, also because I do
+not always get my username of choice on these machines. So, in
+~$HOME/.ssh/config~ on the machine I am connecting /from/,
+
+#+begin_src conf
 Host myHPC
- Hostname 127.0.0.1
- User somethingIgot
- IdentityFile ~/.ssh/myKey
-#+END_SRC
+    HostName login.example.edu
+    User somethingIgot
+    IdentityFile ~/.ssh/myHPC
+    IdentitiesOnly yes
+#+end_src
+
+Substitute the login node and the username assigned to you. For a site
+which accepts [[https://man.openbsd.org/ssh-keygen][keys]] I generate one for the purpose, with a passphrase.
+The two files differ by all of four characters. The one which goes to
+the cluster is ~myHPC.pub~.
+
+#+begin_src bash
+ssh-keygen -t ed25519 -f "$HOME/.ssh/myHPC"
+ssh -G myHPC | grep -E '^(hostname|user|identityfile) '
+#+end_src
+
+~ssh -G~ prints the [[https://man.openbsd.org/ssh_config][configuration]] without connecting. I should see
+~login.example.edu~ in place of the alias. Some centres have a portal
+for uploading the public key. Where the centre uses ~authorized_keys~
+and allows the initial login, [[https://man.archlinux.org/man/ssh-copy-id.1.en][~ssh-copy-id~]] will do the needful.
+
+#+begin_src bash
+ssh-copy-id -i "$HOME/.ssh/myHPC.pub" myHPC
+ssh myHPC
+#+end_src
+
+Check the host key fingerprint against the one supplied by the centre
+on the first connection.
+
 *** Harvesting Information
-- I normally use [[https://github.com/dylanaraps/neofetch][neofetch]] on new machines
-#+BEGIN_SRC bash
-mkdir -p $HOME/Git/Github
-cd $HOME/Git/Github
-git clone https://github.com/dylanaraps/neofetch.git
-cd neofetch
-./neofetch
-#+END_SRC
+I used [[https://github.com/dylanaraps/neofetch][neofetch]] to get the following rather colourful summary.
 
 #+caption: Neofetch Output
+#+ATTR_HTML: :alt The login node ran CentOS 7 and Bash 4.2.46. Its uptime was 369 days.
 [[file:images/sampleHPC.png]]
 
-Where the top has been tastefully truncated. Just for context, the latest ~bash~
-as of this writing is ~v5.0.16~ so, that's not too bad, given that ~neofetch~
-works for ~bash~ ≥ 3.2
+Where the top has been tastefully truncated. The bits of interest to me
+were ~CentOS Linux 7~ and ~bash 4.2.46~. One can dispense with installing
+~neofetch~ [fn:: The repository has been archived.] for these.
 
-** TODO Circumventing User Restrictions with Nix
-- A post in and of itself would be required to explain why and how users are
-  normally restricted from activities in cluster nodes
-- Here, we leverage the [[https://nixos.org/nix/manual/#chap-installation][nix-package management system]] to circumvent these
-- User installation of ~nix~ is sadly non-trivial, so this might be of some use[fn:: Much of this section is directly adapted from [[https://nixos.wiki/wiki/Nix_Installation_Guide#Installing_without_root_permissions][the NixOS wiki]]]
+#+begin_src bash
+cat /etc/os-release
+bash --version | head -n 1
+uname -m
+#+end_src
+
+** What went wrong with Nix
 *** Testing nix-user-chroot
-1. We will first check namespace support
-#+BEGIN_SRC bash
+
+I tried [[https://github.com/nix-community/nix-user-chroot][nix-user-chroot]]. These were my two observations.
+
+#+begin_src bash
 # Errored out
 unshare --user --pid echo YES
 # Worked!
 zgrep CONFIG_USER_NS /boot/config-$(uname -r)
 # CONFIG_USER_NS=y
-#+END_SRC
+#+end_src
 
-Thankfully we have support for namespaces, so we can continue with ~nix-user-chroot~.
-
-2. Since we definitely do not have ~rustup~ or ~rustc~ on the HPC, we will use [[https://github.com/nix-community/nix-user-chroot/releases][a
-   prebuilt binary]] of ~nix-user-chroot~
-
-#+BEGIN_SRC bash
-cd $HOME && wget -O nix-user-chroot  https://github.com/nix-community/nix-user-chroot/releases/download/1.0.2/nix-user-chroot-bin-1.0.2-x86_64-unknown-linux-musl
-#+END_SRC
-
-3. Similar to [[https://nixos.wiki/wiki/Nix_Installation_Guide#Installing_without_root_permissions][the wiki example]], we will use ~$HOME/.nix~
-
-#+BEGIN_SRC bash
-cd ~/
-chmod +x nix-user-chroot
-mkdir -m 0755 ~/.nix
-./nix-user-chroot ~/.nix bash -c 'curl https://nixos.org/nix/install | sh'
-#+END_SRC
-
-- Only, this *doesn't work*
-
-Turns out that since ~unshare~ is too old, ~nix-user-chroot~ won't work either.
+I managed to draw quite the wrong conclusion here. The second command
+tells me what was compiled into the kernel. It tells me precious little
+about whether /I/ can create a [[https://man7.org/linux/man-pages/man7/user_namespaces.7.html][user namespace]] on that login node.
+I had also asked for a PID namespace in the first command. Without the
+actual error it is a bit much to blame the version of ~unshare~.
 
 *** Using PRoot
-PRoot is pretty neat in general, they even have a [[https://proot-me.github.io/][nice website describing it]].
-0. Set a folder up for local installations (this is normally done by my
-   Dotfiles, but we might as well have one here too)
-#+BEGIN_SRC bash
-mkdir -p $HOME/.local/bin
-export PATH=$PATH:$HOME/.local/bin
-#+END_SRC
-1. Get a binary from the [[https://gitlab.com/proot/proot/-/jobs][GitLab artifacts]]
-#+BEGIN_SRC bash
-cd $HOME
-mkdir tmp
-cd tmp
-wget -O artifacts.zip https://gitlab.com/proot/proot/-/jobs/452350181/artifacts/download
-unzip artifacts.zip
-mv dist/proot $HOME/.local/bin
-#+END_SRC
-2. Bind and install ~nix~
-#+BEGIN_SRC bash
-mkdir ~/.nix
-export PROOT_NO_SECCOMP=1
-proot -b ~/.nix:/nix
-export PROOT_NO_SECCOMP=1
-curl https://nixos.org/nix/install | sh
-#+END_SRC
+
+The idea with [[https://proot-me.github.io/][PRoot]] was to have the installer see a directory in my home
+as ~/nix~. I had a reference to a particular CI artifact here. Of more
+interest than the installation instructions for that binary is what
+happened when the installation got as far as running ~nix-store~.
 
 If you're very unlucky, like I was, you may be greeted by a lovely little error
 message along the lines of:
@@ -850,37 +831,41 @@ message along the lines of:
 /nix/store/ddmmzn4ggz1f66lwxjy64n89864yj9w9-nix-2.3.3/bin/nix-store: /opt/ohpc/pub/compiler/gcc/5.4.0/lib64/libstdc++.so.6: version `GLIBCXX_3.4.22' not found (required by /nix/store/c0b76xh2za9r9r4b0g3iv4x2lkw1zzcn-aws-sdk-cpp-1.7.90/lib/libaws-cpp-sdk-core.so)
 #+end_example
 
-Which basically is as bad as it sounds. At this stage, we need a newer compiler
-to even get ~nix~ up and running, but can't without getting an OS update. This
-chicken and egg situation calls for the drastic measure of using ~brew~
-first[fn:: This used to be called linuxbrew, but the [[https://docs.brew.sh/Homebrew-on-Linux][new site]] makes it clear
-that it's all one ~brew~ now.].
+The interesting part of that fairly formidable line is
+~/opt/ohpc/pub/compiler/gcc/5.4.0/lib64/libstdc++.so.6~. I was all set
+to get a newer compiler. What the loader actually wanted was the
+[[https://gcc.gnu.org/onlinedocs/libstdc++/manual/abi.html][symbol version]] ~GLIBCXX_3.4.22~ in the C++ /runtime/. Installing another
+compiler and picking up the very same library would have been an
+interesting exercise in futility.
 
-#+BEGIN_SRC bash
-sh -c "$(curl -fsSL https://raw.githubusercontent.com/Linuxbrew/install/master/install.sh)"
-#+END_SRC
+On a machine with [[https://lmod.readthedocs.io/en/latest/010_user.html][Lmod]], two things worth looking at in the shell
+which gives the error are
 
-Note that nothing in this section suggests the best way is not to lobby your
-sys-admin to install ~nix~ system-wide in multi-user mode.
+#+begin_src bash
+module list
+printf '%s\n' "${LD_LIBRARY_PATH:-}" | tr : '\n'
+#+end_src
+
+In particular I would look for the ~gcc/5.4.0/lib64~ directory in that
+list and compare with a clean login, before loading my own modules.
+
 ** Giving Up with Linuxbrew
-- Somewhere around this point, [[https://docs.brew.sh/Homebrew-on-Linux][linuxbrew]] is a good idea
-- More on this later
+
+I had got as far as considering [[https://docs.brew.sh/Homebrew-on-Linux][Linuxbrew]]. The two rather more useful
+outcomes of this exercise were the notes on [[https://rgoswami.me/posts/hpc-dots-lmod/][building a set of modules]]
+and the subsequent attempt at [[https://rgoswami.me/posts/local-nix-no-root/][a local Nix store]]. Where the cluster
+provides a store I would of course use that.
+
 ** Shell Stuff
 ~zsh~ is my shell of choice, and is what my ~Dotfiles~ expect and work best with.
 - I did end up making a quick change to update the ~dotfiles~ with a target
   which includes a snippet to transition to ~zsh~ from the default ~bash~ shell
 ** Dotfiles
-The actual installation steps basically tracks [[https://github.com/HaoZeke/Dotfiles][the readme instructions]].
-
-#+BEGIN_SRC bash
-git clone https://github.com/kobus-v-schoor/dotgit.git
-mkdir -p ~/.bin
-cp -r dotgit/old/bin/dotgit* ~/.bin
-cat dotgit/old/bin/bash_completion >> ~/.bash_completion
-rm -rf dotgit
-# echo 'export PATH="$PATH:$HOME/.bin"' >> ~/.bashrc
-echo 'export PATH="$PATH:$HOME/.bin"' >> ~/.zshrc
-#+END_SRC
+This was the ~dotgit~ incarnation of [[https://github.com/HaoZeke/Dotfiles][my dotfiles]]. Copying ~old/bin/dotgit~
+out of a checkout of ~dotgit~ makes rather less sense for the
+[[https://rgoswami.me/posts/mig-dots-chezmoi/][~chezmoi~ incarnation]]. Before applying the latter I like to see the
+answer to ~chezmoi diff~. My laptop and the login node have very little
+in common by way of displays.
 * DONE Shorter Posts :@notes:tools:rationale:workflow:ideas:
 :PROPERTIES:
 :EXPORT_FILE_NAME: shortpost
