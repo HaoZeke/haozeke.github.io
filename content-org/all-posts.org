@@ -24041,7 +24041,7 @@ Case-insensitive to handle both ~null()~ and ~NULL()~.
 
 ** Deferred-length character members
 
-*** The Fortran type
+*** A name of arbitrary length
 
 A deferred-length allocatable character uses a colon for the length type
 parameter (F2018 7.4.4.2):
@@ -24063,7 +24063,7 @@ The ~(:)~ means the length is determined at allocation time (F2018 9.7.1.1).
 This differs from fixed-length characters like ~character(len=20)~, where
 shorter strings are padded with spaces.
 
-*** Manual Fortran wrappers
+*** Allocating the label
 
 The wrapper pattern is closer to allocatable arrays than to fixed-length
 characters. We need ~allocated()~, ~len()~ (F2018 16.9.112), a getter that
@@ -24158,7 +24158,7 @@ single characters and an explicit count[fn:charloc]. The setter uses ~allocate(c
 obj%label)~ (F2018 9.7.1.1), the typed allocation form where the length appears
 in the type-spec.
 
-*** Testing from C
+*** Reading the label from C
 
 #+begin_export html
 <details>
@@ -24559,7 +24559,7 @@ bindings via ~GENERIC :: generic-spec => binding-name-list~. The compiler
 picks which binding to call from the argument types. Compile-time dispatch,
 not runtime polymorphism.
 
-*** The Fortran type
+*** Two ways of scaling a number
 
 #+name: scale-source
 #+begin_src f90
@@ -24651,7 +24651,7 @@ end module
 </details>
 #+end_export
 
-*** Testing from C
+*** Calling the two procedures from C
 
 #+begin_export html
 <details>
@@ -24780,9 +24780,9 @@ If ~v.x~ can be assigned to, why can't I do the same with ~v.k~?
 
 ** Background
 
-[[Types from Fortran to Python via Opaque Pointers][Previous posts]] covered the three-layer
-architecture for wrapping non-~bind(c)~ Fortran types. That pipeline assumed
-fixed types. So what happens when the Fortran type itself carries parameters?
+For the [[Types from Fortran to Python via Opaque Pointers][opaque pointer example]] I had arbitrarily decided to use
+double precision for the coordinates of a point. Suppose I want to
+use single precision as well. Do I need another type for this?
 
 For the Python examples, use my NumPy fork at the [[https://github.com/HaoZeke/numpy/tree/post/f2py-parameterized-types-202612][post/f2py-parameterized-types-202612]] tag.
 
@@ -24806,19 +24806,9 @@ is 4. These are the two values in the example. In general a kind number
 is a processor dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
-I hit four separate problems while making PDTs compile through ~f2py~.
-Each one needed its own fix. A fifth fix, on the MSVC side of complex
-number portability, landed in the same patch set because the generated
-code had to stay portable across GCC, Clang, and MSVC.
-
-*** Scope
-
-We cover:
-1. How crackfortran parses (and previously failed to parse) PDT type specifiers
-2. Kind expression resolution at two levels of the pipeline
-3. Keeping the type parameter out of the list of writable components
-4. Testing a particular use of a PDT with the compiler at hand
-5. Replacing C11 ~_Complex~ with NumPy portable complex types
+I ran into four problems getting this to work with ~f2py~. In the
+process of sorting these out I also had occasion to look at complex
+numbers on Windows, which I will get to in a bit.
 
 ** Manual wrappers: the multi-kind problem
 
@@ -24961,67 +24951,48 @@ Destroyed.
 </details>
 #+end_export
 
-This is the core challenge: for $K$ KIND values and $M$ members, we need
-$K \times M$ wrapper functions. Hand-writing that matrix does not scale
-past toy examples, so the rest of this post is about what ~f2py~ had to
-generate on its own.
+Count the number of functions I have written just to get at ~x~.
+For $K$ values of the kind parameter and $M$ components we can end
+up with $K \times M$ getters. I haven't even written the setters.
 
 ** The pipeline, annotated
 
 There are two places to look for ~k~. One is the declaration of ~x~
 in the type. The other is the declaration of an argument in a routine
-which uses the type. I have numbered the four places I managed to get
-this wrong.
+which uses the type. The dashed arrows in the figure correspond to the four
+things I got wrong.
 
-#+CAPTION: crackfortran, kind resolution, codegen, and compile. Red nodes are the four places a PDT used to fall out of the pipeline.
-#+begin_src dot :file images/f2py_pdt_pipeline_blog.png :cmdline -Kdot -Tpng
+#+begin_src dot :exports none :file images/f2py_pdt_pipeline_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph pdt_pipeline {
   graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
   fontname="DejaVu Sans"; fontsize=12;
   node [fontname="DejaVu Sans", fontsize=12, shape=box, margin="0.18,0.12", style="filled,rounded", fillcolor=white, color="#004D40"];
   edge [fontname="DejaVu Sans", fontsize=11, color="#004D40"];
-
-  src [label="parameterized_kind.f90\ntype :: RealVec(k)"];
-
-  subgraph cluster_parse {
-    label="1. Parsing"; fontcolor="#004D40"; color="#004D40"; style=dashed;
-    crack [label="crackfortran\ntype declarations"];
-    crack_rt [label="crackfortran\nroutine arguments"];
-    p4 [label="P4: type(RealVec(kind(0.0d0)))\nparsed as typespec='real'", fillcolor="#992C25", fontcolor=white];
-  }
-
-  subgraph cluster_resolve {
-    label="2. Resolution"; fontcolor="#004D40"; color="#004D40"; style=dashed;
-    resolve [label="_resolve_parameterized_type\nk=kind(0.0d0) -> k=8 here"];
-    p2 [label="P2: _get_member_isoc_type\nkind='kind(0.0d0)' -> c_float", fillcolor="#992C25", fontcolor=white];
-  }
-
-  subgraph cluster_codegen {
-    label="3. Code Generation"; fontcolor="#004D40"; color="#004D40"; style=dashed;
-    fortran [label="Fortran wrappers\ntype(realvec(8)), pointer :: obj"];
-    c_code [label="C wrappers\nextern double f2py_get_..."];
-    p3 [label="P3: type parameter k exposed\nas a writable field", fillcolor="#992C25", fontcolor=white];
-  }
-
-  subgraph cluster_compile {
-    label="4. Compilation"; fontcolor="#004D40"; color="#004D40"; style=dashed;
-    p1 [label="P1: missing k=4\ndefaults to k=8", fillcolor="#992C25", fontcolor=white];
-    ok [label="type(RealVec(8))\ncompiles correctly"];
-  }
-
-  src -> crack [label="type block"];
-  src -> crack_rt [label="routines"];
-  crack_rt -> p4;
-  crack -> resolve;
-  p4 -> p2 [label="kindselector\nunresolved", style=dashed];
-  resolve -> fortran;
-  resolve -> p3;
-  p2 -> c_code [style=dashed];
-  fortran -> p1 [style=dashed, label="without fix"];
-  fortran -> ok [label="with fix"];
-  c_code -> ok;
+  src [label="type :: RealVec(k)\ninteger, kind :: k = kind(0.0d0)"];
+  parsed [label="crackfortran\ntype(RealVec(kind(0.0d0)))"];
+  bad_type [label="Parsed as an intrinsic real", fillcolor="#992C25", fontcolor=white];
+  resolve [label="_resolve_parameterized_type\nk = 8 on this machine"];
+  bad_kind [label="A guess of c_float\nwould lose precision", fillcolor="#992C25", fontcolor=white];
+  bindings [label="real(c_double)\ntype(RealVec(8)), pointer :: obj"];
+  bad_set [label="Assigning to obj%k\nis illegal", fillcolor="#992C25", fontcolor=white];
+  py [label="v = mod.realvec(k=4)\nselect the k=4 wrappers"];
+  bad_default [label="Omitting the parameter\nselects the default k=8", fillcolor="#992C25", fontcolor=white];
+  src -> parsed -> resolve -> bindings;
+  bindings -> py;
+  { rank=same; parsed; bad_type; }
+  { rank=same; resolve; bad_kind; }
+  { rank=same; bindings; bad_set; }
+  { rank=same; py; bad_default; }
+  parsed -> bad_type [style=dashed];
+  resolve -> bad_kind [style=dashed];
+  bindings -> bad_set [style=dashed];
+  py -> bad_default [style=dashed];
 }
 #+end_src
+
+#+CAPTION: Four ways of getting the type of ~v%x~ wrong.
+#+attr_html: :alt A missed selector can change the type, the precision or the default kind. The kind itself cannot be assigned to.
+[[file:images/f2py_pdt_pipeline_blog.png]]
 
 ** Problem 1: bare type names in Fortran wrappers
 
@@ -25059,7 +25030,7 @@ type(realvec(8)), pointer :: obj
 allocate(obj)
 #+end_src
 
-This part already worked before the current round. The resolution logic in ~_resolve_parameterized_type~ (which mutates the type block's vars dict in place) had it covered.
+So far so good. Where else have I specified the precision?
 
 ** Problem 2: wrong types for routine arguments
 
@@ -25075,12 +25046,14 @@ subroutine set_realvec(v, vx, vy, vz, vlen)
 end subroutine
 #+end_src
 
-After crackfortran parses this, ~vx~ has ~kindselector={'kind': 'kind(0.0d0)'}~. When ~_get_member_isoc_type~ tries looking that up in the ~_FORTRAN_TO_ISOC~ dict, the key ~('real', 'kind(0.0d0)')~ misses. It falls back to ~('real', None)~, which returns ~real(c_float)~. But ~kind(0.0d0)~ is 8-byte, i.e., ~real(c_double)~. We get the wrong C type.
+Look at ~vx~. There is no ~k~ here.
+If I look up the string ~'kind(0.0d0)'~ in a table indexed by ~'4'~
+and ~'8'~, I am of course going to draw a blank.
+It is rather tempting to use the entry for ~real~ with no kind
+specified. On my machine I would then be passing a ~float~ to a
+routine expecting a ~double~.
 
-The fix adds a resolution fallback:
-
-#+CAPTION: =kind(0.0d0)= misses the ISO-C dict and falls back to =c_float=. Evaluating the expression retries as =('real', '8')= and hits =c_double=.
-#+begin_src dot :file images/f2py_kind_resolve_blog.png :cmdline -Kdot -Tpng
+#+begin_src dot :exports none :file images/f2py_kind_resolve_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph kind_resolve {
   graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
   fontname="DejaVu Sans"; fontsize=12;
@@ -25089,20 +25062,50 @@ digraph kind_resolve {
 
   input [label="kindselector\n{'kind': 'kind(0.0d0)'}"];
   lookup1 [label="Direct lookup\n('real', 'kind(0.0d0)')"];
-  miss [label="Miss", fillcolor="#F1DB4B", shape=diamond];
+  miss [label="Known kind?", fillcolor="#F1DB4B", shape=diamond];
   eval [label="_eval_kind_expr\n'kind(0.0d0)' -> 8"];
   lookup2 [label="Retry lookup\n('real', '8')"];
-  hit [label="real(c_double)"];
-  fallback [label="Fallback\n('real', None) -> real(c_float)", fillcolor="#992C25", fontcolor=white];
+  hit [label="double\nreal(c_double)"];
+  fallback [label="Unresolved selector\nNo C type", fillcolor="#992C25", fontcolor=white];
 
   input -> lookup1 -> miss;
-  miss -> eval [label="evaluate"];
-  miss -> fallback [label="default", style=dashed];
+  miss -> eval [label="no"];
+  eval -> fallback [label="unknown", style=dashed];
   eval -> lookup2 -> hit;
 }
+
 #+end_src
 
-We do this two-level lookup deliberately. Type members get resolved in-place by ~_resolve_parameterized_type~ (runs once during wrappability checks). Routine arguments get resolved on-the-fly because crackfortran parses them independently from type definitions. Mutating the parsed AST for routine arguments would cause side effects elsewhere in the pipeline.
+#+CAPTION: ~kind(0.0d0)~ evaluates to 8 here, so I get a ~double~ for ~vx~.
+#+attr_html: :alt The real kind expression resolves to 8 and maps to double. An unknown explicit kind has no C mapping.
+[[file:images/f2py_kind_resolve_blog.png]]
+
+There are two distinct cases here. An omitted kind implies the
+default. Failing to evaluate a kind that the user /did/ specify
+tells me precious little about the type.
+
+Here is the relevant bit of ~_get_member_ctype~ in ~_dt_helpers.py~.
+
+#+begin_src python
+result = _FORTRAN_TO_C.get((typespec, kind))
+if result is not None or kind is None:
+    return result
+resolved = _eval_kind_expr(kind)
+if resolved is None:
+    return None
+return _FORTRAN_TO_C.get((typespec, str(resolved)))
+#+end_src
+
+~_get_member_isoc_type~ in turn looks up this C type in ~_C_TO_ISOC~.
+A slightly more convincing check is to look for ~vx~ in the C file
+generated for ~set_realvec~.
+
+#+begin_src c
+double vx = 0;
+#+end_src
+
+This is a separate declaration from that of ~v%x~. Getting the type
+of the component right tells me nothing about ~vx~.
 
 ** Problem 3: type parameter exposed as Python attribute
 
@@ -25133,31 +25136,26 @@ v.k = 4   # AttributeError
 
 ** Problem 4: crackfortran could not parse parameterized type arguments
 
-This is the root cause of Problem 2 (and a compilation failure on its own). When crackfortran sees ~type(RealVec(kind(0.0d0)))~ as an argument type, it needs to recognize that as a ~type~ specifier. Recognition happens via a regex:
+I had assumed that ~v~ in ~set_realvec~ was a derived type as far
+as the parser was concerned. Consider the full stop in ~0.0d0~.
 
 #+begin_src python
-# Before:
 fortrantypes = r'...|type(?=\s*\([\w\s,=(*)]*\))|...'
-# The character class [\w\s,=(*)]*  does NOT include '.'
-# So type(RealVec(kind(0.0d0))) fails to match (the '.' in 0.0d0)
 #+end_src
 
-The fix adds ~.+-~ to the character class:
+Which character in that expression is going to match it?
+Compare this with the corresponding bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/crackfortran.py][~crackfortran.py~]].
 
 #+begin_src python
-# After:
 fortrantypes = r'...|type(?=\s*\([\w\s,=(*).+-]*\))|...'
 #+end_src
 
-Strictly additive. Every pattern that matched before still matches. The new characters allow decimal literals (~0.0d0~), negative signs (~-1~), and explicit positive signs (~+1~) inside type parameter lists.
-
-A second regex fix was needed in ~cracktypespec~, which extracts the type name from the selector. It previously only matched ~type(Name)~:
+Having admitted the decimal point and the two signs I also need
+to split the type name from its parameters.
+~typenamepattern~ has a separate group for these.
 
 #+begin_src python
-# Before: only matches type(Name)
-r'\s*\(\s*(?P<name>\w+)\s*\)'
-# After: also matches type(Name(params))
-r'\s*\(\s*(?P<name>\w+)\s*(\(.*\))?\s*\)'
+r'\s*\(\s*(?P<name>\w+)\s*(?P<params>\(.*\))?\s*\)'
 #+end_src
 
 With both fixes, crackfortran correctly produces ~typespec='type', typename='realvec'~ for parameterized type arguments. The ~_has_derived_type_args~ check then returns ~True~, which tells ~f90mod_rules~ to hand the routine off to ~derived_type_rules~ instead of the standard wrapping pipeline.
@@ -25184,8 +25182,7 @@ double real_part = creal(z);
 
 MSVC does not support ~_Complex~. NumPy already has portable equivalents, so we switched to those:
 
-#+CAPTION: C11 =double _Complex= builds on GCC and Clang and fails on MSVC. =npy_cdouble= is the portable type on all three.
-#+begin_src dot :file images/f2py_complex_portability_blog.png :cmdline -Kdot -Tpng
+#+begin_src dot :exports none :file images/f2py_complex_portability_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph complex_port {
   graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
   fontname="DejaVu Sans"; fontsize=12;
@@ -25198,6 +25195,7 @@ digraph complex_port {
     old_ctor [label="re + im * _Complex_I"];
     old_acc [label="creal(z), cimag(z)"];
     old_hdr [label="#include <complex.h>"];
+    old_hdr -> old_type -> old_ctor -> old_acc;
   }
 
   subgraph cluster_new {
@@ -25206,17 +25204,19 @@ digraph complex_port {
     new_ctor [label="npy_cpack(re, im)"];
     new_acc [label="npy_creal(z), npy_cimag(z)"];
     new_hdr [label="#include <numpy/npy_math.h>"];
+    new_hdr -> new_type -> new_ctor -> new_acc;
   }
 
-  gcc [label="GCC / Clang"];
-  msvc [label="MSVC"];
-
-  old_type -> gcc;
-  new_type -> gcc;
-  new_type -> msvc;
-  old_type -> msvc [label="fails", style=dashed, color="#992C25"];
+  c [label="GCC / Clang"];
+  npy [label="GCC / Clang / MSVC"];
+  old_acc -> c;
+  new_acc -> npy;
 }
 #+end_src
+
+#+CAPTION: The two ways of getting at the real and imaginary parts of a complex number.
+#+attr_html: :alt The NumPy accessors npy_creal and npy_cimag also work on MSVC, where the C complex type is unavailable.
+[[file:images/f2py_complex_portability_blog.png]]
 
 In C I use [[https://numpy.org/doc/stable/numpy_2_0_migration_guide.html#complex-types-underlying-type-changes][NumPy's complex types]] and include ~<numpy/npy_math.h>~ for
 the accessors. This also saves a fair amount of unpleasantness when a
@@ -25233,8 +25233,7 @@ The fixes above handle a single KIND value (the default). But the whole point of
 
 We generate separate Fortran function sets per KIND value. Each set carries a suffix encoding the kind: ~f2py_create_realvec_k4~, ~f2py_get_realvec_k4_x~, ~f2py_create_realvec_k8~, ~f2py_get_realvec_k8_x~. On the Python side, a single type dispatches to the correct set at runtime.
 
-#+CAPTION: Constructor and getter switch on =k=. =k=4= and =k=8= are different Fortran function sets and different capsule names.
-#+begin_src dot :file images/f2py_multikind_dispatch_blog.png :cmdline -Kdot -Tpng
+#+begin_src dot :exports none :file images/f2py_multikind_dispatch_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph multikind_dispatch {
   graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
   fontname="DejaVu Sans"; fontsize=12;
@@ -25272,7 +25271,12 @@ digraph multikind_dispatch {
   get_dispatch -> get_k4 [label="kind_value==4"];
   get_dispatch -> get_k8 [label="kind_value==8"];
 }
+
 #+end_src
+
+#+CAPTION: I have one Python class and two sets of accessors.
+#+attr_html: :alt The constructor saves kind 4 or 8 and a matching capsule. The getter uses that kind to choose a float or a double.
+[[file:images/f2py_multikind_dispatch_blog.png]]
 
 *** Object struct and capsule names
 
@@ -25329,11 +25333,14 @@ Pyrealvec_get_x(PyObject *selfobj, void *closure)
 }
 #+end_src
 
-The repr dispatches per kind too, prefixing the output with the ~k~ value.
+The representation includes the value of ~k~ as well.
 
 ** LEN parameters
 
-KIND parameters are compile-time constants: they fix the byte width of each element before the program runs. LEN parameters are different. They carry runtime values, typically array extents or string lengths, that we do not know until the caller supplies them. The length determines how much storage a component needs, not the type of each element.
+Suppose I want to store a hundred numbers instead of three.
+I know the precision when I compile the code. I would quite like
+to be able to decide how many numbers I want to store when I run
+it. This is where a length parameter comes in.
 
 *** The FlexVec example
 
@@ -25349,7 +25356,9 @@ end type FlexVec
 
 *** How LEN differs from KIND in codegen
 
-KIND parameters need a separate Fortran function set per kind value (~f2py_create_realvec_k4~, ~f2py_create_realvec_k8~) because different kind values produce different C types. LEN parameters do not change element types, so one function set is enough. But every Fortran wrapper function needs the LEN value as an extra argument. The Fortran runtime cannot reconstruct a PDT descriptor from a bare ~c_ptr~ alone. It needs ~n~ to know the extent of the ~data~ array. The C caller supplies ~n~ to the wrapper. The call to ~c_f_pointer~ itself still takes two arguments for this scalar.
+I can get away with one set of functions for ~FlexVec~. The price
+I pay is that I have to carry ~n~ around even when all I want is
+the value of ~scale~.
 
 *** Constructor and allocation
 
@@ -25413,7 +25422,7 @@ Unlike allocatable members, there is no ~allocated()~ check. The array exists im
 
 *** Python-side storage
 
-The Python type struct stores ~int len_n~ so every C-level getter/setter can forward it to Fortran:
+The Python object stores ~int len_n~ so every C-level getter/setter can forward it to Fortran:
 
 #+begin_src c
 typedef struct {
@@ -25444,8 +25453,7 @@ static void f2py_flexvec_capsule_destructor(PyObject *capsule)
 
 *** LEN data flow
 
-#+CAPTION: =n= is stored on the Python object and in the capsule context. Every accessor, including the scalar =scale=, uses ~n~ in the pointer declaration.
-#+begin_src dot :file images/f2py_len_dataflow_blog.png :cmdline -Kdot -Tpng
+#+begin_src dot :exports none :file images/f2py_len_dataflow_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph len_dataflow {
   graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
   fontname="DejaVu Sans"; fontsize=12;
@@ -25465,7 +25473,7 @@ digraph len_dataflow {
 
   getter [label="v.data (getter)", fillcolor="#992C25", fontcolor=white];
 
-  f_get [label="Fortran: f2py_get_flexvec_data(cptr, 100)\nreturns c_loc pointer"];
+  f_get [label="Fortran: f2py_get_flexvec_data_data(cptr, 100)\nreturns c_loc pointer"];
 
   np_arr [label="NumPy array\nshape=(100,), dtype=float64"];
 
@@ -25476,9 +25484,16 @@ digraph len_dataflow {
   store -> ctx_n;
   self_n -> getter [label="self->len_n"];
   getter -> f_get [label="passes n=100"];
-  f_get -> np_arr [label="wraps pointer"];
+  ctx_n -> destroy;
+  destroy [label="f2py_destroy_flexvec(ptr, 100)"];
+  f_get -> np_arr [label="copies values"];
 }
+
 #+end_src
+
+#+CAPTION: Both the getter and the destructor need ~n~.
+#+attr_html: :alt The getter reads the length from the Python object to copy 100 values. The destructor reads it from the capsule context.
+[[file:images/f2py_len_dataflow_blog.png]]
 
 *** Usage from Python
 
