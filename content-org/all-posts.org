@@ -13769,6 +13769,7 @@ Much the same as the rationale behind my other presentation [[https://rgoswami.m
 CLOSED: [2021-07-25 Sun 01:40]
 :PROPERTIES:
 :EXPORT_FILE_NAME: juliacon-remote-machines
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
@@ -13780,81 +13781,103 @@ I haven't ever actually worked with ~julia~ before, however, some of the talks a
 The following gentle assumptions should not actually be much of a practical hurdle for this post, namely:
 - You have a remote machine which runs some variant of Linux
   + No ~nix~ is assumed unfortunately
-  + Should be capable of running ~micromamba~
-- Some code snippets assume a user-modifiable directory in the ~$PATH~
-  + Typically I assume something like ~export PATH=$HOME/.local/bin:$PATH~
+  + I assume [[https://mamba.readthedocs.io/en/latest/user_guide/micromamba.html][micromamba]] is set up for the shell
 
 The code snippets arise in the [[https://github.com/mfherbst/juliacon_dft_workshop][context of the DFT workshop]][fn:whydft], but are applicable across all the talks. Additionally, the snippets will assume *no forks* but in practice it is best to clone modifiable forks of these repositories so your mutations last forever.
 ** Paths and Directories
-For me, I use the following layout:
+For me, the working directory for the conference was ~juliacon21~.
+
 #+begin_src bash
-export jc21=$HOME/Git/Github/Julia/juliacon21
-mkdir -p $jc21
-cd $jc21
-git clone git@github.com:mfherbst/juliacon_dft_workshop.git
+export jc21="$HOME/Git/Github/Julia/juliacon21"
+mkdir -p "$jc21"
+cd "$jc21"
+git clone https://github.com/mfherbst/juliacon_dft_workshop.git
 #+end_src
+
 ** Environment
-We will start by setting up a ~micromamba~ environment. This is probably the most copied snippet on my site.
+There are two fairly independent things I managed to conflate here. I
+need a Julia kernel for JupyterLab. I also need to be able to run the
+examples in the workshop. The latter, in particular, is rather specific
+to [[https://github.com/mfherbst/juliacon_dft_workshop/blob/master/1_Installation.ipynb][Julia 1.6 and DFTK 0.3.9]]. The ~pymatgen~ business in the installation
+notebook has to do with the Python used by ~PyCall~.
 
-Now we can start with the (non-~julia~) scaffolding:
+For the former, assuming [[https://julialang.org/install/][Julia]] is on the path, on the remote machine,
+
 #+begin_src bash
-cd $jc21
-micromamba create -p ./.jc21tmp pymatgen python==3.8 jupyterlab pip ipython
-micromamba activate $(pwd)/.jc21tmp
+micromamba create -p "$jc21/.jc21tmp" -c conda-forge jupyterlab
+micromamba activate "$jc21/.jc21tmp"
+julia
 #+end_src
 
-We need to grab a stable ~julia~ version which we will use ~jill.py~ for:
-#+begin_src bash
-pip install jill
-jill install
-#+end_src
+At the Julia REPL,
 
-For all workshops, we need a kernel to work with ~jupyterhub~ which we get in a straightforward way with an interactive ~julia~ session.
 #+begin_src julia
-# julia
 using Pkg
+ENV["JUPYTER"] = Sys.which("jupyter")
 Pkg.add("IJulia")
 #+end_src
-** Exposing Access
-To make sure we can access our remote server we can use ~ngrok~ [fn:whyngrok] or ~ssh~ forwarding [fn:nothere].
-#+begin_src bash
-wget https://bin.equinox.io/c/4VmDzA7iaHb/ngrok-stable-linux-amd64.zip
-unzip ngrok-stable-linux-amd64.zip
-mv ngrok $HOME/.local/bin
-ngrok authtoken <token>
-ngrok http 8888
-#+end_src
 
-We have assumed again, that ~$HOME/.local/bin~ is in our path.
-~tmux~ is optional, but it is fantastic for all headless setups.It is probably better to not do this on your login / head node, and with ~ngrok~ we don't need to care about how deeply nested we are in terms of exposing the tunnel, so just grab an interactive job. Assuming ~tmux~ then, the workflow is simply:
-#+begin_src bash
-ssh mysuperhpc
-# 6.5 hours on 1 node
-srun -N 1 -t 6:30:00 --pty /bin/bash
-# Or whatever configuration works for you
-tmux new -s jc21 # enter an environment
-cd $jc21
-micromamba activate $(pwd)/.jc21tmp
-jupyter lab --ServerApp.allow_remote_access=1 \
-    --ServerApp.open_browser=False --port=8889
-# Ctrl+B --> : --> split-pane
-ngrok http 8889
-#+end_src
-Where the ~jupyter lab~ options are self evident and circumvent having to generate a configuration file. The second pane does not need to be run from the same location naturally. With this, pointing a local browser anywhere to the ~ngrok~ URL will bring you control over your remote machine and we're off to the races.
+One can check which kernels Jupyter knows about with
+~jupyter kernelspec list~ back in the shell. If the Julia binary has
+moved, [[https://ijulia.org/stable/manual/installation/][~Pkg.build("IJulia")~]] is particularly handy. Run this from Julia
+itself. Doing it from the notebook which refuses to start is of course
+somewhat difficult.
+
+** Exposing Access
+For JuliaCon I used ~ngrok~[fn:whyngrok]. Here is what that looked like
+with the rather short lived server for the workshop.
 
 #+DOWNLOADED: screenshot @ 2021-07-25 01:39:06
+#+ATTR_HTML: :alt The workshop tunnel forwards requests to the notebook server on port 8889.
 [[file:images/Exposing_Access/2021-07-25_01-39-06_screenshot.png]]
 
-Now we get a standard server with the appropriate kernel and can continue working through the workshops.
+*** Which localhost?
+The slightly annoying bit about [[https://rgoswami.me/snippets/ssh-port-forwarding/][SSH forwarding]] on a cluster is that I can
+quite happily log into ~mysuperhpc~ and find absolutely nothing on port
+8889. This is as it should be. I have gone to some trouble to get the
+notebook to run on a different machine!
+
+For example, on the login node I would ask Slurm for an interactive job,
+
+#+begin_src bash
+srun -N 1 -c 4 --mem=8G -t 06:30:00 --pty bash
+#+end_src
+
+and in the shell I get back,
+
+#+begin_src bash
+hostname
+export jc21="$HOME/Git/Github/Julia/juliacon21"
+cd "$jc21/juliacon_dft_workshop"
+micromamba run -p "$jc21/.jc21tmp" jupyter lab --no-browser \
+    --ip=127.0.0.1 --port=8889 --ServerApp.port_retries=0
+#+end_src
+
+Say ~hostname~ prints ~node17~. Assuming the centre allows SSH to a
+node in one's allocation, the following goes in a terminal on the *laptop*.
+
+#+begin_src bash
+ssh -N -o ExitOnForwardFailure=yes -J mysuperhpc \
+    -L 127.0.0.1:8889:127.0.0.1:8889 node17
+#+end_src
+
+The first ~127.0.0.1~ is on the laptop and the second is on ~node17~.
+~mysuperhpc~ is the [[https://man.openbsd.org/ssh#J][jump host]]. I can use the [[https://jupyter-server.readthedocs.io/en/latest/operators/security.html][URL with the token]] printed
+by Jupyter verbatim in the browser on my laptop. If I happen to have a
+notebook listening on 8889 locally, I change the *first* 8889 and the
+port in the browser.
 
 #+DOWNLOADED: screenshot @ 2021-07-25 01:40:40
+#+ATTR_HTML: :alt JupyterLab shows the DFT workshop directory and the Python 3 and Julia 1.6.2 kernels.
 [[file:images/Exposing_Access/2021-07-25_01-40-40_screenshot.png]]
 
+Closing the SSH connection leaves Jupyter running. Stop the server in
+the job as well, and exit the shell to give the node back.
+
 ** Conclusions
-I'm not jumping on the ~julia~ bandwagon. I still reach for ~C++~ or ~Fortran~ or even ~Python~; but JuliaCon is *why* I need to be conversant with ~julia~. It is used for fantastic applied use-cases, and being practically able to follow along and hack around existing code is important, even if I'm not interested in it as a programming language per-say. In general these instructions could be generalized to other workflows/workshops/kernels etc. etc., so it helps to have it written down too. Keep in mind that some system admins will take umbrage at running servers like this.
+I'm not jumping on the ~julia~ bandwagon. I still reach for ~C++~ or ~Fortran~ or even ~Python~; but JuliaCon is *why* I need to be conversant with ~julia~. It is used for fantastic applied use-cases, and being practically able to follow along and hack around existing code is important, even if I'm not interested in it as a programming language per se. In general these instructions could be generalized to other workflows/workshops/kernels etc. etc., so it helps to have it written down too. Keep in mind that some system admins will take umbrage at running servers like this.
 
 [fn:whyngrok] Alan Shreve is a fantastic person and ~ngrok~ blows all competition out of the water, great student pricing too
-[fn:nothere] This is a [[https://benjlindsay.com/posts/running-jupyter-lab-remotely][very good resource]] about setting up the SSH chain required, but ~ngrok~ *just works* across nodes too
 [fn:whydft] Most of my existing experience with other codes like Quantum Espresso were at CECAM events with VMs... so it wouldn't be fair to plunge into ~dftk~ on my laptop
 
 
