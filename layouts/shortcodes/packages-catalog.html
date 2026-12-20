@@ -137,18 +137,17 @@
         <span class="pkg-row__ver">{{ with $pkg.version }}{{ . }}{{ else }}—{{ end }}</span>
         <p class="pkg-row__summary">{{ with $pkg.summary }}{{ . }}{{ else }}—{{ end }}</p>
         <div class="pkg-row__links">
-          <a href="{{ $pkg.registry_url }}" rel="noopener noreferrer">registry</a>
           {{- with $pkg.feedstock_url -}}
-          <a href="{{ . }}" rel="noopener noreferrer">feedstock</a>
+          <a href="{{ . }}" rel="noopener noreferrer" aria-label="Feedstock for {{ $pkg.name }}">feedstock</a>
           {{- end -}}
           {{- with $pkg.recipe_url -}}
-          <a href="{{ . }}" rel="noopener noreferrer">recipe</a>
+          <a href="{{ . }}" rel="noopener noreferrer" aria-label="Recipe for {{ $pkg.name }}">recipe</a>
           {{- end -}}
           {{- with $pkg.stats_url -}}
-          <a href="{{ . }}" rel="noopener noreferrer">stats</a>
+          <a href="{{ . }}" rel="noopener noreferrer" aria-label="Stats for {{ $pkg.name }}">stats</a>
           {{- end -}}
           {{- with $pkg.homepage -}}
-          <a href="{{ . }}" rel="noopener noreferrer">home</a>
+          <a href="{{ . }}" rel="noopener noreferrer" aria-label="Home page for {{ $pkg.name }}">home</a>
           {{- end -}}
           {{- with $pkg.role -}}
           <span class="pkg-row__role">{{ . }}</span>
@@ -169,7 +168,7 @@
              data-src="{{ .data_url | default "/data/write-access.json" | relURL }}">
       <summary class="wa__bar">
         <span class="wa__bar-main">
-          <span class="wa__bar-title">{{ .title | default "Write access" }}</span>
+          <h2 class="wa__bar-title">{{ .title | default "Write access" }}</h2>
           <span class="wa__bar-count">{{ .total }}</span>
           {{- with .forge_count -}}
           <span class="wa__bar-sub">{{ . }} forges</span>
@@ -212,7 +211,6 @@
               {{- with .access -}}
               <span class="wa__chip wa__chip--{{ . }}">{{ . }}</span>
               {{- end -}}
-              <a class="wa__link" href="{{ .url }}" rel="noopener noreferrer">open</a>
             </div>
             {{- end }}
           </div>
@@ -248,7 +246,7 @@
     <details class="wa retired-wa" id="retired-packaging">
       <summary class="wa__bar">
         <span class="wa__bar-main">
-          <span class="wa__bar-title">{{ .title | default "Retired" }}</span>
+          <h2 class="wa__bar-title">{{ .title | default "Retired" }}</h2>
           <span class="wa__bar-count">{{ $retiredCount }}</span>
           {{- with .registries -}}
           {{- $rn := len . -}}
@@ -269,7 +267,7 @@
         {{- range $reg := .registries }}
         <details class="retired-reg" id="retired-{{ $reg.id }}">
           <summary class="retired-reg__head">
-            <span class="retired-reg__title">{{ $reg.name }}</span>
+            <h3 class="retired-reg__title">{{ $reg.name }}</h3>
             {{- if and $reg.label (ne $reg.label $reg.name) -}}
             <span class="retired-reg__label">{{ $reg.label }}</span>
             {{- end -}}
@@ -297,9 +295,9 @@
             <article class="pkg-row retired-reg__row" role="listitem"
                      data-name="{{ $pkg.name | lower }}"
                      data-summary="{{ $pkg.summary | default "" | lower }} {{ $reg.name | lower }}">
-              <h3 class="pkg-row__name">
+              <h4 class="pkg-row__name">
                 <a href="{{ $pkg.registry_url }}" rel="noopener noreferrer">{{ $pkg.name }}</a>
-              </h3>
+              </h4>
               <span class="pkg-row__ver retired-reg__when" title="{{ with $pkg.last_touched_note }}{{ . }}{{ else }}last touched{{ end }}">
                 {{ with $pkg.last_touched }}{{ . }}{{ else }}—{{ end }}
               </span>
@@ -308,9 +306,8 @@
                 {{- with $pkg.version }} <span class="retired-reg__ver">v{{ . }}</span>{{ end -}}
               </p>
               <div class="pkg-row__links">
-                <a href="{{ $pkg.registry_url }}" rel="noopener noreferrer">registry</a>
                 {{- with $pkg.homepage -}}
-                <a href="{{ . }}" rel="noopener noreferrer">home</a>
+                <a href="{{ . }}" rel="noopener noreferrer" aria-label="Home page for {{ $pkg.name }}">home</a>
                 {{- end -}}
               </div>
               {{- with $pkg.last_touched_note -}}
@@ -487,12 +484,6 @@
       row.appendChild(a);
       row.appendChild(chip('wa__chip--forge-' + n.forge, n.forge));
       row.appendChild(chip('wa__chip--' + n.access, n.access));
-      var link = document.createElement('a');
-      link.className = 'wa__link';
-      link.href = n.url;
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'open';
-      row.appendChild(link);
       host.appendChild(row);
     });
     var empty = document.getElementById('wa-notables-empty');
@@ -500,7 +491,6 @@
       empty = document.createElement('p');
       empty.id = 'wa-notables-empty';
       empty.className = 'wa__empty';
-      empty.setAttribute('role', 'listitem');
       empty.textContent = 'No highlights for this forge.';
       host.parentNode.insertBefore(empty, host.nextSibling);
     }
@@ -601,12 +591,6 @@
       ra.textContent = repo.name;
       row.appendChild(ra);
       row.appendChild(chip('wa__chip--' + (repo.access || 'write'), repo.access || 'write'));
-      var link = document.createElement('a');
-      link.className = 'wa__link';
-      link.href = repo.url || ('https://github.com/' + repo.full_name);
-      link.rel = 'noopener noreferrer';
-      link.textContent = 'open';
-      row.appendChild(link);
       list.appendChild(row);
     });
     if ((org.private_count || 0) > 0 && !(org.repos || []).length) {

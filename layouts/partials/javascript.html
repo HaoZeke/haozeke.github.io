@@ -1,18 +1,17 @@
 {{ $main := resources.Get "js/main.js" }}
 {{ $menu := resources.Get "js/menu.js" }}
 {{ $theme := resources.Get "js/theme.js" }}
-{{ $codefold := resources.Get "js/codefold.js" | resources.Minify | resources.Fingerprint "sha512" }}
-{{ $copyClipboard := resources.Get "js/copyClipboard.js" | resources.Minify | resources.Fingerprint "sha512" }}
-{{- $bundle := slice $main $menu $theme }}
-{{- if .Site.Params.Snapper }}
-  {{- $sembr := resources.Get "js/sembr.js" }}
-  {{- $bundle = $bundle | append $sembr }}
-{{- end }}
-{{ $secureJS := $bundle | resources.Concat "bundle.js" | resources.Minify | resources.Fingerprint "sha512" }}
-<script src="{{ $secureJS.RelPermalink }}" defer
-  {{- with .Site.Params.Snapper }}{{ if reflect.IsMap . }}{{ with .wasm }} data-snapper-wasm="{{ . | relURL }}"{{ end }}{{ with .default }} data-sembr-default="{{ . }}"{{ end }}{{ end }}{{ end }}></script>
+{{ $secureJS := slice $main $menu $theme | resources.Concat "bundle.js" | resources.Minify | resources.Fingerprint "sha512" }}
+<script src="{{ $secureJS.RelPermalink }}" defer></script>
 
-{{- $hasFootnotes := or (in .Content "footnote-ref") (in .RawContent "[^") -}}
+{{- $isReadingPage := and .IsPage (ne .Layout "search") (not (.HasShortcode "packages-catalog")) -}}
+{{- if and .Site.Params.Snapper $isReadingPage }}
+{{- $sembr := resources.Get "js/sembr.js" | resources.Minify | resources.Fingerprint "sha512" }}
+<script src="{{ $sembr.RelPermalink }}" defer
+  {{- with .Site.Params.Snapper }}{{ if reflect.IsMap . }}{{ with .wasm }} data-snapper-wasm="{{ . | relURL }}"{{ end }}{{ with .default }} data-sembr-default="{{ . }}"{{ end }}{{ end }}{{ end }}></script>
+{{- end }}
+
+{{- $hasFootnotes := and .IsPage (in .Content "footnote-ref") -}}
 {{- if and .Site.Params.littlefoot $hasFootnotes }}
 <script src="https://cdn.jsdelivr.net/npm/littlefoot@4.1.2/dist/littlefoot.js" defer></script>
 <script>
@@ -66,17 +65,18 @@
 {{- end}}
 
 {{- if .Site.Params.Codefold }}
+{{- $codefold := resources.Get "js/codefold.js" | resources.Minify | resources.Fingerprint "sha512" }}
 <script src="https://cdn.jsdelivr.net/npm/readmore-js@3.0.0-beta-1/dist/readmore.min.js"></script>
 <script src="{{ $codefold.RelPermalink }}"></script>
 {{- end}}
 
-{{ if and .IsPage (or (eq .Section "posts") (partial "post-code-data.html" .) (findRE "<pre" .Content 1)) }}
-    <script defer src="{{ $copyClipboard.RelPermalink }}"></script>
-{{ end }}
+{{- if and .IsPage (or (eq .Section "posts") (partial "post-code-data.html" .) (findRE "<pre" .Content 1)) }}
+{{- $copyClipboard := resources.Get "js/copyClipboard.js" | resources.Minify | resources.Fingerprint "sha512" }}
+<script defer src="{{ $copyClipboard.RelPermalink }}"></script>
+{{- end }}
 
 {{- if or (partial "ookcite-token.html" .) (.HasShortcode "ookcite-collection") }}
-    <link rel="stylesheet" href="/css/ookcite-embed.css">
-    <script defer src="/js/ookcite-embed.js"></script>
+<script defer src="{{ partialCached "static-asset.html" "/js/ookcite-embed.js" "ookcite-js" }}"></script>
 {{- end }}
 
 {{- if .Site.Params.Webmention }}
@@ -92,7 +92,7 @@
 {{- end }}
 
 {{- range $val := .Site.Params.customJS }}
-  {{- if and $val (or (ne $val "/js/reading.js") (in $.Content "<pre")) }}
+  {{- if and $val (or (ne $val "/js/reading.js") (in $.Content "<pre") (in $.Content "table-scroll")) }}
     <script defer src="{{ partialCached "static-asset.html" $val $val }}"></script>
   {{- end }}
 {{- end }}

@@ -24,7 +24,7 @@
 </title>
 {{ end }}
 
-{{- $hasFootnotes := or (in .Content "footnote-ref") (in .RawContent "[^") -}}
+{{- $hasFootnotes := and .IsPage (in .Content "footnote-ref") -}}
 {{- $useLittlefoot := and .Site.Params.littlefoot $hasFootnotes -}}
 {{- if .IsTranslated }}
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
@@ -46,17 +46,31 @@
 {{ $style := resources.Get "scss/main.scss" |  css.Sass $options | css.PostCSS (dict "config" "config/postcss.config.js") | resources.Minify | resources.Fingerprint }}
 <link rel="stylesheet" href="{{ $style.RelPermalink }}">
 
-{{- if .HasShortcode "packages-catalog" }}
+{{- $isPackages := .HasShortcode "packages-catalog" -}}
+{{- $isReadingPage := and .IsPage (ne .Layout "search") (not $isPackages) -}}
+{{- if $isPackages }}
 <link rel="stylesheet" href="{{ partialCached "static-asset.html" "/css/packages.css" "packages" }}">
 {{- end }}
-{{- if and .IsPage (ne .Layout "search") site.Params.postPdf }}
+{{- $hasPdf := false -}}
+{{- if and .IsPage (ne .Layout "search") site.Params.postPdf (or (not (isset .Params "pdf")) .Params.pdf) -}}
+  {{- if $isPackages -}}
+    {{- $hasPdf = or (fileExists "static/pdf/packages-light.pdf") (fileExists "static/pdf/packages-dark.pdf") (fileExists "static/pdf/write-access-light.pdf") (fileExists "static/pdf/write-access-dark.pdf") -}}
+  {{- else if .File -}}
+    {{- $slug := .File.ContentBaseName -}}
+    {{- $hasPdf = or (fileExists (printf "static/pdf/%s-light.pdf" $slug)) (fileExists (printf "static/pdf/%s-dark.pdf" $slug)) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $hasPdf }}
 <link rel="stylesheet" href="{{ partialCached "static-asset.html" "/css/post-pdf-ui.css" "pdf-ui" }}">
 {{- end }}
-{{ range $val := site.Params.customCSS }}
-{{ if gt (len $val) 0 }}
+{{- range $val := site.Params.customCSS }}
+  {{- if and $val (or (ne $val "/css/reading.css") $isReadingPage) }}
 <link rel="stylesheet" type="text/css" href="{{ partialCached "static-asset.html" $val $val }}">
-{{ end }}
-{{ end }}
+  {{- end }}
+{{- end }}
+{{- if or (partial "ookcite-token.html" .) (.HasShortcode "ookcite-collection") }}
+<link rel="stylesheet" href="{{ partialCached "static-asset.html" "/css/ookcite-embed.css" "ookcite-css" }}">
+{{- end }}
 
 {{- if site.Params.Prism }}
 <link href="https://cdn.jsdelivr.net/npm/prismjs@1.20.0/themes/prism-tomorrow.min.css" rel="stylesheet" />

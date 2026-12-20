@@ -1,0 +1,30 @@
+{{ define "main" }}
+{{- $author := index .Site.Data.authors .Params.Title -}}
+<main class="posts" id="main-content" tabindex="-1">
+    <h1>{{ $author.name | or .Title }}</h1>
+
+    {{- if .Content }}
+        <div class="content">{{ .Content }}</div>
+    {{- end }}
+
+    {{- range (.Paginate (.Data.Pages.GroupByDate "2006")).PageGroups }}
+        {{ partial "archive-year.html" . }}
+    {{- end }}
+    {{ partial "pagelist.html" . }}
+
+    {{- with $author }}
+    <aside class="author__bio" aria-label="Author bio">
+        <h2>Bio</h2>
+        {{- with .photo }}
+        <img src="{{ . }}" alt="" class="author__img" loading="lazy" />
+        {{- end }}
+        {{- with .bio }}
+        {{ . | markdownify }}
+        {{- end }}
+        {{- with .social.twitter }}
+        <p>Follow {{ $author.name }} on Twitter (<a href="https://twitter.com/{{ . }}">@{{ . }}</a>).</p>
+        {{- end }}
+    </aside>
+    {{- end }}
+</main>
+{{ end }}

@@ -26,6 +26,13 @@ document.addEventListener("DOMContentLoaded", () => {
     function show(expanded) {
       block.toggleAttribute("data-folded", !expanded);
       block.tabIndex = expanded ? -1 : 0;
+      if (expanded) {
+        block.removeAttribute("role");
+        block.removeAttribute("aria-label");
+      } else {
+        block.setAttribute("role", "region");
+        block.setAttribute("aria-label", "Code example " + (index + 1));
+      }
       button.setAttribute("aria-expanded", String(expanded));
       button.textContent = expanded ? "Collapse code" : "Expand code";
     }

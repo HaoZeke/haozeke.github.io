@@ -1,14 +1,14 @@
 {{ define "main" }}
     <main class="post" id="main-content" tabindex="-1">
 
+        {{- if .IsTranslated }}
         <div class="post-info">
-            {{ if .IsTranslated }}
-                {{ i18n "postAvailable" }}
-                {{ range .Translations }}
-                    <a href="{{ .Permalink }}"><span class="flag flag-icon flag-icon-{{ index $.Site.Data.langFlags (.Lang) }} flag-icon-squared"></span></a>
-                {{ end}}
+            {{ i18n "postAvailable" }}
+            {{ range .Translations }}
+                <a href="{{ .Permalink }}" aria-label="{{ .Language.LanguageName | default .Lang }}"><span aria-hidden="true" class="flag flag-icon flag-icon-{{ index $.Site.Data.langFlags (.Lang) }} flag-icon-squared"></span></a>
             {{ end }}
         </div>
+        {{- end }}
 
         <article class="h-entry">
             <div class="post-title-with-pdf">
@@ -22,22 +22,24 @@
             {{- if eq .Section "snippets" }}{{ partial "article-byline.html" . }}{{ end }}
             {{- partial "series-position.html" . -}}
             {{- partial "post-code.html" . -}}
-            {{- partial "article-contents.html" . -}}
             {{ with .Params.Cover }}
                 <img src="/img/{{ . }}" class="post-cover" alt="Cover image for {{ $.Title }}" loading="lazy" />
             {{ end }}
 
-            <div class="post-content">
-                {{- $body := .Content -}}
-                {{- if eq .File.ContentBaseName "about" -}}
-                  {{- /* Pointer to /tools/, kept out of the header. */ -}}
-                  {{- if not (in .Content "involving me.") -}}
-                    {{- errorf "about page is missing the tools-link sentence" -}}
-                  {{- end -}}
-                  {{- $tools := printf "<a href=%q>tools I send people</a>" ("tools/" | relLangURL) -}}
-                  {{- $body = replace $body "involving me." (printf "involving me. The %s are on a shorter page." $tools) -}}
-                {{- end -}}
-                {{ $body | safeHTML }}
+            <div class="article-body">
+                {{- partial "article-contents.html" . -}}
+                <div class="post-content">
+                    {{- $body := .Content -}}
+                    {{- if eq .File.ContentBaseName "about" -}}
+                      {{- /* Pointer to /tools/, kept out of the header. */ -}}
+                      {{- if not (in .Content "involving me.") -}}
+                        {{- errorf "about page is missing the tools-link sentence" -}}
+                      {{- end -}}
+                      {{- $tools := printf "<a href=%q>tools I send people</a>" ("tools/" | relLangURL) -}}
+                      {{- $body = replace $body "involving me." (printf "involving me. The %s are on a shorter page." $tools) -}}
+                    {{- end -}}
+                    {{ $body | safeHTML }}
+                </div>
             </div>
             {{- partial "series.html" . -}}
         </article>
