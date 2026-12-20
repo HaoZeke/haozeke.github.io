@@ -5592,6 +5592,7 @@ there is quite a bit more to the environment than is to be found in a
 CLOSED: [2020-09-07 Mon 18:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: local-nix-no-root
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+BEGIN_QUOTE
@@ -5612,6 +5613,31 @@ The short pitch is simply:
 
 If your HPC doesn't look that swanky and you'd like it to, then read on. Note that there are all the obvious benefits of ~nix~ as well, but this is a more eye-catchy pitch.
 ** Setup
+
+There are two rather different ways of ending up with a Nix store
+somewhere under one's home directory. I have had occasion to regret
+the distinction!
+
+For instance, given Nix, the [[https://nix.dev/manual/nix/latest/store/types/local-store.html][manual]] describes a store with a different
+/root/. On a Linux machine which allows user namespaces, with
+~nix-command~ and ~flakes~ enabled, try the following in an allocation.
+
+#+begin_src bash
+root=$(mktemp -d "${TMPDIR:-/tmp}/nix-test.XXXXXXXX")
+nix run --store "$root" nixpkgs#hello
+#+end_src
+
+Look in ~$root/nix/store~. As far as the program is concerned it is
+still in ~/nix/store~. In the experiment below I compiled Nix 2.3.7
+with an entirely different /store directory/. Consequently even the
+paths compiled into the binaries would be different. So much for
+making use of the usual binary cache.
+
+I would check for a site module and the policy on namespaces and
+scratch space first. The patches below are for the particular versions
+and the NFS installation I had to contend with in 2020. In particular
+I would not apply the changes to garbage collection to a shared store.
+
 #+BEGIN_QUOTE
 The basic concept is to install ~nix~ from source, with appropriate patches, and then mess around with paths until it is ready and willing to work with stores which are not ~/nix~ [fn:thateasy]
 #+END_QUOTE
@@ -5652,7 +5678,7 @@ ml load bdwgc/8.0.4
 ml load bzip2/1.0.8
 ml load sqlite
 ml load patch xz
-wget http://nixos.org/releases/nix/nix-${nix_version}/nix-${nix_version}.tar.bz2
+wget https://releases.nixos.org/nix/nix-${nix_version}/nix-${nix_version}.tar.bz2
 tar xfv nix-2.3.7.tar.bz2
 cd nix-2.3.7
 #+END_SRC
@@ -5696,7 +5722,7 @@ Finally, you will need edit ~nixpkgs~.
 # vim pkgs/os-specific/linux/busybox/default.nix
   debianName = "busybox_1.30.1-6";
   debianTarball = fetchzip {
-    url = "http://deb.debian.org/debian/pool/main/b/busybox/${debianName}.debian.tar.xz";
+    url = "https://deb.debian.org/debian/pool/main/b/busybox/${debianName}.debian.tar.xz";
     sha256 = "05n6mxc8n4zsli4dijrr2x5c9ggwi223i5za4n0xwhgd4lkhqymw";
   };
 #+END_SRC
@@ -5705,31 +5731,27 @@ We can now complete the build.
 #+BEGIN_SRC bash
 ml load openssl curl
 ./configure  --enable-gc --prefix=$myprefix --with-store-dir=$nixdir/store --localstatedir=$nixdir/var --with-boost=$BOOST_ROOT --disable-seccomp-sandboxing --disable-doc-gen --with-sandbox-shell=/usr/bin/sh CPPFLAGS="-I$HOME/.hpc/bzip2/1.0.8/include" LDFLAGS="-L$HOME/.hpc/bzip2/1.0.8/lib -Wl,-R$HOME/.hpc/bzip2/1.0.8/lib"
-make -j $(nproc)
+make -j "${SLURM_CPUS_PER_TASK:-1}"
 make install
 ml load nix/user # Hooray!
 ml unload openssl curl
 #+END_SRC
 
-Now we still need to set a profile. Inspect  ~.hpc/nix/nix-boot/etc/profile.d/nix.sh~ and check the value of ~NIX_PROFILES~
+I would check ~NIX_PROFILES~ in the script installed by ~make install~.
+Running a shell script from another shell, as I had suggested, leaves
+the parent blissfully unaware of what I have set in the child.
 
-#+BEGIN_SRC bash
-chmod +x .hpc/nix/nix-boot/etc/profile.d/nix.sh
-./.hpc/nix/nix-boot/etc/profile.d/nix.sh
-# OR, and this is better
-nix-env --switch-profile .nix/var/nix/profiles/default
-mkdir -p  ~/.nix/var/nix/profiles
-#+END_SRC
-
-The reason why we need to switch profiles is because by default ~nix-env --switch-profile~ will use ~/nix/var/nix/profiles/per-user/$USER/profile~ in a multi-user setup, and it is better to keep this where we have control as well.
-
-We also need to kill the sandbox for now, as also seen in the [[https://aur.archlinux.org/packages/nix/?O=10&PP=10][AUR package]] (and [[https://github.com/NixOS/nix/issues/3337#issuecomment-579363583][here]]).
-#+begin_src conf
-# ~/.config/nix/nix.conf
-sandbox = false
-substituters = https://cache.nixos.org https://all-hies.cachix.org
-trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= all-hies.cachix.org-1:JjrzAOEUsD9ZMt8fdFbzo3jNAyEWlPAwdVuHw4RD43k=
+#+begin_src bash
+. "$myprefix/etc/profile.d/nix.sh"
+mkdir -p "$nixdir/var/nix/profiles"
+nix-env --switch-profile "$nixdir/var/nix/profiles/default"
 #+end_src
+
+The [[https://github.com/NixOS/nix/issues/3337#issuecomment-579363583][sandbox problems]] with this build were specific to the cluster.
+It is worth checking with the administrators which build facilities are
+available. Adding the public key for somebody else's cache to
+~nix.conf~ is quite orthogonal to the matter.
+
 Now we can test this before moving forward:
 #+begin_src bash
 nix-channel --update
@@ -5740,7 +5762,7 @@ The astute reader will have noticed that we glibly monkeyed around with the ~nix
 #+BEGIN_SRC nix
 storeDir = "$HOME/.nix/store";
 stateDir = "$HOME/.nix/var";
-confDif = "$HOME/.nix/etc";
+confDir = "$HOME/.nix/etc";
 #+END_SRC
 
 Essentially, the ~$HOME/.config/nixpkgs/config.nix~ should look like (incorporating both the patches and also the full directory we will be using):
@@ -5762,7 +5784,7 @@ Essentially, the ~$HOME/.config/nixpkgs/config.nix~ should look like (incorporat
             local nrp="$(patchelf --print-rpath "$f" | sed -E 's@(:|^)/tmp/[^:]*:@\1@g')"
             patchelf --set-rpath "$nrp" "$f"
           done
-        '' + stdenv.lib.optionalString (!stdenv.hostPlatform.isDarwin) ''
+        '' + pkgs.lib.optionalString (!stdenv.hostPlatform.isDarwin) ''
           # remove /build/** from RPATHs
           for f in "$bin"/bin/*; do
             local nrp="$(patchelf --print-rpath "$f" | sed -E 's@(:|^)/build/[^:]*:@\1@g')"
@@ -5773,7 +5795,7 @@ Essentially, the ~$HOME/.config/nixpkgs/config.nix~ should look like (incorporat
       nix = nix.overrideAttrs (oldAttrs: {
         storeDir = "/users/home/jdoe/.nix/store";
         stateDir = "/users/home/jdoe/.nix/var";
-        confDif = "/users/home/jdoe/.nix/etc";
+        confDir = "/users/home/jdoe/.nix/etc";
         doCheck = false;
         doInstallCheck = false;
         prePatch = ''
@@ -5792,19 +5814,21 @@ Essentially, the ~$HOME/.config/nixpkgs/config.nix~ should look like (incorporat
 }
 #+end_src
 
-We can "speed up" our build by disabling all tests. Go to the copy of ~nixpkgs~ and run:
-
-#+BEGIN_SRC bash
-find pkgs  -type f -name 'default.nix' | xargs sed -i 's/doCheck = true/doCheck = false/'
-#+END_SRC
+I had a suggestion here for editing every ~default.nix~ in the tree.
+Of course one gets a considerable speedup by doing away with the
+checks on every single package. One also gets to spend the weekend
+trying to figure out which of them failed.
 
 #+BEGIN_SRC bash
 mkdir -p $HOME/.nix/var/nix/profiles/
-nix-env -i nix -f $HOME/Git/Github/nixpkgs -j$(nproc) --keep-going --show-trace -v --cores 4 2>&1 | tee nix-no-root.log
+nix-env -i nix -f $HOME/Git/Github/nixpkgs -j1 --keep-going --show-trace -v --cores "${SLURM_CPUS_PER_TASK:-1}" 2>&1 | tee nix-no-root.log
 ml load nix/bootstrapped
 #+END_SRC
 
-This will still take a couple of hours at least. Around 3-4 hours. Try to set this up on a lazy weekend to evade sysadmins.
+There are two counts to keep track of. With ~-j1~ I build one
+derivation at a time. The ~--cores~ argument tells each builder how
+many cores it may use. Run the compilation on a compute node, with
+the limits of the job enforced by the scheduler.
 
 If ~curl 429~ rate limits are encountered for ~musl~ sources, the solution is to replace the source (put the following in a file, say ~no429.patch~):
 #+begin_src nix
@@ -5904,9 +5928,9 @@ index 7eda5ae..91bf1b8 100644
 We also need to update our ~config.nix~:
 #+begin_src nix
 nixUnstable = nixUnstable.overrideAttrs (oldAttrs: {
-    storeDir = "/users/home/rog32/.nix/store";
-    stateDir = "/users/home/rog32/.nix/var";
-    confDif = "/users/home/rog32/.nix/etc";
+    storeDir = "/users/home/jdoe/.nix/store";
+    stateDir = "/users/home/jdoe/.nix/var";
+    confDir = "/users/home/jdoe/.nix/etc";
     doCheck = false;
     doInstallCheck = false;
     prePatch = ''
@@ -5921,7 +5945,7 @@ nixUnstable = nixUnstable.overrideAttrs (oldAttrs: {
 #+end_src
 Now we can finally get to the installation of a newer version. I prefer to live life on the edge:
 #+begin_src bash
-nix-env -iA nixUnstable -f $HOME/Git/Github/nixpkgs -j$(nproc) --keep-going --show-trace --cores 4 2>&1 | tee nix-install-base.log
+nix-env -iA nixUnstable -f $HOME/Git/Github/nixpkgs -j1 --keep-going --show-trace --cores "${SLURM_CPUS_PER_TASK:-1}" 2>&1 | tee nix-install-base.log
 #+end_src
 We are now able activate flakes and other features like ~nix shell~ (note the space!).
 #+begin_src conf
@@ -5941,9 +5965,13 @@ zn9jvvpa4bshykv80xf5qi-mdbook-0.4.7.drv' failed to build
 error: 1 dependencies of derivation '/users/home/jdoen/.nix/store/y8pkc0hhgz
 rvxgrj7c00mmsy50plya6p-nix-2.4pre20210326_dd77f71.drv' failed to build
 #+end_src
-We need to modify ~pkgs/tools/text/mdbook/default.nix~ to update the hash; and then:
+The two hashes tell us that the contents differ. It is worth
+unpacking the vendor archive and checking /why/ before changing the
+hash in ~pkgs/tools/text/mdbook/default.nix~. Blindly copying the
+second line rather defeats the purpose of the first one. In this
+checkout the rebuild was
 #+begin_src bash
-nix-env -iA nixUnstable -f $HOME/Git/Github/nixpkgs -j$(nproc) --keep-going --show-trace --cores 4 2>&1 | tee nix-install-base.log
+nix-env -iA nixUnstable -f $HOME/Git/Github/nixpkgs -j1 --keep-going --show-trace --cores "${SLURM_CPUS_PER_TASK:-1}" 2>&1 | tee nix-install-base.log
 ml load nix/bootstrapped
 nix-shell --help # Works
 nix-shell -p hello # Also works
@@ -5957,65 +5985,42 @@ nix-channel --update
 *** Basic Packages
 Now we can get some basic stuff too.
 #+BEGIN_SRC bash
-nix-env -i tmux zsh lsof pv git -f $HOME/Git/Github/nixpkgs -j$(nproc) --keep-going --show-trace --cores 4 2>&1 | tee nix-install-base.log
+nix-env -i tmux zsh lsof pv git -f $HOME/Git/Github/nixpkgs -j1 --keep-going --show-trace --cores "${SLURM_CPUS_PER_TASK:-1}" 2>&1 | tee nix-install-base.log
 #+END_SRC
 *** Ruby Caveats
-#+begin_quote
-No longer relevant as of April 2020
-#+end_quote
 
-While installing packages which depend on ~ruby~, there will be permission errors inside the build folder. These can be "fixed" by setting very permissive controls on the *build-directory* in question. *Do not* set permissions directly on the ~.nix/store/$HASH~ folder, as doing so will make ~nix~ reject the build artifact.
-#+BEGIN_SRC bash
-# neovim depends on ruby
-nix-env -i neovim -v -f $HOME/Git/Github/nixpkgs
-#+END_SRC
+In attempting to install ~neovim~ I had managed to run into a
+permission error while building Ruby 2.6.6. I had even gone to the
+trouble of setting up ~watch~ to change permissions underneath the
+builder. Rather ridiculous in retrospect. Keep the failed build with
+~--keep-failed~, identify the file in the log and fix the unpack or
+patch phase of the derivation. Leave the permissions on the shared
+directory and the store alone.
 
-A more elegant way to fix permissions involves a slightly more convoluted approach. We can note where the build is occurring (e.g. ~/tmp~) and run a ~watch~ command to fix permissions.
-
-#+BEGIN_SRC bash
-watch -n1 -x chmod 777 -R /tmp/nix-build-ruby-2.6.6.drv-0/source/lib/
-#+END_SRC
-
-Naturally this must be run in a separate window.
 *** Dotfiles
-Feel free to set up ~dotfiles~ ([[https://github.com/HaoZeke/Dotfiles][mine]], perhaps) to profit even further. We will consider the process of obtaining my set below.
-Minimally, we will want to obtain ~tmux~ and ~zsh~.
-#+BEGIN_SRC bash
-nix-env -i tmux zsh -v -f $HOME/Git/Github/nixpkgs
-#+END_SRC
-Now we can set the ~dotfiles~ up.
-#+BEGIN_SRC bash
-git clone https://github.com/HaoZeke/Dotfiles
-cd Dotfiles
-$HOME/.local/bin/dotgit restore hzhpc
-#+END_SRC
-The final installation configures ~neovim~ and ~tmux~.
-#+BEGIN_SRC bash
-zsh
-# Should install things with zinit
-tmux
-# CTRL+b --> SHIFT+I to install
-nvim
-#+END_SRC
+The ~dotgit restore hzhpc~ invocation was specific to my checkout
+of [[https://github.com/HaoZeke/Dotfiles][Dotfiles]]. I have since [[/posts/mig-dots-chezmoi/][moved to chezmoi]].
+
 *** Misc NFS
-For issues concerning NFS lock files, consider simply moving the problematic file and let things sort themselves out. Consider:
-#+BEGIN_SRC bash
-nix-build
-# something about a .nfs lockfile in some .nix/$HASH-pkg/.nfs0234234
-mv .nix/$HASH-pkg/ .diePKGs/
-nix-build # profit
-#+END_SRC
-The right way to deal with this is of course:
+
+I managed to acquire files with names of the form ~.nfs0234234~ in
+the middle of a build. On NFS an open file which has been unlinked can
+live on under such a name. On the node running the job, pass the actual
+/file/ from the diagnostic to ~lsof~.
+
 #+begin_src bash
-nix-build
-lsof +D .nix/$HASH-pkg/.nfs0234234
-kill $whatever_blocks
-nix-build # profit
+lsof -- /path/from/the/log/.nfs0234234
 #+end_src
+
+~+D~ asks ~lsof~ to descend a directory tree, which is a fairly
+expensive way of answering a different question. An empty result on
+the login node says very little about the file descriptors on the
+compute node. Check the process against the job and close the file
+there. Moving the store path out of the way does not close it.
 ** Conclusions
 Though this is slow and seems like an inefficient use of cluster resources, the benefits of reproducible environments typically outweighs the cost. Also it is much more pleasant to have a proper package manager which can work with Dotfiles.
 
-[fn:thateasy] Note that this will of course entail rebuilding everything from scratch, every time, which means no binary caches. Thus there is no reasonable defence for trying this out without access to a high powered limited access machine
+[fn:thateasy] The local builds can of course be reused. The catches are the first build and the availability of substitutes for a non-standard store directory.
 [fn:whatalternatives] The rest of the post assumes we are on the same page and working towards the same end-goal, substitute and remix at will
 * TODO Jupyter for HPC Environments :@programming:workflow:projects:hpc:tools:
 ** Background
