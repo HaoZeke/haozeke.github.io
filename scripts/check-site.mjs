@@ -26,6 +26,8 @@ function localPath(url) {
 
 function inspect(doc, name, report, fragment = false) {
   const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
+  const readingLists = new Map();
+  const archive = /^\/series\/[^/]+\/$/.test(name);
   let main = 0, headings = 0, title = "";
   for (const el of elements(doc)) {
     const tag = el.tagName;
@@ -45,7 +47,15 @@ function inspect(doc, name, report, fragment = false) {
     const ref = tag === "a" ? attr(el, "href") :
       ["img", "source", "audio", "video"].includes(tag) ? attr(el, "src") : null;
     if (ref) refs.push(ref);
-    if (has(el, "series-part") && tag === "a") parts.push(ref);
+    if (archive && has(el, "series-part") && tag === "a") parts.push(ref);
+    if (tag === "nav" && has(el, "series-index")) {
+      const series = attr(links(el)[0] || {}, "href");
+      const entries = [...elements(el)].filter(node => has(node, "series-part"));
+      const current = node => attr(node, "aria-current") === "page";
+      if (!series || readingLists.has(series) || entries.filter(current).length !== 1)
+        report(name, "invalid reading list for " + series);
+      readingLists.set(series, entries.map(node => current(node) ? name : attr(node, "href")));
+    }
     if (has(el, "series-position")) {
       const group = links(el);
       const series = attr(group[0] || {}, "href");
@@ -63,11 +73,11 @@ function inspect(doc, name, report, fragment = false) {
     }
   }
   if (!fragment && (main !== 1 || headings !== 1 || !title)) report(name, "expected one main and one named h1");
-  return { ids, refs, parts, positions, topics, title };
+  return { ids, refs, parts, positions, topics, title, readingLists };
 }
 
 function checkOrder(pages, report) {
-  for (const [url, { parts, positions }] of pages) {
+  for (const [url, { parts, positions, readingLists }] of pages) {
     if (/^\/series\/[^/]+\/$/.test(url) && !parts.length) report(url, "empty series");
     if (new Set(parts).size !== parts.length) report(url, "duplicate series entry");
     parts.forEach((part, i) => {
@@ -78,6 +88,11 @@ function checkOrder(pages, report) {
     });
     for (const series of positions.keys()) {
       if (!pages.get(series)?.parts.includes(url)) report(url, "absent from " + series);
+    }
+    for (const [series, list] of readingLists) {
+      const archive = pages.get(series)?.parts;
+      if (!positions.has(series) || !archive || archive.length !== list.length ||
+          list.some((path, i) => path !== archive[i])) report(url, "wrong chapter list for " + series);
     }
   }
 }

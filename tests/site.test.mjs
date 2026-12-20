@@ -72,3 +72,28 @@ test("a missing search entry or feed item is an error", () => {
   assert.equal(errors.filter(e => e.includes("index.json: missing")).length, 2);
   assert.ok(errors.includes("feed.json: unexpected entry count"));
 });
+
+test("a post can have a different position in two series containing the same chapters", () => {
+  const files = site();
+  const group = "/series/numbers/";
+  files["/sitemap.xml"] = files["/sitemap.xml"].replace("</urlset>",
+    "<url><loc>https://example.org/series/numbers/</loc></url></urlset>");
+  files[group] = '<main><h1>Numbers</h1><a class=series-part href="/snippets/b/">B</a>' +
+    '<a class=series-part href="/posts/a/">A</a></main>';
+  const paths = ["/posts/a/", "/snippets/b/"];
+  const list = (series, chapters, current) => '<nav class=series-index><a href="' + series + '">All</a>' +
+    chapters.map(p => p === current ? '<span class=series-part aria-current=page>Here</span>' :
+      '<a class=series-part href="' + p + '">Another chapter</a>').join("") + "</nav>";
+  for (const [i, p] of paths.entries()) {
+    const direction = i ? "Next" : "Previous";
+    files[p] += '<nav class=series-position><a href="' + group + '">Numbers</a> <span>Part ' +
+      (2-i) + ' of 2</span><a aria-label="' + direction + ' part, Chapter" href="' +
+      paths[1-i] + '">Go</a></nav>' + list("/series/letters/", paths, p) +
+      list(group, [...paths].reverse(), p);
+  }
+  assert.deepEqual(run(files).errors, []);
+  files[paths[0]] = files[paths[0]].replace(list(group, [...paths].reverse(), paths[0]), list(group, paths, paths[0]));
+  assert.ok(run(files).errors.includes("/posts/a/: wrong chapter list for " + group));
+  files[paths[1]] = files[paths[1]].replace("aria-current=page", "aria-current=false");
+  assert.ok(run(files).errors.includes("/snippets/b/: invalid reading list for /series/letters/"));
+});
