@@ -12517,6 +12517,7 @@ The school was an enriching experience, as I mentioned in passing to one of the 
 CLOSED: [2021-09-23 Thu 05:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: numpy-meson-f2py
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
@@ -12537,6 +12538,7 @@ wanted to understand in 2021. With [[https://numpy.org/doc/stable/f2py/buildtool
 timings for comparison.
 ** The Fibonacci example
 Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
+#+name: fib-fixed-source
 #+begin_src fortran
 C FILE: FIB1.F
       SUBROUTINE FIB(A,N)
@@ -12559,6 +12561,7 @@ C END FILE FIB1.F
 #+end_src
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
+#+name: fib-free-source
 #+begin_src f90
 module fib1
   implicit none
@@ -12580,6 +12583,7 @@ module fib1
 end module fib1
 #+end_src
 Note that this program in its current form is not really an executable, as it is essentially a subprogram; and needs to be coupled to a ~main~ program to work from ~fortran~. This does not concern us really since we will be primarily using ~python~ to drive user interaction. However, for completeness (~gfortran main.f fib1.f~):
+#+name: fib-fixed-test
 #+begin_src fortran
       PROGRAM MAIN
       INTEGER, PARAMETER :: N=7
@@ -12590,6 +12594,7 @@ Note that this program in its current form is not really an executable, as it is
 #+end_src
 
 Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
+#+name: fib-free-test
 #+begin_src f90
 program main
   use fib1, only: fib
@@ -12691,10 +12696,19 @@ Building modules...
 		  FIB(A,[N])
 	Wrote C/API module "fib" to file "./fibmodule.c"
 #+end_src
-Before we can compile this with ~meson~ we need to make a few changes:
-- Replace ~FIB~ with ~fib~ in ~fibmodule.c~ (since ~C~ is case-sensitive)
-- Copy ~f2py~'s Fortran-C-Python translation unit and header files ~fortranobject.{c,h}~
-With these in place, we can now setup our ~meson.build~.
+I had originally suggested editing ~fibmodule.c~. Rather silly, since the
+first thing I do on changing ~fib1.f~ is regenerate the file. Have ~f2py~
+[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]] instead. In a directory with just ~fib1.f~,
+
+#+begin_src bash
+python -m numpy.f2py --lower -m fib fib1.f
+inc=$(python -c "import numpy.f2py as f; print(f.get_include())")
+cp "$inc/fortranobject.c" "$inc/fortranobject.h" .
+#+end_src
+
+~fib~ has to agree with the name we give ~extension_module~ in ~meson.build~.
+The file containing the subroutine can, of course, still be called ~fib1.f~.
+#+name: fib-meson
 #+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
@@ -12703,7 +12717,6 @@ project('test_builds', 'c',
 add_languages('fortran')
 
 # https://mesonbuild.com/Python-module.html
-# requires atleast 0.46.0
 py_mod = import('python')
 py3 = py_mod.find_installation()
 py3_dep = py3.dependency()
@@ -12715,10 +12728,11 @@ incdir_numpy = run_command(py3,
 
 inc_np = include_directories(incdir_numpy)
 
-py3.extension_module('fib1',
+py3.extension_module('fib',
            'fib1.f',
-           'fib1module.c',
+           'fibmodule.c',
            'fortranobject.c',
+           'fib-f2pywrappers.f',
            include_directories: inc_np,
            dependencies : py3_dep,
            install : true)
@@ -12729,7 +12743,7 @@ Now we're all set.
 meson setup builddir
 meson compile -C builddir
 cd builddir
-python -c "import fib1; import numpy as np; a=np.empty(7); fib1.fib(a); print(a); exit();"
+python -c "import fib; import numpy as np; a=np.empty(7); fib.fib(a); print(a); exit();"
 #+end_src
 This makes for a far more pleasant experience, since ~meson~ works well with larger projects as well. However, note the sizes (and complexities) of the ~C~ portions.
 #+begin_src bash
@@ -12742,6 +12756,7 @@ wc -l fortranobject.c fortranobject.h fibmodule.c
 Not something we'd probably like to mess around with. Standardization reduces the burden of user-code, as we will see in the next section.
 ** Standard Bindings
 The standard compliant approach was aptly covered almost a decade ago by [[https://ondrejcertik.com/][Ondřej Čertík]] and codified in his [[https://www.fortran90.org/src/best-practices.html#python-interface][fortran90 best practices guide]]. We start by updating our free-form code to be compliant with newer ~ISO_C_BINDING~ guidelines.
+#+name: fib-bind-source
 #+begin_src f90
 module fib1
   use iso_c_binding
@@ -12764,6 +12779,7 @@ module fib1
 end module fib1
 #+end_src
 The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~ attribute. Also, to reduce the number of pointers for easy to copy types, we used ~value~; which causes behavior similar to the pass-by-value model. With this, the a ~C~ driver can be as simple as:
+#+name: fib-c-test
 #+begin_src C
 /* fibby.c */
 #include<stdlib.h>
@@ -12775,7 +12791,7 @@ int main(int argc, char* argv[argc+1]) {
     puts("Fortran fib from C:");
     int n=7;
     double a[n];
-    c_fib(&a, n);
+    c_fib(a, n);
     for (int i=0; i<n; i++) {
         printf("%f ",a[i]);
     };
@@ -12785,53 +12801,62 @@ int main(int argc, char* argv[argc+1]) {
 This can now be built via:
 #+begin_src bash
 gfortran -c fib1.f90
-gcc fibby.c fib1.o
+gcc -c fibby.c
+gfortran fibby.o fib1.o -o fibby
+./fibby
 #+end_src
 *** ~ctypes~ Wrapper
-To wrap this over to ~python~ we have a few options. We can omit ~main~ altogether and rely on ~ctypes~. So with:
-#+begin_src C
-/* cfib.c */
-void c_fib(double *a, int n);
-#+end_src
-Followed by:
+Which brings me to a rather amusing bit. What exactly did we need
+~cfib.c~ for? The declaration ~void c_fib(double *a, int n)~ tells the C
+compiler how to call ~c_fib~. The symbol itself is in ~fib1.o~, so on Linux
+we can get away with just
 #+begin_src bash
-gfortran -c fib1.f90
-gcc -fPIC -shared -o libfib.so cfib.c fib1.o
+gfortran -fPIC -shared -o libfib.so fib1.f90
 #+end_src
 We can work with this in ~python~ as:
+#+name: fib-ctypes
 #+begin_src python
 from ctypes import CDLL, POINTER, c_int, c_double
 import numpy as np
-fibby = CDLL("libfib.so")
+fibby = CDLL("./libfib.so")
+fibby.c_fib.argtypes = (POINTER(c_double), c_int)
+fibby.c_fib.restype = None
 a = np.zeros(7)
 fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(7))
 print(a)
 #+end_src
-Which works in the same exact way as the previous approaches.
+I rather like the fact that the entire C file has disappeared[fn:wherecomplexity].
+Remember to set [[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back from a
+function. What we get back from our subroutine is in ~a~.
 
-#+begin_quote
-We have gone from over a $1000$ lines of ~C~ to *one line*[fn:wherecomplexity]
-#+end_quote
 *** Cython wrapper
 
-However, we can skip even the one line of ~C~, by using ~cython~.
+For the sake of comparison I will keep the Python call ~fibby.fib(a)~.
+Here I only use the length of ~a~ and return a new array. The [[https://cython.readthedocs.io/en/latest/src/userguide/memoryviews.html][memoryview]]
+gives me the address of its first element, provided there is one.
+#+name: fib-cython
 #+begin_src cython
 # fibby.pyx
-from numpy cimport ndarray
+from libc.limits cimport INT_MAX
 import numpy as np
 
 cdef extern:
     void c_fib(double *a, int n)
 
-def fib(double a, int n):
-    cdef ndarray[double, mode="c"] ret = np.zeros(n)
-    c_fib(&ret,n)
-    return ret
+def fib(double[::1] a):
+    if a.shape[0] > INT_MAX:
+        raise OverflowError("n does not fit in a C int")
+    cdef int n = a.shape[0]
+    out = np.empty(n, dtype=np.float64)
+    cdef double[::1] values = out
+    if n:
+        c_fib(&values[0], n)
+    return out
 #+end_src
 
-This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html
-][Cython is supported]].
-#+begin_src python
+This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html][Cython is supported]].
+#+name: fib-cython-meson
+#+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
   default_options : ['warning_level=3'])
@@ -12844,6 +12869,7 @@ py3_dep = py3.dependency()
 
 py3.extension_module('fibby',
   'fibby.pyx',
+  'fib1.f90',
   dependencies : py3_dep
 )
 #+end_src
@@ -12867,106 +12893,64 @@ This is vastly more code compared to the ~f2py~ generated wrapper code; which
 seems pretty unattractive.
 
 *** Python-C API
-Neither ~ctypes~ nor ~cpython~ is as friendly/clean as loading an extension
-module, so it makes more sense to actually write a proper ~Python-C~
-extension module for a more fair comparison. This however, involves quite some
-reference counting and familiarity with the [[https://numpy.org/devdocs/user/c-info.how-to-extend.html][NumPy-C API]]. Actually it is not too
-bad for the function we are considering. Even a well commented and naive hand crafted
-version clocks in below 90 lines of code.
+Incidentally, a Fibonacci sequence is a particularly poor example of a
+~ufunc~. Split the vector in two and run the same loop on each half. We
+have two zeroes, two ones, and a fairly unhappy mathematician. NumPy can
+quite legitimately call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more than once.
+
+I find it easier to ask [[https://numpy.org/doc/stable/reference/c-api/array.html][NumPy]] for the space and call the subroutine once
+from ~fibbyhand.c~. ~c_int~ on the Fortran side is why I have to bother
+with ~INT_MAX~ at all.
+#+name: fib-extension
 #+begin_src C
-#ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
-#endif /* PY_SSIZE_T_CLEAN */
-
-#include "Python.h"
-#include "numpy/ndarrayobject.h"
-#include "numpy/ufuncobject.h"
-
-static PyMethodDef FibbyMethods[] = {
-        {NULL, NULL, 0, NULL}
-};
+#define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
+#include <Python.h>
+#include <limits.h>
+#include <numpy/arrayobject.h>
 
 void c_fib(double *a, int n);
 
-/* The loop definition must precede the PyMODINIT_FUNC. */
-
-static void double_fib(char **args, npy_intp *dimensions,
-                            npy_intp* steps, void* data)
+static PyObject *fib(PyObject *self, PyObject *arg)
 {
-    int i; // Standard integer is fine here
-    npy_intp n = dimensions[0];
-    char *in = args[0], *out = args[1];
-    npy_intp in_step = steps[0], out_step = steps[1];
-
-    double apointer[n];
-
-    for (i = 0; i < n; i++) {
-        apointer[i]=(double)in[i];
+    if (!PyArray_Check(arg) || PyArray_NDIM((PyArrayObject *)arg) != 1) {
+        PyErr_SetString(PyExc_TypeError, "Expected a vector");
+        return NULL;
     }
-
-    // Call the Fortran function
-    c_fib(apointer, n);
-
-    for (i = 0; i < n; i++) {
-        /*BEGIN main ufunc computation*/
-        *((double *)out) = apointer[i];
-        /*END main ufunc computation*/
-
-        in += in_step;
-        out += out_step;
+    npy_intp n = PyArray_DIM((PyArrayObject *)arg, 0);
+    if (n > INT_MAX) {
+        PyErr_SetString(PyExc_OverflowError, "n does not fit in a C int");
+        return NULL;
     }
+    PyArrayObject *out = (PyArrayObject *)PyArray_SimpleNew(1, &n, NPY_DOUBLE);
+    if (out == NULL) return NULL;
+    if (n) c_fib(PyArray_DATA(out), (int)n);
+    return (PyObject *)out;
 }
 
-/*This a pointer to the above function*/
-PyUFuncGenericFunction funcs[1] = {&double_fib};
+static PyMethodDef methods[] = {
+    {"fib", fib, METH_O, "Return the first len(a) Fibonacci numbers."},
+    {NULL, NULL, 0, NULL}
+};
 
-/* These are the input and return dtypes of fib.*/
-static char types[2] = {NPY_DOUBLE, NPY_DOUBLE};
-
-static void *data[1] = {NULL};
-
-static struct PyModuleDef moduledef = {
-    PyModuleDef_HEAD_INIT,
-    "fibby", /* module name */
-    NULL, /* module docstring */
-    -1, /* -1 means global state, no sub-interpreters */
-    FibbyMethods, /* Module level functions */
-    NULL, /* single phase initialization, NULL slots*/
-    NULL, /* traversal function for GC */
-    NULL, /* clear function for the GC */
-    NULL /* deallocation function for the GC */
+static struct PyModuleDef module = {
+    PyModuleDef_HEAD_INIT, "fibby", NULL, -1, methods
 };
 
 PyMODINIT_FUNC PyInit_fibby(void)
 {
-    PyObject *m, *fib, *d;
-    m = PyModule_Create(&moduledef);
-    if (!m) {
-        return NULL;
-    }
-
     import_array();
-    import_umath();
-
-    fib = PyUFunc_FromFuncAndData(funcs, data, types, 1, 1, 1,
-                                    PyUFunc_None, "fib",
-                                    "Calls the fib.f90 Fibonacci subroutine", 0);
-
-    d = PyModule_GetDict(m);
-
-    PyDict_SetItemString(d, "fib", fib);
-    Py_DECREF(fib);
-
-    return m;
+    return PyModule_Create(&module);
 }
 #+end_src
 Compiling this with ~meson~ is a snap.
-#+begin_src python
+#+name: fib-extension-meson
+#+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
   default_options : ['warning_level=3'])
 
-add_languages('fortran', 'cython')
+add_languages('fortran')
 
 py_mod = import('python')
 py3 = py_mod.find_installation()
@@ -12993,18 +12977,13 @@ meson compile -C bdircythonhand
 cd bdircythonhand
 python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
 #+end_src
-This has the lowest lines of code too.
-#+begin_src bash
-wc -l fibbyhand.c
-      85 fibbyhand.c
-#+end_src
-It is rather remarkable since the ~C~ code here is not optimized in the least.
-The twin ~for~ loops can almost certainly be handled more efficiently, and also
-from the point of view of the Fortran-C interface too, this is lacking.
-Nevertheless, it will suffice for our purpose here, which has more to do with
-wrapping automatically (and therefore rather naively) than generating optimal
-code (but that would be great).
+One mildly annoying detail here is the conversion of the array dimension,
+an ~npy_intp~, to an ~int~. Changing the cast alone does nothing for an
+array whose length does not fit.
+
 ** Benchmarks
+I have left the timings from 2021 in, including the run with my original
+handwritten loop. The listings above have changed.
 We can use [[https://lib.rs/crates/hyperfine][hyperfine]] for basic benchmarks.
 #+begin_src bash
 hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"' --warmup 5 -s full -r 25
@@ -13024,13 +13003,13 @@ Results for the various approaches are collected below in Table [[tbl:bench][tbl
 | F2PY (F90)                  | 129.9 ± 5.1 |      123.9 |      145.8 |
 | ctypes                      | 128.3 ± 7.8 |      122.7 |      159.8 |
 
-As expected, ~ctypes~ is the slowest, since it requires the most massaging of
-inputs on the Python side. Surprisingly, loading the free form file with ~f2py~
-was quite a bit slower than the ~f77~ file. Given the complexity of the files
-involved, it is actually surprising that the handwritten wrapper shows a rather
-clear gain in performance; given its implementation; but nonetheless it supports
-the hypothesis that advances in the NumPy-C API and the Fortran-C
-interoperability has improved significantly over time.
+I seem to have spent rather a lot of time measuring how long it takes
+to start Python, import NumPy and print seven numbers. In fact the two
+~f2py~ means differ by 0.8 ms and the ~ctypes~ mean is lower than either.
+I wouldn't pick a wrapper on the basis of this table. For the cost of a
+call I would move the imports and the allocation out of the loop and
+leave ~print~ well alone.
+
 ** Conclusions
 The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
 ~a~. There I want to pass the three coordinates together, and retain the
@@ -14002,6 +13981,7 @@ I could go on about these topics all day, thankfully for the most part, I do.
 CLOSED: [2021-10-02 Sat 04:19]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cython-derivedtype-f2py
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -14044,6 +14024,7 @@ subroutine unit_move(cartpoint) bind(c)
 end subroutine unit_move
 #+end_src
 Now we can wrap these into a nice little module:
+#+name: cart-source
 #+begin_src f90
 module vec
   use, intrinsic :: iso_c_binding
@@ -14067,6 +14048,7 @@ end module vec
 #+end_src
 
 Call it with a simple ~main~.
+#+name: cart-fortran
 #+begin_src f90
 ! main.f90
 program main
@@ -14108,6 +14090,7 @@ This probably surprised no one. So let's get to something more interesting.
 
 *** C and Fortran
 We can start with a simple ~C~ header.
+#+name: cart-header
 #+begin_src C
 #ifndef VECFC_H
 #define VECFC_H
@@ -14119,6 +14102,7 @@ typedef struct {
 #endif /* VECFC_H */
 #+end_src
 Along with its associated translation unit.
+#+name: cart-c
 #+begin_src C
 /* vecfc.c */
 #include<stdlib.h>
@@ -14137,7 +14121,6 @@ int main(int argc, char* argv[argc+1]) {
     printf("%f %f %f",a.x,a.y,a.z);
     return EXIT_SUCCESS;
 }
-
 #+end_src
 
 The function declaration is straightforward, but for the fact that since we are
@@ -14177,6 +14160,7 @@ Returned from Fortran
 So far so good. Let's get to something slightly more interesting. Although in
 the long run ~cython~ isn't really the approach ~numpy~ is going towards at the
 moment, it still makes sense to give it a shot as a first approximation.
+#+name: cart-cython
 #+begin_src cython
 cdef struct cartesian:
     double x,y,z
@@ -14199,6 +14183,7 @@ work with this, but it will do for now.
 
 The ~meson~ update follows from the explanation in the previous post, namely,
 that we need to include our ~Python~ sources.
+#+name: cart-meson
 #+begin_src meson
 project('pointeuc', 'c', 'fortran',
   version : '0.1',
@@ -14237,6 +14222,7 @@ python -c "import veccyf; A=veccyf.unitmv({'x':3.3,'y':5.2,'z':2.6}); print(A)"
 #+end_src
 
 Taking this a bit slower, it is still as neat as ever.
+#+name: cart-test
 #+begin_src python
 import veccyf
 point = {'x': 4.3,
@@ -14366,6 +14352,7 @@ python -c "import eucli; A=eucli.unitinc({'z':2.6,'x':3.3,'y':5.2}); print(A)"
 #+end_src
 **** Boilerplate
 The rest of the hand written wrapper is boilerplate, but the full file is reproduced here:
+#+name: cart-extension
 #+begin_src C
 /* Make "s#" use Py_ssize_t rather than int. */
 #ifndef PY_SSIZE_T_CLEAN
@@ -14554,6 +14541,7 @@ an ANSI string.
 CLOSED: [2021-12-19 Sun 16:25]
 :PROPERTIES:
 :EXPORT_FILE_NAME: iso-c-type-bound-fortran
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -14607,6 +14595,7 @@ we now have an approximate ~kind~ mapping.
 The associated ~C~ driver is exactly the same, though in this
 particular situation the function signature is optional.
 
+#+name: bind-c
 #+begin_src cpp
 /* vecfc.c */
 #include<stdlib.h>
@@ -14630,6 +14619,7 @@ int main(int argc, char* argv[argc+1]) {
 To complete the translation unit, our header contains the ~struct~
 definition.
 
+#+name: bind-header
 #+begin_src cpp
 #ifndef VECFC_H
 #define VECFC_H
@@ -14774,6 +14764,7 @@ to implement from a vendor perspective, but vastly simplifying for the
 end-user, the ability to provide a single binding label. Recall the
 ~bind(c)~ variant of the [[Simple Fortran Derived Types and Python][previous post]].
 
+#+name: bind-fortran
 #+begin_src fortran
 ! vec_bind.f90
 module vec
@@ -15121,6 +15112,7 @@ machines. Nevertheless, for edge cases, this works well enough in practice  .
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-oop-python
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15220,6 +15212,7 @@ compatible manner, i.e. we will not need to hardcode any compiler specific name
 mangling conventions for the functions we call from Fortran. The complete
 Fortran code of interest is:
 
+#+name: class-source
 #+begin_src fortran
 ! vec.f90
   module vec
@@ -15243,6 +15236,7 @@ end module vec
 For a source to source translation from the ~Python~ code, we will start with a
 header file containing the basic C-Fortran structures and function declarations:
 
+#+name: class-header
 #+begin_src C
 // vecf.h
 #ifndef VECF_H_
@@ -15371,6 +15365,7 @@ static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
 #+end_src
 *** Boilerplate and Builds
 We round off the extension by adding some doc-strings and also setting up the module itself. The code for the module itself is then:
+#+name: class-c
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
@@ -15488,6 +15483,7 @@ PyMODINIT_FUNC PyInit_pycart(void) {
 }
 #+end_src
 Which is coupled with a ~meson.build~ file:
+#+name: class-meson
 #+begin_src meson
 project('pyclass_bindc', 'c', 'fortran',
         version : '0.1',
@@ -15515,8 +15511,8 @@ This can built and used as:
 meson setup bbdir
 meson compile -C bbdir
 python -c "import bbdir.pycart as pycart; aak = pycart.pycart(1,10,2); print(aak); aak.unitstep(); print(aak)"
-pycart(x: 1.000000, y: 10.000000, z: 2.000000)
-pycart(x: 2.000000, y: 11.000000, z: 3.000000)
+pycart(x: 1, y: 10, z: 2)
+pycart(x: 2, y: 11, z: 3)
 #+end_src
 ** Conclusions
 One of the best aspects of this approach is that the language pairs and
@@ -15574,6 +15570,7 @@ logically equivalent Python class definitions.
 CLOSED: [2023-11-12 Sun 23:36]
 :PROPERTIES:
 :EXPORT_FILE_NAME: types-fortran-python-opaque
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15652,6 +15649,7 @@ There isn't much to say about these, and they are rather mechanically derived.
 **** Building and testing
 For the toy point we have:
 
+#+name: point-source
 #+begin_src fortran
 module point_module
    implicit none
@@ -15708,6 +15706,7 @@ end module point_module
 
 Now these can be tested from a simple driver:
 
+#+name: point-fortran
 #+begin_src fortran
 program test_point_module
    use point_module
@@ -15766,6 +15765,7 @@ Personally I use ~meson~ for everything, but this is trivially compiled anyway:
 #+end_src
 
 Just to build on for when it gets less trivial, the ~meson~ equivalent is:
+#+name: point-meson
 #+begin_src meson
 project('pyclass_bindc', 'c', 'fortran',
         version : '0.1',
@@ -15829,6 +15829,10 @@ Similar considerations apply to the rest of the bindings, the full source of whi
 
 To call these from ~C~ we need to remember that we want to grab a pointer to a pointer, that is, the signatures will be ~void**~. So we have:
 
+Put these declarations in ~point.h~ as well. The Python extension will
+need them.
+
+#+name: point-header
 #+begin_src C
 extern void *c_new_point(double x, double y);
 extern void c_delete_point(void **p);
@@ -15842,6 +15846,7 @@ extern void c_set_y(void **p, double y);
 
 **** Building and testing
 The additional wrapper file is:
+#+name: point-wrapper
 #+begin_src fortran
 ! cwrappers.f90
 ! C interoperable wrappers
@@ -15923,6 +15928,7 @@ contains
 end module c_wrappers
 #+end_src
 With the corresponding ~C~ file to test:
+#+name: point-c
 #+begin_src C
 #include <stdio.h>
 
@@ -15961,7 +15967,8 @@ int main() {
 #+end_src
 
 Which can be compiled and run with the following addition to the existing ~meson.build~:
-#+begin_src bash
+#+name: point-meson-c
+#+begin_src meson
 executable('ctestf',
            'testc.c',
            'point.f90',
@@ -16040,6 +16047,7 @@ Since the rest of this is standard, including ~PyFloat_FromDouble~ and the rest
 of the C-Python API, we will move onto the building and testing phase.
 **** Building and testing
 The full file, including boilerplate defining the module (detailed in earlier posts) is:
+#+name: point-extension
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
@@ -16195,6 +16203,7 @@ PyMODINIT_FUNC PyInit_point(void) {
 #+end_src
 
 Which needs some additions to the ~meson.build~ [fn:yaymeson]
+#+name: point-meson-python
 #+begin_src meson
 py_mod = import('python')
 py3 = py_mod.find_installation('python3')
@@ -16212,6 +16221,7 @@ py3.extension_module('point',
 #+end_src
 
 With a simple ~pytest~ in ~tests/test_simple.py~:
+#+name: point-test
 #+begin_src python
 from point import Point
 
