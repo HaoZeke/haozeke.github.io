@@ -1,0 +1,10 @@
+project('geometry', 'c', 'fortran', default_options: ['fortran_std=f2018'])
+py = import('python').find_installation()
+lib = static_library('shapes', 'geometry.f90', 'handles.f90', pic: true)
+ft = executable('check_geometry', 'check_geometry.f90', link_with: lib)
+ct = executable('check_handles', 'check_handles.c', link_with: lib)
+ext = py.extension_module('pygeometry', 'pygeometry.c', link_with: lib)
+test('parent and child', ft)
+test('handles', ct)
+test('capsules', py, args: files('check_geometry.py'),
+     env: ['PYTHONPATH=' + meson.current_build_dir()], depends: ext)
