@@ -52,7 +52,28 @@ set.seed(1995)
 CLOSED: [2020-06-18 Thu 23:57]
 Which sort of parameters can Hamiltonian Monte Carlo not handle? Can you explain why?
 **** Solution
-Hamiltonian Monte Carlo is derived by adding the concept of momentum which requires that the Hessian is non-negative, which in term requires a continuous smooth function. Thus HMC cannot handle discrete parameters by construction. More formally, the HMC requires a transform from the D-dimensional parameter space to a 2D-dimensional phase space cite:betancourtConceptualIntroductionHamiltonian2018.
+:PROPERTIES:
+:CUSTOM_ID: solution-9e3
+:END:
+Take the double well $U(q)=(q^2-1)^2$. At the origin
+$U''(0)=-4$. I can still write down Hamilton's equations quite
+happily. In fact, for a particle of unit mass,
+
+$$\dot q=p,\qquad \dot p=-4q(q^2-1).$$
+
+I had managed to impose a restriction on the Hessian here which would
+have ruled out a perfectly ordinary double well.
+
+For [[https://mc-stan.org/docs/reference-manual/mcmc.html][Hamiltonian Monte Carlo in Stan]], $U$ is the negative log density
+in the unconstrained coordinates, up to a constant. It is the /gradient/
+of $U$ that I need to update the momentum. Try taking a small step
+in the direction of an integer valued parameter.
+
+Discrete /observations/ are quite all right. For a latent class
+$k$ I can often [[https://mc-stan.org/docs/stan-users-guide/latent-discrete.html][sum over the classes]] and sample the continuous
+parameters of the resulting model. For considerably more detail see
+[[https://arxiv.org/abs/1701.02434][Betancourt's introduction]].
+
 *** DONE 9E4
 CLOSED: [2020-06-19 Fri 00:00]
 Explain the difference between the effective number of samples, ~n_eff~ as calculated by Stan, and the actual number of samples.
@@ -60,11 +81,24 @@ Explain the difference between the effective number of samples, ~n_eff~ as calcu
 :PROPERTIES:
 :CUSTOM_ID: solution-9e4
 :END:
-We will invoke the precise definition of the effective sample size cite:betancourtConceptualIntroductionHamiltonian2018
+I can count the number of rows in the output once I have discarded
+the warmup. To ask how many /independent/ draws would give me a mean
+with the same Monte Carlo error I have to specify the quantity I am
+averaging.
 
-$$ ESS = \frac{N}{1+2\sum_{l=1}^{\infty}\rho_{l}} $$
+For $N$ draws from a stationary chain, write $\rho_l$ for the
+autocorrelation at lag $l$ of $f(\theta)$ along the chain. Then
 
-Where we note that $\rho_{l}$ is the lag-l autocorrelation of $f$ over the Markov chain (in time). In essence, this is the number of independent samples which have equivalent information of the posterior. This is relevant, because the samples from a Marko chain are sequentially correlated (autocorrelated).
+$$N_{\rm eff}=\frac{N}{1+2\sum_{l=1}^{\infty}\rho_l}.$$
+
+If $\rho_l=0.5^l$, my three thousand draws are worth a thousand for
+estimating this particular mean. With negative autocorrelation I can
+even get more effective draws than rows in the file.
+
+This is the population expression. For the multi-chain estimate, and
+the distinction between the bulk and the tails, see the
+[[https://mc-stan.org/docs/reference-manual/analysis.html][Stan reference manual]]. The tables from the course report the older ~n_eff~.
+
 *** DONE 9E5
 CLOSED: [2020-06-19 Fri 00:24]
 Which value should ~Rhat~ approach, when a chain is sampling the posterior distribution correctly?
@@ -72,18 +106,36 @@ Which value should ~Rhat~ approach, when a chain is sampling the posterior distr
 :PROPERTIES:
 :CUSTOM_ID: solution-9e5
 :END:
-The literature cite:gelmanBayesianDataAnalysis2014 often cites a value of $1.01$ for convergence. However, newer versions of Stan tend are documented to suggest $1.05$ since they use newer formulations of the Rhat value cite:vehtariRanknormalizationFoldingLocalization2020. It should also be noted that cite:royConvergenceDiagnosticsMarkov2020 the Rhat value does not necessarily indicate convergence, it is not a necessary and sufficient condition, but a heuristic, and should be understood as such.
-*** HOLD 9E6
+One. The variation between chains ought to agree with the variation
+within chains. See chapter 11 of [[https://sites.stat.columbia.edu/gelman/book/][Bayesian Data Analysis]].
+
+The [[https://mc-stan.org/learn-stan/diagnostics-warnings.html][Stan recommendation]] is to look for $\hat R < 1.01$ for the
+quantities of interest. The splitting, rank normalisation and
+folding are discussed by [[https://doi.org/10.1214/20-BA1221][Vehtari et al.]]
+
+For the double well in 9E3, suppose I initialise all my chains in
+the left well and run them long enough to explore that well thoroughly.
+They might agree splendidly and miss half the distribution. See also
+[[https://doi.org/10.1146/annurev-statistics-031219-041300][Roy's review of convergence diagnostics]].
+
+*** DONE 9E6
 Sketch a good trace plot for a Markov chain, one that is effectively sampling from the posterior distribution. What is good about its shape? Then sketch a trace plot for a malfunctioning Markov chain. What about its shape indicates malfunction?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-9e6
 :END:
-Recall that the "health" of a chain can be determined by the following qualities in the trace plot.
-- Stationarity :: This ensures that the chain is sampling the high probability portion of the posterior distribution
-- Mixing :: This ensures that the chain explores the full region
-- Convergence :: Convergence implies that independent chains agree on the same region of high probability
-We will require a sample model to plot.
+I would like the colours of the chains to be quite difficult to
+distinguish on the trace plot, with no appreciable drift, nor long
+stretches stuck at one value. Pool the draws, rank them, and plot
+the ranks separately for each chain. A chain which spends all its
+time in the left well would be rather overrepresented among the
+smaller ranks.
+
+Here are the plots I got in the course. There is a small disaster
+lurking in the call to ~drop_na~ below, which I discuss in 9M1. It
+also explains why I have three traces to show for a model with two
+intercepts, two slopes and a residual standard deviation.
+
 #+BEGIN_SRC R
 data(rugged)
 rugDat<-rugged
@@ -132,9 +184,11 @@ m91unif %>% trankplot
 #+ATTR_HTML: :alt Rank histograms for the three parameters show the chains interleaved across the range of ranks.
 [[file:img/9E4trank.png]]
 
-Clearly this is a good model, with well mixed chains, as can be seen in the trank and trace plots.
+The chains overlap quite nicely. The sampler is quite happy to fit
+precisely the data I gave it.
 
-We will now check the plots for the unhealthy chain described in the chapter.
+Contrast this with the fit to /two/ observations below. Have a look
+at the scales I have put on the priors.
 #+BEGIN_SRC R
 m9e4un<-ulam(
   alist(
@@ -281,7 +335,8 @@ m9e4un %>% trankplot
 #+ATTR_HTML: :alt The chains occupy noticeably different regions of the rank histograms.
 [[file:img/9E4trankPoor.png]]
 
-Clearly these plots show a model which is unable to converge.
+The chains have spent appreciable stretches in quite different regions.
+There were also 55 divergent transitions /after/ warmup.
 
 #+BEGIN_SRC R
 m9e4un %>% precis
@@ -292,7 +347,9 @@ m9e4un %>% precis
 : alpha -22.01 267.51 -414.95  316.61   154  1.02
 : sigma 420.97 983.52    5.39 1894.87   151  1.04
 
-This has clear repercussions on the actual predictions as well.
+I would be particularly wary of reporting that posterior mean for
+~sigma~. More samples from a region that is easy to get to will hardly
+make up for the part of the posterior the integrator has trouble with.
 
 ** Questions of Medium Complexity (Ch9)
 *** HOLD 9M1
