@@ -5,7 +5,7 @@
 ;; Author: Rohit Goswami <rgoswami@ieee.org>
 ;; Maintainer: Rohit Goswami <rgoswami@ieee.org>
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "28.1") (org "9.5") (citeproc "0.9"))
+;; Package-Requires: ((emacs "29.1") (org "9.5") (citeproc "0.9"))
 ;; Keywords: bib, hypermedia, wp
 ;; URL: https://github.com/HaoZeke/ookcite.el
 
@@ -234,6 +234,15 @@ INFO is the export state."
       (setq org-hugo-pandoc-cite-pandoc-args-list
             (append org-hugo-pandoc-cite-pandoc-args-list (list arg))))))
 
+(defun oc-ookcite--after-pandoc-cite-load (file)
+  "Add the Pandoc filter when FILE is ox-hugo-pandoc-cite.
+`after-load-functions' passes the absolute name of the file just loaded.
+ox-hugo requires that library during export, after this package is loaded,
+and that library sets the Pandoc argument list as it loads."
+  (when (and (stringp file)
+             (string-match-p "\\`\\(?:.*/\\)?ox-hugo-pandoc-cite\\.elc?\\'" file))
+    (oc-ookcite--add-pandoc-filter)))
+
 ;;;###autoload
 (defun oc-ookcite-setup-ox-hugo-pandoc ()
   "Run the ookcite.lua filter after citeproc in ox-hugo's Pandoc call.
@@ -241,8 +250,9 @@ The filter gives posts that cite with [@key] the same links as the
 `ookcite' processor.  Calling this again changes nothing.
 The arguments are appended once ox-hugo-pandoc-cite is loaded, because that
 library sets them when it loads."
-  (with-eval-after-load 'ox-hugo-pandoc-cite
-    (oc-ookcite--add-pandoc-filter)))
+  (if (featurep 'ox-hugo-pandoc-cite)
+      (oc-ookcite--add-pandoc-filter)
+    (add-hook 'after-load-functions #'oc-ookcite--after-pandoc-cite-load)))
 
 (provide 'oc-ookcite)
 ;;; oc-ookcite.el ends here
