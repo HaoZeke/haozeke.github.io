@@ -49,20 +49,15 @@ theme_set(theme_grey(base_size=24))
 ** Easy Questions (Ch5)
 *** DONE 5E1
 Which of the linear models below are multiple linear regressions?
-1. $μᵢ=α+βxᵢ$
-2. $μᵢ=βₓxᵢ+β_{z}zᵢ$
-3. $μᵢ=α+β(xᵢ-zᵢ)$
-4. $μᵢ=α+βₓxᵢ+β_{z}zᵢ$
+1. $\mu_i=\alpha+\beta x_i$
+2. $\mu_i=\beta_x x_i+\beta_z z_i$
+3. $\mu_i=\alpha+\beta(x_i-z_i)$
+4. $\mu_i=\alpha+\beta_x x_i+\beta_z z_i$
 **** Solution
-A multiple regression problem is one with more than one predictor and
-corresponding coefficients in an additive (hence "linear") manner. By this
-logic, we can analyze the options as follows:
-1. Has one predictor variable, $x$ thus is not a multiple regression
-2. Is a multiple linear regression since there are two independent variables, $x$ and $z$
-3. Is not a multiple regression model, since only the difference of $x$ and $z$ enters the model (with slope $\beta$)
-4. This is a multiple linear regression problem, since there are two predictor variables $x$ and $z$
-
-Thus options *two* and *four* are correct.
+I can make a new column $w=x-z$ and fit the third model without
+ever seeing $x$ or $z$. In the second and fourth models I get to
+estimate the two slopes separately. Hence *two* and *four*. The
+absence of an intercept in the second is incidental.
 *** DONE 5E2
 Write down a multiple regression to evaluate the claim: /Animal diversity is
 linearly related to latitude, but only after controlling for plant diversity/.
@@ -71,70 +66,94 @@ You just need to write down the model definition.
 :PROPERTIES:
 :CUSTOM_ID: solution-5e2
 :END:
-Without any further information, we can simply write a model for diversity as:
+I shall assume that I have two continuous measures of diversity,
+$A$ for animals and $P$ for plants, and the latitude $L$ at each
+site. Let us centre all three. Then, for instance,
 
-$$D_{A}\sim\mathrm{Log-Normal}(μᵢ,σ)$$
-$$μᵢ=α+β_{L}Lᵢ+β_{D_P}D_{Pᵢ}$$
+\[
+ A_i\sim\mathrm{Normal}(\alpha+\beta_L L_i+\beta_P P_i,\sigma).
+\]
 
-Where:
-- $D_{A}$ is the animal diversity
-- $D_{P}$ is the plant diversity
-- $L$ is the latitude
+Here $\beta_L$ compares two sites at the same plant diversity.
+I would also fit the model without $P$. It is the difference between
+the two estimates of the slope for latitude that I am interested in.
+A count of species would warrant a little more thought about the
+likelihood.
 
-We have used a log-normal distribution for the animal diversity, since negative
-values for diversity are meaningless. This arises from the understanding that
-the diversity is on an ordinal scale with classes. The linear model posits a linear model
-which has two predictors, the latitude and plant diversity. Thus this model
-allows for "control" of the plant diversity.
-
-Further details would be relegated to the choice of priors instead of the model.
 *** DONE 5E3
 Write down a multiple regression to evaluate the claim: /Neither amount of funding nor size of laboratory is by itself a good predictor of time to PhD degree; but together these variables are both positively associated with time to degree/. Write down the model definition and indicate which side of zero each slope parameter should be on.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-5e3
 :END:
-Without considering priors, we would like to write a linear model with two
-variables, funding and the lab size. To allow for extensions later regarding the
-type of funding, we will use "money" and "time" as inputs for the model. Again,
-since the time to a PhD cannot be negative, we will posit a log-normal
-distribution.
+Let $M$ be the amount of money, $S$ the size of the group and $T$
+the time to degree. I would like to compare two groups of the same
+size with different amounts of funding, and vice versa.
 
-$$Tᵢ∼\mathrm{Log-Normal}(μᵢ,σ)$$
-$$μᵢ=α+β_{M}M_{i}+β_{S}Sᵢ$$
+$$T_i\sim\mathrm{LogNormal}(\mu_i,\sigma)$$
+$$\mu_i=\alpha+\beta_M M_i+\beta_S S_i$$
 
-Where:
-- $Tᵢ$ is the time to completion
-- $M$ corresponds to money
-- $S$ corresponds to the size of the lab
+I expect *both slopes to be positive*. I have put a Normal model on
+the logarithm of the time, so increasing $M$ by one unit, keeping $S$
+fixed, multiplies the median time by $\exp(\beta_M)$. Why either
+variable taken in isolation might be a fairly poor predictor is the
+point of 5M2 below.
 
-Since we are told that the variables considered jointly have a positive association with the time, we note that *the slope parameters for both should be positive*.
 *** DONE 5E4
 Suppose you have a single categorical predictor with 4 levels (unique values), labeled A,B,C and D. Let $Aᵢ$ be an indicator variable that is $1$ where case $i$ is in category A. Also suppose $Bᵢ$, $Cᵢ$ and $Dᵢ$ for the other categories. Now which of the following linear models are inferentially equivalent ways to include the categorical variable in a regression? Models are inferentially equivalent when it's possible to compute one posterior distribution from the posterior distribution of another model.
-1. $μᵢ=α+β_{A}Aᵢ+β_{B}Bᵢ+β_{D}Dᵢ$
-2. $μᵢ=α+β_{A}Aᵢ+β_{B}Bᵢ+β_{C}Cᵢ+β_{D}Dᵢ$
-3. $μᵢ=α+β_{A}Aᵢ+β_{C}Cᵢ+β_{D}Dᵢ$
-4. $μᵢ=α_{A}Aᵢ+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$
-5. $μᵢ=α(1-Bᵢ-Cᵢ-Dᵢ)+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$
+
+1. $\mu_i=\alpha+\beta_A A_i+\beta_B B_i+\beta_D D_i$
+2. $\mu_i=\alpha+\beta_A A_i+\beta_B B_i+\beta_C C_i+\beta_D D_i$
+3. $\mu_i=\alpha+\beta_A A_i+\beta_C C_i+\beta_D D_i$
+4. $\mu_i=\alpha_A A_i+\alpha_B B_i+\alpha_C C_i+\alpha_D D_i$
+5. $\mu_i=\alpha(1-B_i-C_i-D_i)+\alpha_B B_i+\alpha_C C_i+\alpha_D D_i$
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-5e4
 :END:
-Without the priors, it is difficult to infer much from these models. For the
-rest of the answer to make sense, we can assume indifferent priors, and enough
-data to overwhelm our priors (i.e., they are weakly informative).
+It is tempting to count the number of Greek letters in each model.
+In fact, that is what I did. Consider instead a data set with precisely
+one member of each group. For definiteness let the fitted means for
+$A,B,C,D$ be $2,-5,3,7$ respectively.
 
-All the models listed have an intercept term, and several variables. We will
-therefore only consider the number of independent variables and their nature.
+In (1) the poor chap in group $C$ has managed to escape all the
+indicators. Consequently the intercept is $3$. Subtracting $3$ from
+the other three means gives me the three slopes, $-1,-8,4$. For (3)
+I have to subtract $-5$ instead. In (4) I can read the four means off
+directly. Finally $1-B_i-C_i-D_i$ is a particularly circuitous way of
+writing $A_i$, which takes care of (5).
 
-| Model                                           | Variables |
-| (1) $μᵢ=α+β_{A}Aᵢ+β_{B}Bᵢ+β_{D}Dᵢ$              |         4 |
-| (2) $μᵢ=α+β_{A}Aᵢ+β_{B}Bᵢ+β_{C}Cᵢ+β_{D}Dᵢ$      |         5 |
-| (3) $μᵢ=α+β_{A}Aᵢ+β_{C}Cᵢ+β_{D}Dᵢ$              |         4 |
-| (4)  $μᵢ=α_{A}Aᵢ+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$       |         4 |
-| (5)  $μᵢ=α(1-Bᵢ-Cᵢ-Dᵢ)+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$ |         4 |
+What of (2)? Add a hundred to the intercept and subtract a hundred
+from /each/ of the four slopes. Precisely one of the slopes enters
+each prediction, so I have achieved absolutely nothing.
 
-Thus we can infer that of the models, after fitting, only *option two* will have inferences which cannot be computed from the others.
+#+begin_src R
+groups <- diag(4)
+A <- groups[, 1]
+B <- groups[, 2]
+C <- groups[, 3]
+D <- groups[, 4]
+models <- list(cbind(1, A, B, D), cbind(1, A, B, C, D),
+               cbind(1, A, C, D), groups, cbind(1-B-C-D, B, C, D))
+rbind(columns = vapply(models, ncol, integer(1)),
+      rank = vapply(models, function(x) qr(x)$rank, integer(1)))
+#+end_src
+
+#+RESULTS:
+:         [,1] [,2] [,3] [,4] [,5]
+: columns    4    5    4    4    4
+: rank       4    4    4    4    4
+
+Thus I can go back and forth between draws for *(1), (3), (4) and
+(5)*. I can get the group means from (2) as well, but given the four
+means I have no way of recovering the particular five numbers I
+started with. See also the [[https://mc-stan.org/docs/stan-users-guide/problematic-posteriors.html][example with two intercepts]] in the Stan
+manual.
+
+There is a fairly important proviso here. If I put independent priors
+on the four means, the three differences in (1) have a random quantity
+in common, namely the mean for $C$. I need to carry the prior along
+with the change of variables for the posteriors to agree.
 
 ** Questions of Medium Complexity (Ch5)
 *** HOLD 5M1
