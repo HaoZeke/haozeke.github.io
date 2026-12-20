@@ -434,103 +434,123 @@ CLOSED: [2023-08-23 Wed 00:17]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: zotero-connector-blog-posts
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-It so happens that *only* a precious few generators are recognized for parsing blog-post entries into Zotero, that is:
-#+begin_src html
-<meta name=generator content="Wordpress">
-<!-- or  -->
-<meta name=generator content="Blogger">
-<!-- or  -->
-<meta name=generator content="Wooframework">
-#+end_src
-This is really rather silly to put on say, a ~hugo~ generated site, but since
-the embedded metadata-parsing is so much better, it kind of makes sense to do so
-as a stop gap solution.
+It is rather silly to tell the world that my ~hugo~ site is generated
+with WordPress, simply to get /Blog Post/ instead of /Web Page/ in
+~zotero~. I had been looking at the [[https://github.com/zotero/translators/blob/b6eb8802779a538752435f567a6c1461d87cdfac/Embedded%20Metadata.js#L306-L313][bit of the translator]] which checks
+the generator. I have [[https://github.com/zotero/translators/pull/3116][a pull request]] for this.
 
-The code which handles these ~meta~ tags for ~blogPosts~ can be [[https://github.com/zotero/translators/blob/b6eb8802779a538752435f567a6c1461d87cdfac/Embedded%20Metadata.js#L306-L313][seen upstream]].
-Will be fixed by [[https://github.com/zotero/translators/pull/3116][this PR]] soon enough hopefully.
+As it happens I can leave the generator alone. In the ~head~ of an
+individual post I have
+
+#+begin_src html
+<meta name="prism.genre" content="blogentry">
+#+end_src
+
+The spelling is of some consequence. The [[https://github.com/zotero/translators/blob/90d3b66febd822f12727bcf27f1afc7414230587/Embedded%20Metadata.js#L262-L295][Embedded Metadata]] translator
+splits ~prism.genre~ at the dot. The [[https://github.com/zotero/translators/blob/90d3b66febd822f12727bcf27f1afc7414230587/RDF.js#L746-L766][RDF translator]] maps ~blogentry~ to
+~blogPost~. There are a fair number of ways of specifying an article,
+which is what made looking for ~hugo~ in the first file rather futile.
+
+For an example have a look at the source of [[https://rgoswami.me/posts/mackay-all-a/][this post]]. The author of
+the piece is David MacKay, the site is mine and the generator is still
+Hugo.
 ** DONE Local ~precommit~ dependencies :build:packaging:precommit:
 CLOSED: [2023-11-01 Wed 04:33]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: local-precommit-dependencies
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Recently a bunch of my pre-commit CI jobs started failing due to dependency
-resolution issues. The easiest way to ensure reliable usage is to have locally
-installed tools used. Consider:
+A bunch of my ~pre-commit~ CI jobs started failing while resolving
+dependencies. If I have ~cppcheck~ in the ~conda~ environment for the
+project, why do I need a second copy of it for the hook?
+
+For example, in ~.pre-commit-config.yaml~
+
 #+begin_src yaml
-- repo: https://github.com/pocc/pre-commit-hooks
-  rev: v1.3.5
-  hooks:
-    - id: cppcheck
-      args: ["--error-exitcode=1"]
+minimum_pre_commit_version: "4.4.0"
+repos:
+  - repo: local
+    hooks:
+      - id: cppcheck
+        name: cppcheck
+        entry: cppcheck
+        language: unsupported
+        types_or: [c++, c]
+        args: ["--error-exitcode=1"]
 #+end_src
-Which leaves one dependent on an external repo. This can be rewritten as:
-#+begin_src yaml
-- repo: local
-  hooks:
-    - id: cppcheck
-      name: cppcheck
-      entry: cppcheck
-      language: system
-      types_or: [c++, c]
-      args: ["--error-exitcode=1"]
-#+end_src
-With this local setup, it is necessary to adjust the CI configuration:
+
+The somewhat ominous [[https://pre-commit.com/#unsupported][~unsupported~]] is what was called ~system~. I am
+responsible for providing ~cppcheck~ on ~PATH~. In particular, if I have a
+~conda-lock.yml~ for ~linux-64~ I need to put /both/ ~pre-commit~ and
+~cppcheck~ in the environment I lock.
+
 #+begin_src yaml
 name: pre-commit
-on:
-  pull_request:
-  push:
-    branches: [main]
+on: [pull_request, push]
+permissions:
+  contents: read
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: Install Conda environment
-      # Using a lock file is optional but heavily recommended
-      uses: mamba-org/setup-micromamba@v1
-      with:
-        environment-file: conda-lock.yml
-        environment-name: ci
-    - name: Run precommit
-      shell: bash -l {0}
-      run: |
-        pipx run pre-commit run -a
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v3
+        with:
+          environment-file: conda-lock.yml
+          environment-name: ci
+      - name: Run the hooks
+        shell: bash -el {0}
+        run: pre-commit run --all-files
 #+end_src
-This ensures the ~pre-commit~ action is executed within the ~conda~ environment,
-which is assumed to have ~pipx~ and the dependencies present.
+
+The [[https://github.com/mamba-org/setup-micromamba#about-login-shells][login shell]] is fairly important here. Locally, in the same
+environment, ~pre-commit run cppcheck --all-files~ runs just this hook.
 ** DONE ~precommit~ selections :regex:precommit:
 CLOSED: [2025-07-26 Sat 19:59]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: precommit-selections
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-~pre-commit~ accepts ~exclude~ keys which take ~python~ [[https://pre-commit.com/#regular-expressions][regular expressions]],
-typically designed with [[https://regex101.com/][regex101]]. For example:
+~pre-commit~ accepts ~exclude~ keys which take ~python~
+[[https://pre-commit.com/#regular-expressions][regular expressions]]. Here I want to leave the vendored code under
+~thirdparty~ and copies of ~xtb.h~ alone. With ~clang-format~ on ~PATH~
+and ~pre-commit~ 4.4 or later my ~.pre-commit-config.yaml~ reads
+
 #+begin_src yaml
 exclude: |
-  (?x)(
-  thirdparty| # vendored
-  xtb.h| # vendored
+  (?x)(^|/)(
+    thirdparty/ |  # vendored directory
+    xtb\.h$        # vendored header
   )
-- id: clang-format
-  name: clang-format
-  entry: clang-format
-  language: system
-  types_or: [c, c++, cuda]
-  args: ["-fallback-style=none", "-style=file", "-i"]
+repos:
+  - repo: local
+    hooks:
+      - id: clang-format
+        name: clang-format
+        entry: clang-format
+        language: unsupported
+        types_or: [c, c++, cuda]
+        args: ["-fallback-style=none", "-style=file", "-i"]
 #+end_src
-While it is especially useful for tools which don't have ignore flags, as a
-convention:
-- Use a globally defined ~exclude~
-  + Explain the exclusion with a comment
-- Fine-tune with per-hook ~types_or~ (or even ~files~)
-  + Additional ~exclude~ keys may be used as well
+
+Note the conspicuous absence of a ~|~ after ~xtb\.h$~. I had one there.
+The last alternative then matches the empty string at the start of
+/every/ filename. It is fairly easy to get ~clang-format~ to agree with
+one's formatting this way.
+
+~src/xtb.h~ and ~thirdparty/foo.cpp~ are excluded. ~src/xtbXh~ does not
+match the expression and ~src/xtb.cpp~ is passed to the hook. I keep the
+exclusions common to all the hooks at the top and use ~files~, ~types_or~
+or an additional ~exclude~ on the [[https://rgoswami.me/snippets/local-precommit-dependencies/][individual hook]].
 ** DRAFT C++ ~precommit~ hooks :regex:cpp:precommit:
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: precommit-cpp
