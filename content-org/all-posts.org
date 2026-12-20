@@ -5145,23 +5145,16 @@ in pkgs.mkShell {
 #+END_SRC
 Often we will describe variables in the let section in favor of cluttering the actual function call itself.
 ** Overriding Global Packages
-For overriding global packages, it is best to leverage the ~config.nix~ (which is commonly in ~$HOME/.config/nixpkgs/config.nix~) file instead of the current environment, though it could be managed in a per-project setup as well. Consider the case where we need to disable tests for a particular packages, say ~libuv~.
-#+caption: A sample ~config.nix~ file
-#+BEGIN_SRC nix
-{
-  packageOverrides = pkgs:
-    with pkgs; {
-      libuv = libuv.overrideAttrs (oldAttrs: {
-        doCheck = false;
-        doInstallCheck = false;
-      });
-    };
-}
-#+END_SRC
+I have a ~config.nix~ under ~$HOME/.config/nixpkgs/~. I could, for
+instance, change the editor used by ~git~ in all my shells. This would
+be a trifle difficult for someone attending a workshop to reproduce!
+For a project I prefer to put the override in the file I hand out.
+There is a [[/snippets/nix-collection-overwrite-attrs/][short example with Doxygen]].
+
 ** Python Dependencies
 As R dependency management has been covered [[Nix with R and devtools][in an earlier post]], we will focus on the management of ~python~ environments.
 *** Generic Environments
-We can define existing packages as follows (and can check for existence with ~nox~) using the ~let..in~ syntax.
+A small example, with whichever Python 3 the selected ~nixpkgs~ comes with.
 #+caption: Shell with basic ~python~ environment
 #+BEGIN_SRC nix
 let
@@ -5170,7 +5163,7 @@ let
   pkgs = import sources.nixpkgs { };
   inherit (pkgs.lib) optional optionals;
   # Python
-  pythonEnv = pkgs.python38.withPackages (ps: with ps;[
+  pythonEnv = pkgs.python3.withPackages (ps: with ps;[
     numpy
     toolz
   ]);
@@ -5195,13 +5188,13 @@ let
   pkgs = import sources.nixpkgs { };
   inherit (pkgs.lib) optional optionals;
   # Python
-  pythonEnv = pkgs.python38.withPackages (ps: with ps;[
+  pythonEnv = pkgs.python3.withPackages (ps: with ps;[
     numpy
     toolz
   ]);
   hook = ''
      export PIP_PREFIX="$(pwd)/_build/pip_packages"
-     export PYTHONPATH="$(pwd)/_build/pip_packages/lib/python3.8/site-packages:$PYTHONPATH"
+     export PYTHONPATH="$(pwd)/_build/pip_packages/${pkgs.python3.sitePackages}:$PYTHONPATH"
      export PATH="$PIP_PREFIX/bin:$PATH"
      unset SOURCE_DATE_EPOCH
   '';
@@ -5221,28 +5214,18 @@ in pkgs.mkShell {
 #+END_SRC
 *Note that* this is discouraged as we will lose the caching capabilities of nix.
 ** Non-Standard Python
-For more control over the environment, we can define it in more detail with some overlays.
-#+BEGIN_SRC nix
-let
-  python = pkgs.python38.override {
-    packageOverrides = self: super: {
-      pytest = super.pytest.overridePythonAttrs (old: rec {
-        doCheck = false;
-        doInstallCheck = false;
-      });
-    };
-  };
-  myPy = python.withPackages
-    (p: with p; [ numpy pip pytest ]);
-in pkgs.mkShell {
-  buildInputs = with pkgs; [
-    myPy
-  ];
-}
-#+END_SRC
-We have used both overriden packages and standard packages in the above formulation.
+I used Python 3.8 for the rest of this workshop. Keep the ~niv~
+pins from the lesson for the following examples. For instance,
+[[https://github.com/jameskermode/f90wrap/blob/v0.2.3/setup.py][the setup script of f90wrap 0.2.3]] imports ~numpy.distutils~. Changing
+~python38~ to ~python3~ in the last listing and hoping for the best
+makes for a fairly short exercise in debugging.
+
 *** Building Packages
-For cases where we are certain that no existing package is present (use ~nox~) we can also build them. Take ~f90wrap~ as an example, and we will use the Github version, rather than the PyPi version (the difference is in the source fetch function).
+Take ~f90wrap~ as an example. This is one entry in the
+~packageOverrides~ set of the last listing. I had managed to specify
+the version as ~0.2.3~ and fetch ~master~. The former does precisely
+nothing towards obtaining the right sources unless we actually /use/
+it in ~rev~.
 #+BEGIN_SRC nix
 f90wrap = self.buildPythonPackage rec {
   pname = "f90wrap";
@@ -5250,8 +5233,8 @@ f90wrap = self.buildPythonPackage rec {
   src = pkgs.fetchFromGitHub {
     owner = "jameskermode";
     repo = "f90wrap";
-    rev = "master";
-    sha256 = "0d06nal4xzg8vv6sjdbmg2n88a8h8df5ajam72445mhzk08yin23";
+    rev = "v${version}";
+    sha256 = "1imq7fj7s8dwqg5x6kqyf8gldkrmlmx6m4filir4qadfmi339k9g";
   };
   buildInputs = with pkgs; [ gfortran stdenv ];
   propagatedBuildInputs = with self; [
@@ -5263,8 +5246,6 @@ f90wrap = self.buildPythonPackage rec {
   preConfigure = ''
     export F90=${pkgs.gfortran}/bin/gfortran
   '';
-  doCheck = false;
-  doIstallCheck = false;
 };
 #+END_SRC
 This is quite involved, _discuss_.
@@ -5285,30 +5266,21 @@ let
   hook = ''
     # Python Stuff
      export PIP_PREFIX="$(pwd)/_build/pip_packages"
-     export PYTHONPATH="$(pwd)/_build/pip_packages/lib/python3.8/site-packages:$PYTHONPATH"
+     export PYTHONPATH="$(pwd)/_build/pip_packages/${python.sitePackages}:$PYTHONPATH"
      export PATH="$PIP_PREFIX/bin:$PATH"
      unset SOURCE_DATE_EPOCH
   '';
-  # Apparently pip needs 1980 or above
   # https://github.com/ento/elm-doc/blob/master/shell.nix
   python = pkgs."python${pythonVersion}".override {
     packageOverrides = self: super: {
-      pytest = super.pytest.overridePythonAttrs (old: rec {
-        doCheck = false;
-        doInstallCheck = false;
-      });
-      ase = super.ase.overridePythonAttrs (old: rec {
-        doCheck = false;
-        doInstallCheck = false;
-      });
       f90wrap = self.buildPythonPackage rec {
         pname = "f90wrap";
         version = "0.2.3";
         src = pkgs.fetchFromGitHub {
           owner = "jameskermode";
           repo = "f90wrap";
-          rev = "master";
-          sha256 = "0d06nal4xzg8vv6sjdbmg2n88a8h8df5ajam72445mhzk08yin23";
+          rev = "v${version}";
+          sha256 = "1imq7fj7s8dwqg5x6kqyf8gldkrmlmx6m4filir4qadfmi339k9g";
         };
         buildInputs = with pkgs; [ gfortran stdenv ];
         propagatedBuildInputs = with self; [
@@ -5320,8 +5292,6 @@ let
         preConfigure = ''
           export F90=${pkgs.gfortran}/bin/gfortran
         '';
-        doCheck = false;
-        doInstallCheck = false;
       };
     };
   };
@@ -5338,7 +5308,7 @@ in pkgs.mkShell {
     ag
     fd
 
-    # Building thigns
+    # Building things
     gcc9
     gfortran
     openblas
@@ -5403,11 +5373,11 @@ For instance, in a clean checkout of [[https://github.com/HaoZeke/haozeke.github
 nix-shell -p nodejs --run 'npm ci && npm test'
 #+end_src
 
-~nix-shell~ supplies ~node~ and ~npm~. The versions of the Javascript
+~nix-shell~ supplies ~node~ and ~npm~. The versions of the JavaScript
 packages are in the lock file. [[https://docs.npmjs.com/cli/v11/commands/npm-ci/][npm ci]] complains if the two files disagree
 and removes an existing ~node_modules~. Hence the bit about a clean
 checkout. The tests here happen to exercise, amongst other things, the
-table of contents on this site.
+order of the posts in a series.
 
 This leaves the version of ~node~ itself at the mercy of whichever
 ~nixpkgs~ I happen to have picked up. For a project I would use the
@@ -5484,16 +5454,33 @@ This has been a short introduction to working with the ~nix-shell~ ecosystem. It
 CLOSED: [2020-08-26 Wed 05:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: mach-nix-niv-python
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+BEGIN_QUOTE
 Short post on using ~mach-nix~ with ~niv~.
 #+END_QUOTE
 ** Background
-In previous posts, there was a [[A Tutorial Introduction to Nix][discussion on a ground up approach to adding packages]] which aren't on the core ~nixpkgs~ channels using GitHub or PyPi sources. However, this lacked a way to do so programmatically, and also a way to convert existing python projects.
+In previous posts, there was a [[A Tutorial Introduction to Nix][discussion on a ground up approach to adding packages]] which aren't on the core ~nixpkgs~ channels using GitHub or PyPI sources. However, this lacked a way to do so programmatically, and also a way to convert existing python projects.
+
+I would make one distinction here. In the example below I need
+~copier~ to set up the project and ~pytest~ to run the tests. I have
+very little interest in importing ~copier~ from my Python interpreter.
+With both in ~nixpkgs~ I can get away with
+
+#+begin_src bash
+nix-shell -p copier 'python3.withPackages (ps: [ ps.pytest ])'
+copier --version
+python -m pytest --version
+#+end_src
+
+The distinction is a little more obvious with [[/snippets/mach-nix-shell-env/][my mail client]].
+[[https://github.com/DavHau/mach-nix][Mach-nix is unmaintained]]. I have left the 3.1.1 example here for
+projects with the corresponding ~niv~ pins. For ~f90wrap~ in particular
+I have corrected the source and hash as in the [[A Tutorial Introduction to Nix][workshop]].
 
 ** Python Dependency Management
-This time, instead of the more pedagogical approach of building packages from PyPi or GitHub, we will use overlays and the excellent [[https://github.com/DavHau/mach-nix][mach-nix]]
+This time, instead of the more pedagogical approach of building packages from PyPI or GitHub, we will use overlays and the excellent [[https://github.com/DavHau/mach-nix][mach-nix]]
  to speed up the process. We will continue to use [[https://github.com/nmattia/niv][niv]].
  #+BEGIN_SRC bash
 niv init
@@ -5537,7 +5524,7 @@ in pkgs.mkShell { buildInputs = with pkgs; [ customPython ]; }
 Note that we have essentially written out a ~requirements.txt~ and can actually pass a path there instead as well. The key point to make it work with ~niv~ is the ~pkgs~ parameter. To use the older method of overriding parts of the setup, we can use the ~overrides_pre~ hook as shown below:
 #+BEGIN_SRC nix
 let
-  sources = import ./prjSource/nix/sources.nix;
+  sources = import ./nix/sources.nix;
   pkgs = import sources.nixpkgs { };
   inherit (pkgs.lib) optional optionals;
   mach-nix = import (builtins.fetchGit {
@@ -5565,18 +5552,15 @@ let
     };
     overrides_pre = [
       (pythonSelf: pythonSuper: {
-        pytest = pythonSuper.pytest.overrideAttrs (oldAttrs: {
-          doCheck = false;
-          doInstallCheck = false;
-        });
+
         f90wrap = pythonSelf.buildPythonPackage rec {
           pname = "f90wrap";
           version = "0.2.3";
           src = pkgs.fetchFromGitHub {
             owner = "jameskermode";
             repo = "f90wrap";
-            rev = "master";
-            sha256 = "0d06nal4xzg8vv6sjdbmg2n88a8h8df5ajam72445mhzk08yin23";
+            rev = "v${version}";
+            sha256 = "1imq7fj7s8dwqg5x6kqyf8gldkrmlmx6m4filir4qadfmi339k9g";
           };
           buildInputs = with pkgs; [ gfortran stdenv ];
           propagatedBuildInputs = with pythonSelf; [
@@ -5588,8 +5572,6 @@ let
           preConfigure = ''
             export F90=${pkgs.gfortran}/bin/gfortran
           '';
-          doCheck = false;
-          doIstallCheck = false;
         };
       })
     ];
@@ -5600,7 +5582,11 @@ in pkgs.mkShell { buildInputs = with pkgs; [ customPython ]; }
 
 We can also pull in overrides from ~poetry2nix~ with ~overrides_post~ as [[https://github.com/DavHau/mach-nix/blob/master/examples.md][described here]].
 ** Conclusion
-With the completion of this final remaining hurdle, ~nix~ is now fully realized as a ~python~ management system. At this point the "only" thing remaining is to find an optimal way of using ~nix~ for setting up re-usable data science and scientific computing projects.
+
+I had optimistically concluded that this took care of Python environment
+management. For a package which calls a Fortran compiler during the build
+there is quite a bit more to the environment than is to be found in a
+~requirements.txt~ file. See for instance the [[/posts/numpy-meson-f2py/][Meson example]].
 
 * DONE Local Nix without Root :@programming:workflow:projects:hpc:nix:tools:
 CLOSED: [2020-09-07 Mon 18:30]
