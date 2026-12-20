@@ -24,16 +24,13 @@ For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the
 * Materials
 The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
 Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
-This post covers the following exercise questions:
-- [X] Chapter 2
-  - [X] Easy {1,2,3,4}
-  - [X] Medium {1,2,4}
-- [X] Chapter 3
-  - [X] Easy {1,2,3,4,5}
-  - [X] Medium {1,2,3,4,6}
-- [X] Chapter 4
-  - [X] Easy {1,2,3,4,5}
-  - [X] Medium {1,2,3,4,5,6,7}
+
+I have worked through the following exercises.
+
+- [[Chapter II: Small Worlds and Large Worlds][Chapter 2]] (2E1--2E4, 2M1--2M2, 2M4)
+- [[Chapter III: Sampling the Imaginary][Chapter 3]] (3E1--3E5, 3M1--3M4, 3M6)
+- [[Chapter IV: Geocentric Models][Chapter 4]] (4E1--4E5, 4M1--4M7)
+
 ** Packages
 :PROPERTIES:
  :header-args: :R :cache no :exports code :results none
@@ -62,7 +59,7 @@ theme_set(theme_grey(base_size=24))
    :END:
 
 Which of the expressions below correspond to the statement: /the
-probability of rain on Monday?
+probability of rain on Monday/?
 
 1. Pr(rain)
 2. Pr(rain|Monday)
@@ -75,14 +72,12 @@ We can read each of these sentences as follows:
 - Pr(Monday|rain) :: Probability of being a Monday given that it rains
 - Pr(rain,Monday)/Pr(Monday) :: Compound statement
 
-We further note that we can express the joint probability of 4. to be equivalent to the probability written in 2.
+It helps to write $R$ for rain and $M$ for Monday. I have restricted
+myself to Mondays. Of these how many were rainy?
 
-#+BEGIN_EXPORT latex
-\begin{align}
-\frac{\mathrm{Pr(rain,Monday)}}{\mathrm{Pr(Monday)}} = \frac{\mathrm{Pr(rain|Monday)\times Pr(Monday)}}{\mathrm{Pr(Monday)}}=\mathrm{Pr(rain|Monday)}                                         
-\end{align}
-#+END_EXPORT
-
+\[
+ \Pr(R\mid M) = \frac{\Pr(R,M)}{\Pr(M)}.
+\]
 
 Hence the correct solutions are *options 2 and 4*.
 *** 2E2
@@ -102,15 +97,9 @@ Which of the following statements corresponds to the expression:
 :PROPERTIES:
 :CUSTOM_ID: solution-2e2
 :END:
-Using the same logic as described previously we note that the sentences
-correspond to the following formulations:
-
-- Pr(rain,Monday) :: The probability of rain on Monday.
-- Pr(rain|Monday) :: The probability of rain, given that it is Monday.
-- Pr(Monday|rain) :: The probability that it is Monday, given that it is raining.
-- Pr(Monday,rain) :: The probability that it is Monday and that it is raining.
-
-  Hence *only option 3* is correct.
+Here I am counting Mondays amongst the rainy days. Hence *option 3*.
+I find /rain on Monday/ particularly unhelpful in this context. In 2E1
+I took it to mean option 2 here.
 
 *** 2E3
    :PROPERTIES:
@@ -131,25 +120,18 @@ probability that it is Monday, given that it is raining?/
 :CUSTOM_ID: solution-2e3
 :END:
 
-We will simplify these slightly.
-
-#+BEGIN_EXPORT latex
-\[
-Pr(rain|Monday)Pr(Monday) = Pr(rain|Monday)\times Pr(Monday)\times Pr(Monday)
-\]
+Option 3 gives me the fraction of days on which it rains /and/ it is a
+Monday. I can count these days either way.
 
 \[
-\begin{split}
-\frac{Pr(rain|Monday)Pr(Monday)}{Pr(rain)} &= \frac{Pr(rain,Monday)\times Pr(Monday)}{Pr(Monday)×Pr(rain)} \\ &=\frac{Pr(rain,Monday)}{Pr(rain)}=Pr(Monday|rain)
-\end{split}
+\begin{aligned}
+ \Pr(R\mid M)\Pr(M) &= \Pr(R,M) \\
+                    &= \Pr(M\mid R)\Pr(R).
+\end{aligned}
 \]
 
-\[
-\begin{split}
-\frac{Pr(Monday|rain)×Pr(rain)}{Pr(Monday)} &= \left[\frac{Pr(Monday,rain)}{Pr(rain)}\right]×\left[\frac{Pr(rain)}{Pr(Monday)}\right] \\ &=\frac{Pr(Monday,rain)}{Pr(Monday)}=Pr(rain|Monday)
-\end{split}
-\]
-#+END_EXPORT
+Divide by the fraction of rainy days and I have option 4. In option 5
+I have done precisely the opposite and recovered the answer to 2E1.
 
 Hence the correct solutions are *options 1 and 4*.
 
@@ -171,20 +153,17 @@ it mean to say "the probability of water is 0.7"?
 :PROPERTIES:
 :CUSTOM_ID: solution-2e4
 :END:
-The de Finetti school of thought subscribed to the belief that all processes
-were deterministic and therefore did not have any inherent probabilitic
-interpretation. With this framework, uncertainty did not have any physical
-realization, and so the random effects of a process could be accounted for
-entirely in terms of aleatoric and epistemic uncertainity without needing to
-consider the fact that in some processes (not discovered then) like quantum
-mechanics, random effects are part of the physical system, and are not due to a
-lack of information. Under this assumption, the entirity of probability is
-simply an numerical artifact with which the lack of information about a process
-could be expressed. Thus the statement "the probability of water is 0.7" would
-mean that the observable is 0.7, i.e., it would express the partial knowledge of
-the observer, and not have any bearing on the (presumably fully deterministic)
-underlying process which is a (presumed) exact function of angular momentum, and
-other exact classical properties.
+I can of course find out what is under my finger by looking at the
+globe. What becomes of the 0.7 the moment I do so?
+
+The globe is quite unaffected by my looking at it. My information about
+this particular toss has changed. For the next toss, assuming I am as
+inept at aiming for a continent as before, I would still use 0.7.
+There are two things being conflated here. One is the fraction of the
+surface covered by water. The other is my probability of landing up on
+water. To equate the two I have also assumed that I sample the surface
+uniformly.[fn:: See the discussion of [[https://plato.stanford.edu/entries/probability-interpret/][subjective probability]] in the Stanford
+Encyclopedia of Philosophy.]
 
 ** Questions of Medium Complexity (Ch2)
 *** 2M1
@@ -861,15 +840,13 @@ was narrow enough.
 
 In the model definition below, which line is the likelihood?
 
-#+BEGIN_EXPORT latex
 \[
 \begin{aligned}
 y_i &\sim \mathrm{Normal}(\mu, \sigma) \\
 \mu &\sim \mathrm{Normal}(0, 10) \\
-\sigma &\sim \mathrm{Exponential}
+\sigma &\sim \mathrm{Exponential}(1)
 \end{aligned}
 \]
-#+END_EXPORT
 
 **** Solution
 :PROPERTIES:
@@ -906,9 +883,25 @@ Bayes' theorem that includes the proper likelihood and priors.
 :CUSTOM_ID: solution-4e3
 :END:
 
-The appropriate form of Bayes' theorem in this case is:
+I have $n$ measurements and only one $\mu$ and $\sigma$. Consequently
+there are $n$ terms in the likelihood and one each for the two priors.
+Writing $L$ for the likelihood and $q$ for the unnormalised posterior,
 
-$$ \mathrm(Pr)(\mu,\sigma|y)=\frac{\mathrm{Normal}(y|\mu,\sigma)\mathrm{Normal}(\mu|0,10)\mathrm{Exponential}(\sigma|1)}{\int\int \mathrm{Normal}(y|\mu,\sigma)\mathrm{Normal}(\mu|0,10)\mathrm{Exponential}(\sigma|1)d\mu d\sigma} $$
+\[
+\begin{aligned}
+ L(\mu,\sigma) &= \prod_{i=1}^n \mathcal{N}(y_i\mid\mu,\sigma) \\
+ q(\mu,\sigma) &= L(\mu,\sigma)\,\mathcal{N}(\mu\mid0,10) \\
+               &\quad{}\times\mathrm{Exponential}(\sigma\mid1).
+\end{aligned}
+\]
+
+All that remains is to normalise this over the two parameters.
+
+\[
+ p(\mu,\sigma\mid y) =
+ \frac{q(\mu,\sigma)}
+ {\displaystyle\int_0^\infty\!\int_{-\infty}^\infty q(u,s)\,du\,ds}.
+\]
 
 *** 4E4
    :PROPERTIES:
@@ -917,17 +910,15 @@ $$ \mathrm(Pr)(\mu,\sigma|y)=\frac{\mathrm{Normal}(y|\mu,\sigma)\mathrm{Normal}(
 
 In the model definition below, which line is the linear model?
 
-#+BEGIN_EXPORT latex
 \[
 \begin{aligned}
-y_i &\sim \mathrm{Normal}(\mu, \sigma) \\
+y_i &\sim \mathrm{Normal}(\mu_i, \sigma) \\
 \mu_i &= \alpha + \beta x_i \\
 \alpha &\sim \mathrm{Normal}(0, 10) \\
 \beta &\sim \mathrm{Normal}(0, 1) \\
 \sigma &\sim \mathrm{Exponential}(2)
 \end{aligned}
 \]
-#+END_EXPORT
 
 **** Solution
 :PROPERTIES:
@@ -949,10 +940,10 @@ posterior distribution?
 :PROPERTIES:
 :CUSTOM_ID: solution-4e5
 :END:
-The model defined has three independent parameters for the posterior
-distribution, which are $\alpha$, $\beta$ and $\sigma$. Though $\mu$ is a
-parameter, it is defined in terms of $\alpha$, $\beta$ and $x$ so will not be
-considered to be a parameter for the posterior.
+Three, $\alpha$, $\beta$ and $\sigma$. Given a draw of the first two I
+can work out all the $\mu_i$'s. Incidentally the independence of the
+priors says very little about the correlation between the intercept and
+slope in the posterior. See [[#m7][4M7]] below.
 
 ** Questions of Medium Complexity (Ch4)
 *** 4M1
@@ -963,7 +954,6 @@ considered to be a parameter for the posterior.
 For the model definition below, simulate observed $y$ values from the
 prior (not the posterior).
 
-#+BEGIN_EXPORT latex
 \[
 \begin{aligned}
 y_i &\sim \mathrm{Normal}(\mu, \sigma) \\
@@ -971,7 +961,6 @@ y_i &\sim \mathrm{Normal}(\mu, \sigma) \\
 \sigma &\sim \mathrm{Exponential}(1)
 \end{aligned}
 \]
-#+END_EXPORT
 
 **** Solution
 :PROPERTIES:
@@ -1019,33 +1008,41 @@ ex4m2<-alist(
    :CUSTOM_ID: m3-1
    :END:
 
-Translate the =quap= model formula below into a mathematical model
-definition
+The model to translate in 4M3 has the following =quap= specification.
+
+#+begin_src R :exports code
+alist(y ~ dnorm(mu, sigma),
+      mu <- a + b*x,
+      a ~ dnorm(0, 10),
+      b ~ dunif(0, 1),
+      sigma ~ dexp(1))
+#+end_src
 
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-4m3
 :END:
-The model defined can be expressed mathematically as:
-#+BEGIN_EXPORT latex
+I have used $\alpha$ and $\beta$ for ~a~ and ~b~. It is rather easy
+to read ~dunif~ as ~dnorm~ here, in which case one also allows for
+negative slopes.
+
 \[
 \begin{aligned}
-y_{i} &\sim \mathrm{Normal}(\mu, \sigma) \\
+y_{i} &\sim \mathrm{Normal}(\mu_i, \sigma) \\
 \mu_i &= \alpha + \beta x_i \\
 \alpha &\sim \mathrm{Normal}(0, 10) \\
-\beta &\sim \mathrm{Normal}(0, 1) \\
-\sigma &\sim \mathrm{Exponential}(1)                          
+\beta &\sim \mathrm{Uniform}(0, 1) \\
+\sigma &\sim \mathrm{Exponential}(1)
 \end{aligned}
 \]
-#+END_EXPORT
 
 *** 4M4
    :PROPERTIES:
    :CUSTOM_ID: m4-2
    :END:
 
-A sample of students is measured for height each year for 3y ears. After
-the third year,you want to fit a linear regression predicting height
+A sample of students is measured for height each year for 3 years. After
+the third year, you want to fit a linear regression predicting height
 using year as a predictor. Write down the mathematical model definition
 for this regression, using any variable names and priors you choose. Be
 prepared to defend your choice of priors.
@@ -1055,33 +1052,29 @@ prepared to defend your choice of priors.
 :CUSTOM_ID: solution-4m4
 :END:
 Let us first declare a model.
-#+BEGIN_EXPORT latex
+
 \[
 \begin{aligned}
 h_{ij} &\sim \mathrm{Normal}(\mu_{ij}, \sigma) \\
 \mu_{ij} &= \alpha + \beta x_{j} \\
 \alpha &\sim \mathrm{Normal}(100, 8) \\
-\beta &\sim \mathrm{Log-Normal}(0, 2) \\                                                                       
+\beta &\sim \mathrm{Log-Normal}(0, 2) \\
 \sigma &\sim \mathrm{Exponential}(1)
 \end{aligned}
 \]
-#+END_EXPORT
-Where the double subscript is meant to indicate that the data is obtained both per year and per student. That is, we have:
-- $y_{ij}$ is the *height* of each student each year
-- $x_{j}$ is the "reduced" year, that is the difference between a particular year and the average sample year
 
-The prior distributions are not too complicated. Since the distribution of males
-and females in the student population is missing, as is information on the age
-distribution, we will set a conservative lower value of 120 centimeters, based
-on the understanding that the students have at-least 3 years in school, so they
-are growing, so we assume students grow around 8 centimeters every year.
+Here $h_{ij}$ is the height in cm of student $i$ in year $j$. I have
+taken $x_j=j-1.5$ for $j=1,2,3$. This puts the intercept halfway between
+the first and second measurements. To centre the years I would have to
+subtract 2.
 
-The distribution for beta is a log-normal distribution to ensure that we do not
-sample negative values which might arise from sampling a Gaussian. This is due
-to the assumption that the students grow every year.
-
-Following the procedures of the chapter, we will visualize realizations from the
-prior.
+My choice of a prior for the intercept presupposes a particularly short
+class of students. I have also insisted that the slope be positive. How
+much of a restriction is this in practice? With ~rlnorm~ the arguments
+are the mean and standard deviation of the /logarithm/.[fn:: See
+[[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Lognormal.html][the R documentation]].] The median growth in this case is 1 cm a year,
+the mean is $\exp(2)$ or about 7.4 cm. The discrepancy is worth keeping
+in mind when looking at the plots.
 
 #+BEGIN_SRC R
 nDraws<-50
@@ -1092,14 +1085,19 @@ sigmaPrior<-rexp(nDraws,1)
 
 #+RESULTS:
 
-We will express our yearly function:
+For each draw I can simulate three measurements.
 #+BEGIN_SRC R
 genYr<- function(x,yr) {rnorm(1,a[x]+b[x]*(yr-1.5),sigmaPrior[x])}
 #+END_SRC
 
 #+RESULTS:
 
-Now we will assume a class size of 35 for our priors.
+I have labelled 36 of these draws by student. There is a slight
+sleight of hand here. I have drawn a /different/ intercept, slope and
+standard deviation for each of them. These are 36 possible regression
+lines. For a class of 36 sharing the regression above I would fix the
+draw and sample 36 heights at each value of ~yr~. The distinction also
+applies to the plots for 4M5 and 4M6.
 
 #+BEGIN_SRC R
 testDat<-tibble(student=1:36)
@@ -1165,20 +1163,26 @@ this information lead you to change your choice of priors? How?
 :PROPERTIES:
 :CUSTOM_ID: solution-4m5
 :END:
-Since we have incorporated a LogNormal term, we do not need to change our choice
-of prior. However, the parameters of our previous model did include some heights decreasing, so we will modify the LogNormal distribution on beta. Recall that we would like to see around 7 centimeters of growth, so our mean should be exp(1+2/2) which is around 7. 
+I had assumed a positive slope to begin with. How then did a few of
+my students manage to shrink? Each call to ~genYr~ samples a fresh
+residual. The restriction is on the /mean/ height.
 
-#+BEGIN_EXPORT latex
+For the plot below I changed ~meanlog~ to 1, leaving ~sdlog~ at 2.
+This is a fairly spectacular overcorrection. The mean growth is
+$\exp(1+2^2/2)$, i.e. about 20 cm a year. For a mean of 7 cm I would
+set ~meanlog~ to ~log(7) - sdlog^2/2~. I would also have another look
+at that standard deviation.
+
 \[
 \begin{aligned}
 h_{ij} &\sim \mathrm{Normal}(\mu_{ij}, \sigma) \\
 \mu_{ij} &= \alpha + \beta x_{j} \\
 \alpha &\sim \mathrm{Normal}(100, 8) \\
-\beta &\sim \mathrm{Log-Normal}(1, 2) \\                                                                       
+\beta &\sim \mathrm{Log-Normal}(1, 2) \\
 \sigma &\sim \mathrm{Exponential}(1)
 \end{aligned}
 \]
-#+END_EXPORT
+
 
 Simulating draws as before.
 
@@ -1222,27 +1226,27 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% gg
    :END:
 
 Now suppose I tell you that the variance among heights for students of
-the same age is never more than 64cm. How does this lead you to revise
+the same age is never more than 64 square cm. How does this lead you to revise
 your priors?
 
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-4m6
 :END:
-This information will change the variance term in our model. We will incorporate
-this into our model by using a uniform distribution for sigma.
-The new model is then:
-#+BEGIN_EXPORT latex
+A bound of 64 on the variance gives me a bound of 8 cm on the
+standard deviation. I have taken the rather unimaginative route of
+putting a uniform prior on $\sigma$ between 0 and 8.
+
 \[
 \begin{aligned}
 h_{ij} &\sim \mathrm{Normal}(\mu_{ij}, \sigma) \\
 \mu_{ij} &= \alpha + \beta x_{j} \\
 \alpha &\sim \mathrm{Normal}(100, 8) \\
-\beta &\sim \mathrm{Log-Normal}(1, 2) \\                                                                       
+\beta &\sim \mathrm{Log-Normal}(1, 2) \\
 \sigma &\sim \mathrm{Uniform}(0,8)
-\end{aligned}      
+\end{aligned}
 \]
-#+END_EXPORT
+
 
 Simulating draws as before.
 
@@ -1301,7 +1305,10 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% mu
 #+RESULTS:
 #+ATTR_HTML: :alt One simulated student grows more between years one and two than between years two and three.
 [[file:img/4m6tryHeightYear.png]]
-This is now much more reasonable.
+There is a catch. The bound applies to the variation about /one/
+regression line. It does very little to the spread across the lines
+in the figure, since I have retained the rather extravagant prior on
+the slope.
 *** 4M7
    :PROPERTIES:
    :CUSTOM_ID: m7
@@ -1368,9 +1375,8 @@ m43b %>% precis %>% toOrg
 | b         | 0.891112682994587 | 0.0416750085549524 | 0.824507970215838 | 0.957717395773337 |
 | sigma     |  5.06263423083996 |  0.190299406826185 |  4.75849902431897 |  5.36676943736095 |
 
-Thus we note that the slope is the same, while the intercept changes. Now we
-need to check the covariances. We will convert from the variable covariance
-scale to the correlation matrix.
+The slopes are quite close (0.90 and 0.89). The two intercepts differ
+by all of 40 cm. It is instructive to look at the correlations.
 
 #+BEGIN_SRC R
 m43b %>% vcov %>% cov2cor %>% round(.,2)
@@ -1413,8 +1419,15 @@ m43b %>% pairs
 #+ATTR_HTML: :alt The intercept and slope lie along a narrow diagonal, with a correlation of about −0.99.
 [[file:img/4m7NewM.png]]
 
-This indicates that the scaling of the variables leads to a completely different
-model in terms of the parameter relationships, in-spite of the fact that the
-models have almost the same posterior predictions.
+What is the height of an adult of weight zero? This rather silly
+question is what I have asked of the intercept in ~m43b~. Increasing
+the slope a little requires a compensating decrease in the intercept
+to fit the same data.
+
+Writing out $a+b(x-\bar{x})$ gives me $(a-b\bar{x})+bx$. I can get
+/identical/ predictions by making this substitution for each draw.
+I have instead fitted the second model with the same prior on ~a~.
+That prior is on the height at two very different weights, which also
+explains why the agreement need not be exact.
 
 [fn:whatyear] Summer of 2020
