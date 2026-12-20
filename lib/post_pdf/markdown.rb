@@ -44,6 +44,7 @@ module PostPdf
       | \\{1,2}\[.+?\\{1,2}\]
       | \\{1,2}\(.+?\\{1,2}\)
       | \$\$.+?\$\$
+      | (?<definition>^\[\^fn:[\w-]+\]:)
       | (?<note>\[\^fn:[\w-]+\])
       | (?<refs>^<div\b[^>]*\bclass="(?:references\b[^"]*|csl-entry)"[^>]*>)
     /mx
@@ -56,6 +57,8 @@ module PostPdf
       body = text.gsub(TOKENS) do |token|
         match = Regexp.last_match
         next token if match[:code]
+        # A definition following an indented line needs a paragraph break.
+        next "\n" + token.sub("[^fn:", "[^org-fn-") if match[:definition]
         next token.sub("[^fn:", "[^org-fn-") if match[:note]
         next token.sub(/>\z/, ' markdown="block">') if match[:refs]
 
