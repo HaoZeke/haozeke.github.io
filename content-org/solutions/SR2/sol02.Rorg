@@ -5,6 +5,9 @@
 #+options: todo:nil
 
 #+hugo_base_dir: ../../../
+#+hugo_front_matter_format: yaml
+#+hugo_auto_set_lastmod: nil
+#+hugo_lastmod: 2026-12-20
 #+hugo_section: ./posts
 #+export_file_name: sr2-ch5-ch6-ch7
 #+hugo_custom_front_matter: :toc true :comments true :link-citations true
@@ -13,14 +16,14 @@
 #+hugo_draft: false
 #+bibliography: ../../biblio/refs.bib
 
-#+PROPERTY: header-args:R :session oneR :results output :exports both :cache yes
+#+PROPERTY: header-args:R :eval never-export :session oneR :results output :exports both :cache yes
 #+BEGIN_QUOTE
-Setup details [[https://rgoswami.me/posts/rethinking-r-nix/][are described here]], and the meta-post about these solutions [[https://rgoswami.me/posts/some-sol-sr2/][is here]].
+For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the chapter index]]. I have also written up [[https://rgoswami.me/posts/rethinking-r-nix/][my setup for R and Stan]].
 #+END_QUOTE
 
 * Materials
-The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summmer course]][fn:whatyear] is based off of [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
-Statistical Rethinking]] by [[https://twitter.com/rlmcelreath][Richard McElreath]].
+The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
+Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
 This post covers the following exercise questions:
 - [X] Chapter 5
   - [X] E{1,2,3,4}
@@ -69,6 +72,9 @@ Write down a multiple regression to evaluate the claim: /Animal diversity is
 linearly related to latitude, but only after controlling for plant diversity/.
 You just need to write down the model definition.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5e2
+:END:
 Without any further information, we can simply write a model for diversity as:
 
 $$D_{A}\sim\mathrm{Log-Normal}(μᵢ,σ)$$
@@ -89,6 +95,9 @@ Further details would be relegated to the choice of priors instead of the model.
 *** DONE 5E3
 Write down a multiple regression to evaluate the claim: /Neither amount of funding nor size of laboratory is by itself a good predictor of time to PhD degree; but together these variables are both positively associated with time to degree/. Write down the model definition and indicate which side of zero each slope parameter should be on.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5e3
+:END:
 Without considering priors, we would like to write a linear model with two
 variables, funding and the lab size. To allow for extensions later regarding the
 type of funding, we will use "money" and "time" as inputs for the model. Again,
@@ -112,6 +121,9 @@ Suppose you have a single categorical predictor with 4 levels (unique values), l
 4. $μᵢ=α_{A}Aᵢ+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$
 5. $μᵢ=α(1-Bᵢ-Cᵢ-Dᵢ)+α_{B}Bᵢ+α_{C}Cᵢ+α_{D}Dᵢ$
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5e4
+:END:
 Without the priors, it is difficult to infer much from these models. For the
 rest of the answer to make sense, we can assume indifferent priors, and enough
 data to overwhelm our priors (i.e., they are weakly informative).
@@ -132,6 +144,9 @@ Thus we can infer that of the models, after fitting, only *option two* will have
 *** HOLD 5M1
 Invent your own example of a spurious correlation. An outcome variable should be correlated with both predictor variables. But when both predictors are entered in the same model, the correlation between the outcome and one of the predictors should mostly vanish (or at least be greatly reduced).
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5m1
+:END:
 For this example, consider the total potential energy of a molecular system. We will recall that this can be written as follows:
 $$ E_{total}=E_{electrostatics}+E_{1B}+E_{2B} + \cdots$$
 Where the $B$ terms indicate the correction terms. When predicting the total
@@ -151,12 +166,18 @@ Another possible example is from textcite:wainerMostDangerousEquation, where the
 *** HOLD 5M2
 Invent your own example of a masked relationship. An outcome variable should be correlated with both predictor variables, but in opposite directions. And the two predictor variables should be correlated with one another.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5m2
+:END:
 Let us consider a simple case of student completion rate based on the influences of college tuition and faculty members. Assuming that college tuition is negatively correlated, and the number of faculty is positively correlated. However, since there are more wealthy people who can afford college, a chosen sample may show a spurious where examining either variable shows a weak correlation with completion rate, due to the positive association in the wealthy population.
 
 It is important to note that masked relationships usually arise when the population is incorrectly sampled.
 *** DONE 5M3
 It is sometimes observed that the best predictor of fire risk is the presence of firefighters-States and localities with many firefighters also have more fires. Presumably firefighters do not /cause/ fires. Nevertheless, this is not a  spurious correlation. Instead fires cause firefighters. Consider the same reversal of causal inferences in the context of the divorce and marriage data. How might a high divorce rate cause a higher marriage rate? Can you think of a way to evaluate this relationship, using multiple regression?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5m3
+:END:
 The example given simply allows for the inference that areas with a higher
 incidence of fires do tend to allocated more money and resources to prevent
 them, hence the observed larger number of firefighters. Similarly, a reversal of
@@ -178,6 +199,9 @@ Where:
 One way to reason through multiple causation hypotheses is to imagine detailed mechanisms through which predictor variables may influence outcomes. For example, it is sometimes argued that the price of gasoline (predictor variable) is positively associated with lower obesity rates (outcome variable). However, there are at least two important mechanisms by which the price of gas could reduce obesity. First, it could lead to less driving and therefore more exercise. Second, it could lead to less driving, which leads to less eating out, which leads to less consumption of huge restaurant meals. Can you outline one or more multiple regressions that address these two mechanisms? Assume you can have any predictor data you need.
 
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-5m5
+:END:
 We adopt the following notation:
 - $P$ is price (predictor)
 - $O$ is obesity (outcome)
@@ -226,6 +250,9 @@ Now we can start working our way through the set of regressions by the most basi
 *** DONE 6E1
 List three mechanisms by which multiple regression can produce false inferences about causal effects.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6e1
+:END:
 As per chapter five and six, we have three mechanisms:
 - Confounding :: Where there exists an additional variable which influences exposure and outcome values
 - Multicollinearity :: Strong associations between two or more predictor variables, which will cause the posterior distribution to suggest that none of variables are associated with the outcome even if they all actually are
@@ -234,12 +261,18 @@ As per chapter five and six, we have three mechanisms:
 *** HOLD 6E2
 For one of the mechanisms in the previous problem, provide an example of your choice, perhaps from your own research.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6e2
+:END:
 One of the core tenets of the field of computational chemistry is the act of fitting empirical potential models to more accurate potential data (or even experiments).
 - Multicollinearity :: When dealing with decreasing effects, then using strongly correlated variables (like distance and effective distance measures like centeroid densities) cause the overall model to suggest that none of the measures are useful
 - Post-treatment variables :: Often while finding minima and saddle points on a potential energy surface, adding information of the existing minima values will impede training a model which actually fits to the whole potential energy surface instead of being concentrated around the known minima
 *** DONE 6E3
 List the four elemental confounds. Can you explain the conditional dependencies of each?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6e3
+:END:
 The four elemental confounds are enumerated in Figure [[fig:fourElem]].
 
 #+name: fig:fourElem
@@ -259,6 +292,9 @@ In symbolic notation, we can express this as:
 *** DONE 6E4
 How is a biased sample like conditioning on a collider? Think of the example at the open of the chapter.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6e4
+:END:
 Recall that the biased sample in the introduction to the chapter was:
 #+BEGIN_QUOTE
 It seems like the most newsworthy scientific studies are the least trustworthy.
@@ -285,6 +321,9 @@ In essence the association in the sub-samples is not the same as the total sampl
 *** DONE 6M1
 Modify the DAG on page $186$ to include the variable $V$, an unobserved cause of $C$ and $Y:C\gets V \to Y$. Reanalyze the DAG. How many paths connect $X$ to $Y$? Which must be closed? Which variables should you condition on now?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6m1
+:END:
 Let us outline this DAG.
 #+BEGIN_SRC R
 dag6m1<- dagitty("dag{
@@ -334,6 +373,9 @@ will confound paths.
 *** DONE 6M2
 Sometimes in order to avoid multicollinearity, people inspect pairwise correlations among predictors before including them in a model. This is a bad procedure, because what matters is the conditional association, not the association before the variables are included in the model. To highlight this, consider the DAG $X\to Z\to Y$. Simulate data from this DAG so that the correlation between $X$ and $Z$ is very large. Then include both in a model prediction $Y$. Do you observe any multicollinearity? Why or why not? What is different from the legs example in the chapter?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6m2
+:END:
 The DAG under consideration is:
 $$ X\to Z\to Y $$
 We will simulate data first.
@@ -387,6 +429,9 @@ Learning to analyze DAGs requires practice. For each of the four DAGs below, sta
 [[file:images/6M3/2020-06-12_19-11-22_screenshot.png]]
 
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-6m3
+:END:
 We can leverage the ~dagitty~ package as well to figure out which variables should be conditioned on.
 
 #+BEGIN_SRC R
@@ -451,6 +496,9 @@ dag6m3d %>% graphLayout %>% plot
 *** HOLD 7E1
 State the three motivating criteria that define information entropy. Try to express each in your own words.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7e1
+:END:
 The motivating criteria for defining informational entropy or "uncertainity" are:
 - Continuity :: It is preferable to have a continuous function to define our informational criteria, since we can always discretize a continuous function (by binning) later, but a discrete function does not have a full range of values which can correspond to all the possible models. As a metric then, it is preferable to have a minimum and maximum bound, but define it such that it is continuous for representing arbitrary models
 - Positive and Monotonic :: The monotonicity constraint is simply to ensure that as the number of events increases, given no other changes in the system, the uncertainity will increase. Since the function is already continuous, the incerasing nature is really by construction. It should be noted that a monotonously decreasing function would also satisfy the motivating criteria, but will change the interpretation completely
@@ -458,6 +506,9 @@ The motivating criteria for defining informational entropy or "uncertainity" are
 *** DONE 7E2
 Suppose a coin is weighted such that, when it is tossed and lands on a table, it comes up heads $70\%$ of the time. What is the entropy of this coin?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7e2
+:END:
 We can simulate this system easily.
 #+BEGIN_SRC R :exports both :results output
 p<-c(0.7,0.3)
@@ -470,6 +521,9 @@ p<-c(0.7,0.3)
 *** DONE 7E3
 Suppose a four-sided die is loaded such that, when tossed onto a table, it shows "1" $20\%$, "2", $25\%$, and "4" $30\%$ of the time. What is the entropy of this die?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7e3
+:END:
 #+BEGIN_SRC R :exports both :results output
 p<-c(0.2,0.25,0.25,0.3)
 -sum(p*log(p)) %>% print
@@ -481,6 +535,9 @@ p<-c(0.2,0.25,0.25,0.3)
 *** DONE 7E4
 Suppose another four-sided die is loaded such that it never shows "4". The other three sides show equally often. What is the entropy of this die?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7e4
+:END:
 We will not consider impossible events in our simulation.
 #+BEGIN_SRC R
 p<- c(1/3,1/3,1/3)
@@ -494,6 +551,9 @@ p<- c(1/3,1/3,1/3)
 *** HOLD 7M1
 Write down and compare the definitions of AIC and WAIC. Which of these criteria is most general? Which assumptions are required to transform the more general criterion into a less general one?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m1
+:END:
 We know that AIC or "Akaike Information Criterion" is defined as:
 #+BEGIN_EXPORT latex
 \begin{align*}
@@ -518,6 +578,9 @@ Furthermore, we note that the AIC simply estimates that the penalty term is twic
 *** HOLD 7M2
 Explain the difference between model /selection/ and model /comparison/. What information is lost under model selection?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m2
+:END:
 Model selection involves choosing one model over the others. Ideally this occurs after appropriate model comparision. However, the chapter does mention that it is common to use heuristics like "stargazing" which uses frequentist tools to estimate which variables are important, then choose a model (or causal salad)a which has the highest number of significant variables.
 
 Model comparision in theory should be based off entropic measures for the information used. The models should be trained on the same data-set for the metrics to be meaningful.
@@ -526,6 +589,9 @@ Model selection loses information regarding the uncertainity quantifications of 
 *** DONE 7M3
 When comparing models with an information criterion, why must all models be fit to exactly the same observations? What would happen to the information criterion values, if the models were fit to different numbers of observations? Perform some experiments, if you are not sure.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m3
+:END:
 When using an information criterion, it is important to understand that different values define different "small worlds".
 
 This is why when working on gauging the information criterion, which work on the basis of the accumulated deviance values, having a varying number of training values will effectively be comparing apples and oranges. Each training data-set essentially fits one model, and comparing models trained on different data-sets (even subsets of the same data) will not lead to a fundamentally sound comparison.
@@ -564,6 +630,9 @@ We see that apparently, the model with fewer data-points is superior, but from t
 *** DONE 7M4
 What happens to the effective number of parameters as measured by PSIS or WAIC, as a prior becomes more concentrated? Why? Perform some experiments, if you are not sure.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m4
+:END:
 Since a strength of a prior is directly related to the process of regularization, it is clear that as a prior becomes more concentrated, the model tends to be more critical of new data, and therefore the effective number of parameters will drop proportionately. Another approach to the same problem is to understand that the prior encodes our previous beliefs which in effect represents additional data which the model a-priori has been trained with.
 
 We can test this simply by re-using the models we defined for 7M3.
@@ -610,6 +679,9 @@ Though the effect is not too strong, it is clear that having a denser prior (a.k
 *** HOLD 7M5
 Provide an informal explanation of why informative priors reduce overfitting.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m5
+:END:
 Overfitting is easier to understand in the context of data-compression. Essentially, when overfitting occurs, the data is represented in a different encoding, instead of being compressed.
 
 We can also look at the overfitting process to be a trade off between simply fitting to every data-point (low bias, high variance) and being completely oblivious to the data (high bias, low variance). In another sense, overfitting occurs when the model is "overly eager" to learn from the data.
@@ -620,6 +692,9 @@ This implies that overfitting reduces the model by lowering the sensitivity of t
 *** HOLD 7M6
 Provide an informal explanation of why overly informative priors result in underfitting.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-7m6
+:END:
 Underfitting occurs when the model is insensitive to newer samples of the data. In classical terms, this means that the model has a very high bias, and typically has a correspondingly low variance.
 
 With the understanding that priors cause regularization, which enforces sparsity of features, it is easier to see that very strong priors ensure that the model is overly sparse and incapable of picking up relevant trends in the training data.

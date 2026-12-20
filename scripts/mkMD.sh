@@ -9,4 +9,5 @@ emacs --batch --eval \
     (load-file (expand-file-name \"setup-ox-hugo.el\" \"$2\" )) \
     (setq org-element-use-cache t) \
     (org-element-cache-reset))" \
-	$1 -f org-hugo-export-all-wim-to-md --kill
+	"$1" --eval '(unless (derived-mode-p (quote org-mode)) (org-mode))' \
+    -f org-hugo-export-all-wim-to-md --kill

@@ -40,6 +40,7 @@ endif
 
 HUGO_BIN_SOURCE ?= https://gitlab.com/kaushalmodi/unofficial-hugo-dev-builds.git
 HUGO_VERSION ?= DEV
+HUGO_ARCHIVE ?= hugo_$(HUGO_VERSION)-$(shell uname -s)-$(shell getconf LONG_BIT)bit.tar.xz
 
 PANDOC_BIN_VERSION ?= 2.10.1
 PANDOC_ARCHIVE_NAME ?= pandoc-$(PANDOC_BIN_VERSION)-linux-amd64.tar.gz
@@ -105,7 +106,8 @@ emacs-batch:
 	(load-file (expand-file-name \"setup-ox-hugo.el\" \"$(OX_HUGO_SETUP_DIR)\"))\
 	(setq org-element-use-cache t)\
 	(org-element-cache-reset)\
-	)" $(ORG_FILE) \
+	)" "$(ORG_FILE)" \
+	--eval '(unless (derived-mode-p (quote org-mode)) (org-mode))' \
 	-f $(FUNC) \
 	--kill
 
@@ -135,7 +137,7 @@ ifeq ("$(HUGO_exists)","")
 	@mkdir -p $(ox_hugo_tmp_dir)/hugo
 	@find $(ox_hugo_tmp_dir)/hugo -maxdepth 1 -type d -name bin -exec rm -rf "{}" \;
 	@git clone $(HUGO_BIN_SOURCE) $(ox_hugo_tmp_dir)/hugo/bin
-	@tar xf $(ox_hugo_tmp_dir)/hugo/bin/hugo_DEV-Linux-64bit.tar.xz -C $(ox_hugo_tmp_dir)/hugo/bin
+	@tar xf $(ox_hugo_tmp_dir)/hugo/bin/$(HUGO_ARCHIVE) -C $(ox_hugo_tmp_dir)/hugo/bin
 endif
 	$(HUGO) version
 

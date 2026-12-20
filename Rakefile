@@ -6,7 +6,6 @@ require "image_optim"
 # Variables
 ORG_FILES = Rake::FileList.new("content-org/**/*.*org") do |fl|
   fl.exclude("**/tmp/*")
-  fl.exclude("**/*.Rorg")
 end
 
 # Debug
@@ -49,7 +48,7 @@ task md: ORG_FILES.ext(".md")
 
 rule ".md" => ->(f) { source_for_md(f) } do |t|
   file t.name => t.source do
-    `#{rgScripts}/mkMD.sh #{t.source} #{oxSetup} #{oxTmp}`
+    sh "#{rgScripts}/mkMD.sh", t.source, oxSetup, oxTmp
   end
   Rake::Task[t.name].invoke
 end

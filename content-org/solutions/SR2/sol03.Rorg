@@ -5,6 +5,9 @@
 #+options: todo:nil
 
 #+hugo_base_dir: ../../../
+#+hugo_front_matter_format: yaml
+#+hugo_auto_set_lastmod: nil
+#+hugo_lastmod: 2026-12-20
 #+hugo_section: ./posts
 #+export_file_name: sr2-ch9-ch11-ch12
 #+hugo_custom_front_matter: :toc true :comments true :link-citations true
@@ -13,14 +16,14 @@
 #+hugo_draft: false
 #+bibliography: ../../biblio/refs.bib
 
-#+PROPERTY: header-args:R :session oneR :results output :exports both :cache yes
+#+PROPERTY: header-args:R :eval never-export :session oneR :results output :exports both :cache yes
 #+BEGIN_QUOTE
-Setup details [[https://rgoswami.me/posts/rethinking-r-nix/][are described here]], and the meta-post about these solutions [[https://rgoswami.me/posts/some-sol-sr2/][is here]].
+For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the chapter index]]. I have also written up [[https://rgoswami.me/posts/rethinking-r-nix/][my setup for R and Stan]].
 #+END_QUOTE
 
 * Materials
-The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summmer course]][fn:whatyear] is based off of [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
-Statistical Rethinking]] by [[https://twitter.com/rlmcelreath][Richard McElreath]].
+The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
+Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
 This submission covers the following exercise questions:
 - [X] Chapter 9
   - [X] E{3,4,5,6}
@@ -58,6 +61,9 @@ Hamiltonian Monte Carlo is derived by adding the concept of momentum which requi
 CLOSED: [2020-06-19 Fri 00:00]
 Explain the difference between the effective number of samples, ~n_eff~ as calculated by Stan, and the actual number of samples.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9e4
+:END:
 We will invoke the precise definition of the effective sample size cite:betancourtConceptualIntroductionHamiltonian2018
 
 $$ ESS = \frac{N}{1+2\sum_{l=1}^{\infty}\rho_{l}} $$
@@ -67,10 +73,16 @@ Where we note that $\rho_{l}$ is the lag-l autocorrelation of $f$ over the Marko
 CLOSED: [2020-06-19 Fri 00:24]
 Which value should ~Rhat~ approach, when a chain is sampling the posterior distribution correctly?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9e5
+:END:
 The literature cite:gelmanBayesianDataAnalysis2014 often cites a value of $1.01$ for convergence. However, newer versions of Stan tend are documented to suggest $1.05$ since they use newer formulations of the Rhat value cite:vehtariRanknormalizationFoldingLocalization2020. It should also be noted that cite:royConvergenceDiagnosticsMarkov2020 the Rhat value does not necessarily indicate convergence, it is not a necessary and sufficient condition, but a heuristic, and should be understood as such.
 *** HOLD 9E6
 Sketch a good trace plot for a Markov chain, one that is effectively sampling from the posterior distribution. What is good about its shape? Then sketch a trace plot for a malfunctioning Markov chain. What about its shape indicates malfunction?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9e6
+:END:
 Recall that the "health" of a chain can be determined by the following qualities in the trace plot.
 - Stationarity :: This ensures that the chain is sampling the high probability portion of the posterior distribution
 - Mixing :: This ensures that the chain explores the full region
@@ -286,6 +298,9 @@ This has clear repercussions on the actual predictions as well.
 *** HOLD 9M1
 Re-estimate the terrain ruggedness model from the chapter, but now using a uniform prior for the standard deviation, ~sigma~. The uniform prior should be ~dunif(0,1)~. Use ~ulam~ to estimate the posterior. Does the different prior have any detectable influence on the posterior distribution of ~sigma~? What or why not?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9m1
+:END:
 Instead of using the ~complete.cases~ formulation in the book, we will instead use a more ~tidyverse~ friendly approach.
 
 #+BEGIN_SRC R
@@ -460,6 +475,9 @@ This makes sense, since we know that uniform prior is essentially a step functio
 *** HOLD 9M2
 Modify the terrain ruggedness model again. This times, change the prior for ~b[cid]~ to ~dexp(0.3)~. What does this do to the posterior distribution? Can you explain it?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9m2
+:END:
 #+BEGIN_SRC R :cache no
 m92exp<-ulam(
   alist(
@@ -523,6 +541,9 @@ We can see that there isn't much difference, however, the main difference is in 
 *** HOLD 9M3
 Re-estimate one of the Stan models from the chapter, but at different numbers of ~warmup~ iterations. Be sure to use the same number of sampling iterations in each case. Compare the ~n_eff~ values. How much warmup is enough?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-9m3
+:END:
 For brevity, we will re-use the same data and model as used in the previous questions.
 
 #+BEGIN_SRC R
@@ -1536,6 +1557,9 @@ We can see that the number of effective samples increases almost constantly. Thi
 CLOSED: [2020-06-20 Sat 00:35]
 If an event has probability $0.35$, what are the log-odds of this event?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11e1
+:END:
 #+BEGIN_SRC R
 log(0.35/(1-0.35))
 #+END_SRC
@@ -1547,6 +1571,9 @@ log(0.35/(1-0.35))
 CLOSED: [2020-06-20 Sat 00:36]
 If an event has log-odds $3.2$, what is the probability of this event?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11e2
+:END:
 #+BEGIN_SRC R
 logistic(3.2)
 #+END_SRC
@@ -1558,6 +1585,9 @@ logistic(3.2)
 CLOSED: [2020-06-20 Sat 00:36]
 Suppose that a coefficient in a logistic regression has value $1.7$. What does this imply about the proportional change in odds of the outcome?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11e3
+:END:
 #+BEGIN_SRC R
 exp(1.7)
 #+END_SRC
@@ -1569,6 +1599,9 @@ Note that this is not really the change in the variable, but the *proportional o
 *** HOLD 11E4
 Why do Poisson regressions sometimes require the use of an /offset/? Provide an example.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11e4
+:END:
 The Poisson distribution is often understood as a limiting distribution of the Binomial where $λ=np$ as $n→∞$ and $p→0$. The single parameter thus expresses the expected value, but is often used to encode different time-steps as well. Essentially, the distribution assumes a constant rate in time or space, and thus the change in exposure, is expressed by the offset, which is the logarithm of the exposure.
 
 For any case where samples are drawn from populations which have different aggregation time periods but are still within the purview of a Poisson distribution, the offset is a natural way of expressing these.
@@ -1578,6 +1611,9 @@ To leverage the example of the book, when constructing a model to account for th
 *** HOLD 11M2
 If a coefficient in a Poisson regression has values $1.7$, what does this imply about the change in the outcome?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m2
+:END:
 #+BEGIN_SRC R
 exp(1.7)
 #+END_SRC
@@ -1590,6 +1626,9 @@ The coefficient in a Poisson regression implies that the *proportional change* i
 *** HOLD 11M3
 Explain why the logit link is appropriate for a binomial generalized linear model.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m3
+:END:
 The logit link essentially connects a parameter constrained between zero and one and the real space. The logit function is defined as:
 
 $$\mathrm{logit}(pᵢ)=\log{\frac{pᵢ}{1-pᵢ}}$$
@@ -1609,6 +1648,9 @@ The link function maps a parameter onto a linear model.
 *** HOLD 11M4
 Explain why the log is appropriate for a Poisson generalized linear model.
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m4
+:END:
 The log function ensures that the parameter cannot take values which are less than zero. This is a natural consequence of the function definition.
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/logFunction.png :results graphics file :cache no :exports both
@@ -1626,6 +1668,9 @@ This makes sense for a Poisson GLM as the Poisson distribution does not accept n
 *** HOLD 11M5
 What would it imply to use a logit link for the mean of a Poisson generalized linear model? Can you think of a real research problem for which this would make sense?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m5
+:END:
 We should write this out more explicitly.
 
 #+BEGIN_EXPORT latex
@@ -1645,6 +1690,9 @@ It was mentioned on the *class forums*, that the COVID-19 problem was modeled wi
 *** HOLD 11M6
 State the constraints for which the binomial and Poisson distributions have maximum entropy. Are the constraints different at all for binomial and Poisson? Why or why not?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m6
+:END:
 The Binomial distribution is defined to be the maximum entropy distributions are:
 1. Discrete binary outcomes
 2. Constant probability (or expectation)
@@ -1653,6 +1701,9 @@ The Poisson distribution is derived as a limiting form of the Binomial, where $n
 *** HOLD 11M8
 Revisit the ~data(Kline)~ islands example. This time drop Hawaii from the sample and refit the models. What changes do you observe?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-11m8
+:END:
 #+BEGIN_SRC R
 data(Kline)
 kDat<-Kline
@@ -1696,6 +1747,9 @@ We see that the slopes are now the same, which makes sense since in this data-se
 *** HOLD 12E4
 Over-dispersion is common in count data. Give an example of a natural process that might produce over-dispersed counts. Can you also give an example of a process that might produce /under-/dispersed counts?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-12e4
+:END:
 ***** Over-dispersion
 Over dispersion is essentially the occurrence of greater variability than accounted for based on the statistical model. The presence of over-dispersion is typically due to heterogeneity in populations.
 This heterogeneity may arise from simple aggregation issues like in the case considered in the text, of Monasteries which accumulate data weekly or daily, in-spite of following the same Poisson model.
@@ -1713,6 +1767,9 @@ data(Hurricanes)
 #+END_SRC
 Acquaint yourself with the columns by inspecting the help ~?Hurricanes~. In this problem, you'll focus on predicting ~deaths~ using ~feminity~ as a predictor. You can use ~quap~ or ~ulam~. Compare the model to an intercept-only Poisson model of ~deaths~. How strong is the association between feminity of name and deaths? Which storms does the model fit (retrodict) well? Which storms does it fit poorly?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-12h1
+:END:
 Since I have no understanding of hurricanes except that it is unlikely to have too much of an effect. I will run through some sample priors. Presumably, most hurricanes do not kill over a thousand people. Furthermore, a-priori, I would not like to assume that femininity is positive or negative, so I will instead encode a belief that it shouldn't matter much either way, ergo a Gaussian.
 
 #+header: :width 720 :height 720 :units px
@@ -1932,6 +1989,9 @@ As is to be expected, for each value of femininity, we have one family of gamma 
 *** HOLD 12H2
 Counts are nearly always over-dispersed relative to Poisson. So fit a gamma-Poisson (aka negative-binomial) model to predict ~deaths~ using ~feminity~. Show that the over-dispersed model no longer shows as precise a positive association between feminity and deaths, with an $89$% interval that overlaps zero. Can you explain why the association diminished in strength?
 **** Solution
+:PROPERTIES:
+:CUSTOM_ID: solution-12h2
+:END:
 Recall that the gamma-Poisson has two parameters, one for the rate, and the other for the dispersion of rates. Larger values of the dispersion imply that the distribution is more similar to a pure Poisson process.
 For ensuring meaningful comparisons, we will keep the same priors as before. We will need a scale parameter, but we will postulate a simple exponential prior for that.
 
