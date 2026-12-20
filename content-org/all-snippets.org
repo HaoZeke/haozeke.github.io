@@ -26,20 +26,32 @@ CLOSED: [2021-05-16 Sun 03:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: nix-collection-overwrite-attrs
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
+At some point in the [[/posts/doc-cpp-dox-sph-exhale/][Doxygen saga]] I wanted version 1.9.1.
+Changing ~name~ to ~"doxygen-1.9.1"~ is an excellent way of getting
+precisely the same version of Doxygen with a different name.
+
+For instance, save the following as ~doxygen.nix~.
+
 #+begin_src nix
-  doxygen191 = pkgs.doxygen.overrideAttrs (_: rec {
-  name = "doxygen-1.9.1";
-  src = pkgs.fetchurl {
-    urls = [
-      "mirror://sourceforge/doxygen/${name}.src.tar.gz" # faster, with https, etc.
-      "http://doxygen.nl/files/${name}.src.tar.gz"
-    ];
-    sha256 = "1lcif1qi20gf04qyjrx7x367669g17vz2ilgi4cmamp1whdsxbk7";
-  };
-  });
+{ pkgs ? import <nixpkgs> {} }:
+pkgs.doxygen.overrideAttrs (old: {
+  pname = old.pname + "-local";
+})
 #+end_src
+
+#+begin_src bash
+nix-instantiate --eval --expr '(import ./doxygen.nix {}).name'
+#+end_src
+
+On the copy of ~nixpkgs~ I tried this with I get ~"doxygen-local-1.16.1"~.
+No compilation involved. For a different release I need to change
+~version~, ~src~ and its hash, and have a look at the patches as well.
+Compare [[https://github.com/NixOS/nixpkgs/blob/89570f24e97e614aa34aa9ab1c927b6578a43775/pkgs/by-name/do/doxygen/package.nix][the expression for Doxygen]] with the [[https://nixos.org/manual/nixpkgs/stable/#sec-pkg-overrideAttrs][description of overrideAttrs]].
+For reproducing an old build it is often considerably less painful to
+pin the corresponding ~nixpkgs~.
 
 ** DONE Forwarding Multiple Local Ports :ssh:
 CLOSED: [2021-05-16 Sun 03:47]
@@ -253,28 +265,26 @@ CLOSED: [2022-01-17 Mon 02:28]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mach-nix-shell-env
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I often need to set up quick virtual environments. Unfortunately, the standard
-approach to work with this in ~nix~ deals with the local ~nixpkgs~ mechanism for
-~python~ dependencies:
+I was looking for ~lieer~ under ~python38Packages~. I wanted to
+synchronise my mail, for which the rather more pertinent question
+is where I can get hold of ~gmi~.
+
 #+begin_src bash
-nix-shell -p "python38.withPackages(ps: [ ps.numpy ps.sh ])"
+nix-shell -p lieer 'python3.withPackages (ps: [ ps.numpy ps.sh ps.ipython ])'
+command -v gmi
+python -c 'import numpy, sh'
 #+end_src
-However there is a catch for packages which are not officially present upstream.
-#+begin_src bash
-# Fails!
-nix-shell -p "python38.withPackages(ps: [ ps.numpy ps.sh ps.lieer ])"
-#+end_src
-However, the ~mach-nix~ project can indeed be used to work around this, at the
-cost of a somewhat longer command.
-#+begin_src bash
-# Works
-nix-shell -p '(callPackage (fetchTarball https://github.com/DavHau/mach-nix/tarball/3.0.2) {python="python38";}).mkPython{requirements="numpy\n lieer\n ipython";}' --command ipython
-#+end_src
-~mkPythonShell~ does not generate an environment which can be used here, since
-that is not a derivation which can be built.  This is most useful in the context
-of systems which use ~asdf~ or other ~PATH~ shim approaches.
+
+[[https://github.com/NixOS/nixpkgs/blob/89570f24e97e614aa34aa9ab1c927b6578a43775/pkgs/by-name/li/lieer/package.nix][Lieer]] is packaged as an application. I have made the two libraries
+available to the same interpreter as ~ipython~. Nothing here requires
+that ~gmi~ use that interpreter.
+
+This particular example is a little unfair to [[/posts/mach-nix-niv-python/][mach-nix]]. When I
+wrote the snippet I was using ~mkPython~ from 3.0.2 to obtain all
+three from a requirements string. The [[https://github.com/DavHau/mach-nix][project]] is no longer maintained.
 ** DONE Auto-discovering ~meson~ tests :meson:cpp:build:testing:
 CLOSED: [2023-03-22 Wed 13:59]
 :PROPERTIES:
@@ -1185,25 +1195,33 @@ CLOSED: [2023-07-26 Wed 19:57]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: nix-shell-locale
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-From [[https://github.com/neosimsim/myenv/blob/aaf6b53ae11f8e3df642ae032c00c4d4cee049ac/README.md][here]]. Often ~nix-shell~ invocations have the following issue:
-#+begin_src bash
+#+begin_example
 bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8)
-#+end_src
-The fix is in two parts:
-#+begin_src bash
-# Install glibc
-nix-env -i glibc-locales
-#+end_src
-Then use it in the ~shellHook~ as:
+#+end_example
+
+I have a perfectly functional locale outside the shell. It is the
+copy of ~glibc~ /inside/ the shell which is of interest here. From
+[[https://github.com/neosimsim/myenv/blob/aaf6b53ae11f8e3df642ae032c00c4d4cee049ac/README.md][this example]], with rather less work on the part of ~nix-env~,
+
 #+begin_src nix
-  shellHook = ''
-    # Locale
-    export LOCALE_ARCHIVE=${pkgs.glibcLocales}/lib/locale/locale-archive
-  '';
+{ pkgs ? import <nixpkgs> {} }:
+pkgs.mkShell (pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isGnu {
+  LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
+})
 #+end_src
-Or directly as ~export LOCALE_ARCHIVE="$(nix-env --installed --no-name --out-path --query glibc-locales)/lib/locale/locale-archive"~
+
+With this in ~shell.nix~,
+
+#+begin_src bash
+nix-shell --run 'printf "%s\n" "$LOCALE_ARCHIVE"; LC_ALL=en_US.UTF-8 locale charmap'
+#+end_src
+
+On a glibc system I expect a store path and ~UTF-8~. The path in
+the expression is sufficient to bring in the archive. I don't need
+another copy in my profile. See also [[https://wiki.nixos.org/wiki/Locales][the notes on locales]].
 ** TODO Nix Thoughts
 ** TODO Listing things
 *** Zotero plugins
