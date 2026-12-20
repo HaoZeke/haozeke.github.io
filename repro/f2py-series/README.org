@@ -1,0 +1,91 @@
+* Bridging Fortran & Python
+
+I have written out rather a lot of variants of the same Fibonacci routine. It
+would be a pity if one of them returned a different sequence.
+
+There are two sets of examples here. [[file:manual.py][manual.py]] picks up the named source blocks
+from the [[file:../../content-org/all-posts.org][posts]] and [[file:../../content-org/f2py-inheritance-operators.org][part 10]]. This includes the bits of C I wrote by hand.
+[[file:examples.py][examples.py]] builds extension modules from the Fortran files in my NumPy fork.
+The distinction matters. Installing NumPy from PyPI and changing directories
+into the fork does very little for the former installation of ~f2py~.
+
+** The listings
+
+I used Linux, GCC (including ~g++~ and ~gfortran~), Python 3.13 and ~uv~. The
+commands below use ~bash~, starting at the root of this repository. For the
+first five posts a released NumPy suffices.
+
+#+begin_src bash
+run=(uv run --no-project --python 3.13 --with meson --with ninja --with packaging --with Cython)
+"${run[@]}" --with numpy python repro/f2py-series/manual.py \
+    --only fibonacci --output repro/f2py-series/build/fib
+#+end_src
+
+The last line should read ~Checked fibonacci~. There is a directory for each
+attempt, including the ~ctypes~ example. I find it quite handy to have the
+intermediate files around, in particular the C file written by ~f2py~. Give
+each run a fresh output directory.
+
+| ~--only~    | Parts | What gets built                                  |
+|-------------+-------+--------------------------------------------------|
+| ~fibonacci~ |     1 | The fixed and free form routines and the wrappers |
+| ~cartesian~ |   2,3 | Passing the three coordinates across the interface |
+| ~objects~   |   4,5 | The Python type and the opaque pointer examples   |
+| ~wrappers~  |  6–10 | The C interfaces written out by hand              |
+| ~fork~      |   6–8 | The same Fortran sources handed off to my fork    |
+
+** Getting the right ~f2py~
+
+Take the tag from the post. The six tags for parts 6 through 11 in December
+2026 point to the same tree. Here is the one for [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][part 11]]. I have turned off
+the requirement for a BLAS installation for this build.
+
+#+begin_src bash
+blog=$PWD
+work=$blog/repro/f2py-series/build
+mkdir -p "$work"
+cd "$work"
+git clone --filter=blob:none --branch post/f2py-polymorphic-proc-ptrs-202612 \
+    --recurse-submodules https://github.com/HaoZeke/numpy.git
+uv run --no-project --python 3.13 --with build --with 'meson-python>=0.21.1' \
+    --with 'Cython>=3.1.0' --with ninja --with meson --with patchelf \
+    python -m build --no-isolation --wheel --outdir "$work/dist" \
+    -Cbuild-dir="$work/numpy/build" -Ccompile-args=-j2 \
+    -Csetup-args=-Dallow-noblas=true "$work/numpy"
+wheel=("$work"/dist/numpy*.whl)
+run=(uv run --no-project --python 3.13 --with meson --with ninja --with packaging \
+     --with Cython --with "${wheel[0]}")
+"${run[@]}" python -m numpy.f2py -v
+#+end_src
+
+Run this bit from ~build~, i.e. *outside* the NumPy source tree. The first
+command runs all five groups in the table. The second uses the examples in
+~numpy/f2py/tests/src/derived_types~. Drop ~--part 11~ to run parts 6 through 11.
+
+#+begin_src bash
+"${run[@]}" python "$blog/repro/f2py-series/manual.py" --output listings
+mkdir modules
+cd modules
+"${run[@]}" python "$blog/repro/f2py-series/examples.py" "$work/numpy" --part 11
+#+end_src
+
+For the circle, ~compute_area~ gives me ~78.5398178100586~. Also look out for
+a ~TypeError~ on calling a disassociated procedure pointer. I am rather keen
+on getting that particular exception. The check fails if the call succeeds.
+
+** What about the zero?
+
+The other circle, the one whose area came out to be zero, is in
+[[file:../f2py-polymorphic-proc-ptrs/geometry.f90][geometry.f90]]. The Fortran, C and Python tests for that example do not require
+NumPy at all. From the root of the blog checkout,
+
+#+begin_src bash
+cd repro/f2py-polymorphic-proc-ptrs
+uv run --no-project --python 3.13 --with meson --with ninja -- bash -eu <<'CHECK'
+meson setup build -Dfortran_args=-fcheck=all
+meson compile -C build -j 2
+meson test -C build --print-errorlogs
+CHECK
+#+end_src
+
+The three tests are ~parent and child~, ~handles~ and ~capsules~.

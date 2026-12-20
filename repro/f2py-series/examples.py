@@ -217,6 +217,8 @@ def main():
     parser.add_argument("numpy", type=Path, help="source tree for the installed NumPy")
     parser.add_argument("--part", type=int, choices=parts)
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("These examples require Python assertions")
     sources = args.numpy.resolve() / "numpy/f2py/tests/src/derived_types"
     sys.path.insert(0, str(Path.cwd()))
     print(np.__version__, np.__file__)
