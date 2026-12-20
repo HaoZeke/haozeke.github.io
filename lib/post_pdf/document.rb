@@ -323,7 +323,7 @@ module PostPdf
     end
 
     def figure_css
-      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot)"/)
+      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot|drawing)"/)
 
       @figure_css ||= File.read(File.join(__dir__, "../../assets/post-pdf/figures.css"))
     end

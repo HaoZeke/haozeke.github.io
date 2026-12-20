@@ -87,7 +87,7 @@ module ArticleFigures
           kind ||= "plot" if src.start_with?("/islr/") || File.basename(page).start_with?("sr2-ch")
         end
         args += %( class="#{kind}") if kind && !args.match?(/\bclass="/)
-        args += %( link="#{src}") if kind == "plot" && !args.match?(/\blink="/)
+        args += %( link="#{src}") if %w[plot drawing].include?(kind) && !args.match?(/\blink="/)
         args += %( loading="lazy") if count > 1 && !args.match?(/\bloading="/)
         if width && height && !args.match?(/\b(?:width|height)="/)
           args += %( width="#{width}" height="#{height}")

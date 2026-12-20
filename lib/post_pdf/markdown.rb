@@ -89,7 +89,7 @@ module PostPdf
         cap_html = caption && !caption.empty? ? "<figcaption>#{caption}</figcaption>" : ""
         alt = attr_value(attrs, "alt") || plain_caption(caption)
         kind = attr_value(attrs, "class")
-        classes = %w[diagram plot].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
+        classes = %w[diagram plot drawing].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
         %(<figure class="#{classes}"><img src="#{CGI.escapeHTML(href)}" alt="#{CGI.escapeHTML(alt)}" />#{cap_html}</figure>\n\n)
       end
     end
