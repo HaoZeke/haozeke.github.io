@@ -5,10 +5,11 @@
 #+hugo_auto_set_lastmod: nil
 #+bibliography: biblio/refs.bib
 
-* DONE Inheritance and Operator Overloading :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Inheritance and Operator Overloading :@notes:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2026-10-05 Mon 21:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-inheritance-operators
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -16,34 +17,35 @@ CLOSED: [2026-10-05 Mon 21:00]
 :END:
 
 #+begin_quote
-One might expect a ChargedParticle to be a Particle.
-One might also expect + to add two of them.
-Fortran agrees on both counts.
-The argument starts in the wrapper.
+Why does an electron have a mass?
 #+end_quote
 
 ** Background
 
-The [[https://rgoswami.me/posts/f2py-parameterized-types/][parameterized types post]]
-is the one that went out before this.
-Finalizers and generic bindings are further back, in [[https://rgoswami.me/posts/f2py-finalizers-generics/][that post]].
-This one is the inheritance piece I had sitting behind them: type extension
-(~extends()~, F2018 7.5.7)[fn:f18ref] and operator overloading
-(~interface operator()~, F2018 7.5.11).
+As it turns out answering this is a tad simpler in Fortran[fn:physics].
+I had a [[https://rgoswami.me/posts/types-fortran-python-opaque/][list of things]] I wanted to get working with ~f2py~ for derived
+types, the last of which involved a parent and a child.
+If I can get the mass of a ~Particle~ from Python, how much more work
+should it be to get the mass of an ~Electron~?
 
-Same plan as the allocatable post.
-Wrappers by hand first, then what ~f2py~ generates.
-The code is the [[https://github.com/HaoZeke/numpy/releases/tag/post/f2py-inheritance-operators][post/f2py-inheritance-operators]]
+While at it, I would also quite like to be able to add two vectors using
+~+~.
+We have already dealt with [[https://rgoswami.me/posts/f2py-finalizers-generics/][generic interfaces]], of which this is an
+example (F2018 15.4.3.4.2)[fn:f18part10].
+
+As with the [[https://rgoswami.me/posts/f2py-parameterized-types/][parameterized types]], I'll write out the wrappers by hand and
+then use my fork of NumPy, specifically the [[https://github.com/HaoZeke/numpy/tree/post/f2py-inheritance-operators-202612][post/f2py-inheritance-operators-202612]]
 tag.
 
 ** Type inheritance via extends()
 
 *** The Fortran types
 
-Start small.
-~Particle~ has ~mass~ and ~charge~.
-~ChargedParticle~ extends it and adds ~spin~.
+Let's start with ~inheritance_mod.f90~.
+Somewhat unimaginatively, I have given the ~Particle~ a ~charge~ and
+the ~ChargedParticle~ a ~spin~.
 
+#+name: inherit-source
 #+begin_src f90
 module inheritance_mod
   use iso_c_binding
@@ -72,16 +74,19 @@ The standard calls that type extension (F2018 7.5.7.1).
 
 *** Manual wrappers
 
-One might expect the child to reuse the parent's getters.
-It can't.
-Each type gets its own wrappers, and the child reads the inherited members
-through its own layout[fn:layoutluck]:
+Given ~p~ of ~type(ChargedParticle)~, both ~p%mass~ and
+~p%Particle%mass~ get me the same thing.
+This is quite convenient in Fortran.
+What I have on the C end however, is a ~void *~.
+In ~particle_wrappers.f90~ I have indulged in a bit of duplication
+to deal with this[fn:layoutluck].
 
 #+begin_export html
 <details>
 <summary>Full inheritance wrapper module (click to expand)</summary>
 #+end_export
 
+#+name: inherit-wrapper
 #+begin_src f90
 module particle_wrappers
   use inheritance_mod
@@ -121,7 +126,7 @@ contains
     val = obj%charge
   end function
 
-  ! Child: ChargedParticle gets its OWN accessors for inherited members
+  ! Recover the child type to access its parent component.
   function charged_create(mass, charge, spin) result(cptr) bind(c)
     real(c_double), value :: mass
     integer(c_int), value :: charge
@@ -162,20 +167,25 @@ end module
 </details>
 #+end_export
 
-~charged_get_mass~ does ~c_f_pointer~ into ~type(ChargedParticle)~, not
-~type(Particle)~, and then reads ~obj%mass~.
-The capsule holds a ~ChargedParticle~.
-Reading that memory as a ~Particle~ works on every compiler I have
-tried[fn:layoutluck], and the standard does not promise it, so the wrappers stay
-type-specific.
+Compare ~charged_get_mass~ and ~particle_get_mass~.
+The one line I can't copy verbatim is the declaration of ~obj~.
+For these non-interoperable types the pointer in ~c_f_pointer~ has to
+agree in type and type parameters with the object I passed to ~c_loc~
+(F2018 18.2.3.3, case (ii)).
+Once I have my ~ChargedParticle~ I can always pass ~obj%Particle~ to
+~scale_mass~.
 
 *** Testing from C
+
+The ~meson.build~ for both examples is [[#testing-the-operators-from-c][with the second test]].
+Here is ~test_inherit.c~.
 
 #+begin_export html
 <details>
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+name: inherit-c
 #+begin_src c
 /* test_inherit.c */
 #include <stdio.h>
@@ -189,7 +199,7 @@ extern void charged_destroy(void *cptr);
 extern double charged_get_mass(void *cptr);
 extern double charged_get_spin(void *cptr);
 
-int main() {
+int main(void) {
     void *p = particle_create(1.5, -1);
     printf("Particle: mass=%.1f charge=%d\n",
            particle_get_mass(p), particle_get_charge(p));
@@ -219,9 +229,10 @@ Destroyed.
 
 *** Python-side inheritance via tp_base
 
-CPython does single inheritance with ~tp_base~.
-Point ~ChargedParticleType.tp_base~ at ~ParticleType~ and
-~isinstance(cp, ParticleType)~ is true:
+The Python end of things is a little more interesting.
+We can use [[https://docs.python.org/3/c-api/typeobj.html#c.PyTypeObject.tp_base][~tp_base~]] to tell Python that ~ChargedParticle~ is also a
+~Particle~.
+Schematically we would have
 
 #+begin_src c
 static PyTypeObject PyChargedParticle_Type = {
@@ -233,15 +244,24 @@ static PyTypeObject PyChargedParticle_Type = {
 };
 #+end_src
 
-~tp_base~ is what makes ~isinstance()~ work.
-It does not hand you the attributes.
-Each type still has its own getset table, because the opaque pointer needs an
-accessor that knows the type.
+Which begs the question, why would I go to the trouble of writing
+~charged_get_mass~ at all?
+Python is quite happy to look up the descriptor for ~mass~ on the
+parent.
+Unfortunately the getter attached to that descriptor expects a
+~Particle~ capsule.
+We will have to provide the child with its own entry for ~mass~ in
+~tp_getset~.
 
 ** Operator overloading
 
 *** The Fortran module
 
+For a change let's do something with the coordinates.
+In ~operator_mod.f90~ we can associate the ~+~ and ~==~ operators
+with two module procedures.
+
+#+name: operator-source
 #+begin_src f90
 module operator_mod
   use iso_c_binding
@@ -276,16 +296,17 @@ end module
 
 *** Manual wrappers for operators
 
-Addition takes two ~c_ptr~ arguments and returns a new ~c_ptr~.
-Comparison returns a boolean.
-The wrapper module also needs create, destroy, and the getters.
-That part is the same mechanical pattern as the other posts:
+The bit worth looking at in ~vec2_wrappers.f90~ is the return value.
+I have to allocate space for the sum, which means I have to remember
+to deallocate it as well.
+For the comparison a ~logical(c_bool)~ will do.
 
 #+begin_export html
 <details>
 <summary>Full Vec2 wrapper module (click to expand)</summary>
 #+end_export
 
+#+name: operator-wrapper
 #+begin_src f90
 module vec2_wrappers
   use operator_mod
@@ -331,7 +352,7 @@ contains
     call c_f_pointer(a_ptr, a)
     call c_f_pointer(b_ptr, b)
     allocate(c_obj)
-    c_obj = vec2_add(a, b)
+    c_obj = a + b
     c_ptr_out = c_loc(c_obj)
   end function
 
@@ -341,7 +362,7 @@ contains
     type(Vec2), pointer :: a, b
     call c_f_pointer(a_ptr, a)
     call c_f_pointer(b_ptr, b)
-    eq = vec2_eq(a, b)
+    eq = (a == b)
   end function
 end module
 #+end_src
@@ -350,13 +371,20 @@ end module
 </details>
 #+end_export
 
-*** Testing from C
+*** Testing the operators from C
+:PROPERTIES:
+:CUSTOM_ID: testing-the-operators-from-c
+:END:
+
+For ~test_operator.c~ I deliberately picked values that can be
+represented exactly in binary.
 
 #+begin_export html
 <details>
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+name: operator-c
 #+begin_src c
 /* test_operator.c */
 #include <stdio.h>
@@ -369,7 +397,7 @@ extern double vec2_get_y(void *cptr);
 extern void *vec2_wrap_add(void *a, void *b);
 extern bool vec2_wrap_eq(void *a, void *b);
 
-int main() {
+int main(void) {
     void *v1 = vec2_create(1.0, 2.0);
     void *v2 = vec2_create(3.0, 4.0);
 
@@ -388,6 +416,7 @@ int main() {
 }
 #+end_src
 
+#+name: inherit-meson
 #+begin_src meson
 project('inherit_operator_test', 'c', 'fortran',
         version : '0.1',
@@ -415,17 +444,17 @@ Destroyed.
 </details>
 #+end_export
 
-Addition returns a new object on the heap.
-Comparison returns a boolean. gfortran 16 warns on the real comparison in
-~vec2_eq~.
-The values in the test are exact, so the printed result is still 0 and 1.
+Observe that there are /three/ calls to ~vec2_destroy~ here.
+Also, ~gfortran~ warns about the comparison of reals in ~vec2_eq~
+with ~-Wcompare-reals~.
+I wouldn't use the above to check for convergence of a geometry
+optimization.
 
 *** Python number protocol
 
-CPython puts arithmetic in ~PyNumberMethods~ (~nb_add~, ~nb_subtract~) and
+CPython puts arithmetic in [[https://docs.python.org/3/c-api/typeobj.html#c.PyNumberMethods][~PyNumberMethods~]] (~nb_add~, ~nb_subtract~) and
 comparison in ~tp_richcompare~.
-The generated C checks both operands and returns ~NotImplemented~ when either
-has the wrong type[fn:notimpl]:
+Consider the following bit of the generated code[fn:notimpl].
 
 #+begin_src c
 static PyObject *
@@ -440,32 +469,95 @@ Pyvec2_nb_add(PyObject *left, PyObject *right) {
 
 ** f2py automation
 
-~f2py~ sees ~extends()~ in what crackfortran parsed and sets ~tp_base~.
-It writes a full getset table for each type, and the child lists the parent's
-members again.
-Operator interfaces in the module body go to ~PyNumberMethods~ for arithmetic
-and ~tp_richcompare~ for comparison.
-I re-ran the inheritance and operator tests at the series tip, and those passed.
-The abstract-type tests on that same commit do not, so this post does not claim
-those.
+The [[https://github.com/HaoZeke/numpy/tree/post/f2py-inheritance-operators-202612/numpy/f2py/tests/src/derived_types][test cases]] have an additional level of inheritance (~Electron~)
+and an interface for subtraction as well.
+They use default ~real~.
+With ~src~ pointing to the checkout from which NumPy was built, in
+a separate directory we can do the following.
+
+#+begin_src bash
+for name in inheritance_opaque operator_overload abstract_type
+do
+    python -m numpy.f2py -c \
+        "$src/numpy/f2py/tests/src/derived_types/$name.f90" \
+        -m "$name" --backend meson
+done
+#+end_src
+
+Which gets us back to the electron.
+
+#+begin_src python
+>>> import inheritance_opaque as m
+>>> e = m.electron(mass=1., charge=-1, spin=0.5, shell_num=2)
+>>> isinstance(e, m.particle), isinstance(e, m.chargedparticle)
+(True, True)
+>>> e.mass, e.charge, e.spin, e.shell_num
+(1.0, -1, 0.5, 2)
+#+end_src
+
+There is a rather nice way of checking the three interfaces in one go.
+
+#+begin_src python
+>>> import operator_overload as op
+>>> a, b = op.vec2(x=1., y=2.), op.vec2(x=3., y=4.)
+>>> (a + b).x, (a + b).y
+(4.0, 6.0)
+>>> (a + b) - b == a
+True
+>>> a + 1
+Traceback (most recent call last):
+    ...
+TypeError: unsupported operand type(s) for +: 'f2py.vec2' and 'int'
+#+end_src
+
+*** A slight complication
+
+An abstract parent is a handy counterexample to the idea that we
+should generate a constructor for every type we encounter.
+Consider the following bit from ~abstract_type.f90~.
+
+#+begin_src f90
+type, abstract :: BaseShape
+  double precision :: area
+contains
+  procedure(compute_area_iface), deferred :: compute_area
+end type BaseShape
+#+end_src
+
+I can't declare a variable of ~type(BaseShape)~.
+I can however, extend it and supply a procedure for the deferred
+binding.
+In this example ~Disk~ does precisely that.
+
+#+begin_src python
+>>> import abstract_type as shapes
+>>> c = shapes.disk(area=0., radius=3.)
+>>> isinstance(c, shapes.baseshape)
+True
+>>> c.compute_area()
+>>> round(c.area, 6)
+28.274334
+#+end_src
+
+Try constructing ~shapes.baseshape()~ directly.
+We get a ~TypeError~.
+I still need the Python type for the ~isinstance~ check above, even
+though I have no use for a Fortran routine to allocate a ~BaseShape~.
 
 ** Conclusions
 
-Type extension becomes ~tp_base~, so ~isinstance~ works.
-The child still lists the parent's getset entries, because each accessor has to
-know which type the capsule is.
+It takes all of one line to tell Python that an electron is a particle.
+Getting at its mass took a little more doing.
+I have also rather carefully avoided passing the electron to a routine
+which takes a ~class(Particle)~ argument.
+What type should I use in the call to ~c_f_pointer~ then?
 
-Operator overloading becomes ~PyNumberMethods~ and ~tp_richcompare~.
-A type mismatch returns ~NotImplemented~, and that is how Python tries the
-reflected operator before it gives up.
-
-[fn:f18ref] The F2018 section numbers are from the J3/18-007r1 interpretation
-            document (WD 1539-1).
-[fn:layoutluck] Inherited components come first in the layout on every compiler
-                I have tried.
-                That is not a promise in the standard, so the generated
-                accessors stay type-specific.
-[fn:notimpl] If ~a + b~ does not work, CPython tries ~b.__radd__(a)~ before it
-             fails.
-             Returning ~NotImplemented~ is what opts into that.
-
+[fn:physics] I have no intention of getting into the Higgs mechanism here.
+[fn:f18part10] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
+[fn:layoutluck] Reading the first few bytes as a ~Particle~ worked with
+                the compilers I tried.
+                I would much rather let the Fortran compiler work out where
+                the parent component lives.
+[fn:notimpl] ~NotImplemented~ is a return value.
+             Raising ~NotImplementedError~ here would deprive the other
+             operand of the opportunity to implement [[https://docs.python.org/3/reference/datamodel.html#object.__radd__][~__radd__~]].
