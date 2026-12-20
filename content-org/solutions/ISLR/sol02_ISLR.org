@@ -9,7 +9,7 @@
 #+property: header-args:R :eval never-export
 #+hugo_section: ./posts
 #+export_file_name: islr-ch4
-#+hugo_custom_front_matter: :toc true :comments true
+#+hugo_custom_front_matter: :toc true :comments true :series '("Statistical Learning")
 #+hugo_tags: solutions R ISLR
 #+hugo_categories: programming
 #+hugo_draft: false
@@ -21,7 +21,7 @@
   :END:
 
 All the questions are as per the
-[[https://www.statlearning.com/][ISL seventh
+[[https://www.statlearning.com/resources-first-edition][ISL seventh
 printing of the First edition]] [fn:1].
 
 ** Common Stuff
@@ -316,6 +316,7 @@ here]].
 #+END_SRC
 
 #+CAPTION: One v/s all for Direction
+#+ATTR_HTML: :alt Trading volume increases with year. The weekly returns and their five lags fluctuate about zero.
 [[file:/islr/sol2/unnamed-chunk-11-1.png]]
 
 That didn't really tell us much which we didn't already get from the
@@ -327,6 +328,7 @@ variable since we don't have that many in the first place..
 #+END_SRC
 
 #+CAPTION: Pairs
+#+ATTR_HTML: :alt The Weekly scatterplot matrix shows the curved relation between year and volume. Pairs of lagged returns show little structure.
 [[file:/islr/sol2/unnamed-chunk-12-1.png]]
 
 This is not especially useful, and it is doubtful if more scatter-plots
@@ -338,6 +340,7 @@ will help at all, so lets move on to box plots.
 #+END_SRC
 
 #+CAPTION: Box plots for Direction
+#+ATTR_HTML: :alt The interquartile ranges of all five lags overlap substantially for Up and Down weeks.
 [[file:/islr/sol2/unnamed-chunk-13-1.png]]
 
 #+BEGIN_SRC R
@@ -346,6 +349,7 @@ will help at all, so lets move on to box plots.
 #+END_SRC
 
 #+CAPTION: More box plots
+#+ATTR_HTML: :alt All five lag distributions have similar medians, spread and extreme returns.
 [[file:/islr/sol2/unnamed-chunk-14-1.png]]
 
 #+BEGIN_SRC R
@@ -354,6 +358,7 @@ will help at all, so lets move on to box plots.
 #+END_SRC
 
 #+CAPTION: Lag v/s all
+#+ATTR_HTML: :alt Grouping each lag by direction leaves nearly identical pairs of boxes.
 [[file:/islr/sol2/unnamed-chunk-15-1.png]]
 
 This does summarize our text analysis quite well. Importantly, it tells
@@ -373,6 +378,7 @@ A really good-looking box-plot is easy to get with the =caret= library:
 #+END_SRC
 
 #+CAPTION: Plots with ~caret~
+#+ATTR_HTML: :alt Only the current return separates the two directions cleanly. The lagged returns overlap.
 [[file:/islr/sol2/unnamed-chunk-16-1.png]]
 
 We might want to
@@ -400,6 +406,7 @@ our correlation matrix as well.
 #+END_SRC
 
 #+CAPTION: Heatmap of the correlation matrix
+#+ATTR_HTML: :alt The largest off-diagonal correlation is between volume and year.
 [[file:/islr/sol2/unnamed-chunk-17-1.png]]
 
 ** b) Logistic Regression - Predictor Significance
@@ -855,6 +862,7 @@ Now to plot them.
 #+END_SRC
 
 #+CAPTION: ROC curves for Weekly data
+#+ATTR_HTML: :alt The four ROC curves run close to the diagonal, with only small improvements over chance.
 [[file:/islr/sol2/unnamed-chunk-28-1.png]]
 
 To compare models with =caret= it is easy to refit the logistic and knn
@@ -901,12 +909,14 @@ However, the KNN model is the best parameter model.
 #+END_SRC
 
 #+CAPTION: Caret plots for comparison
+#+ATTR_HTML: :alt The accuracy intervals of LDA, QDA and nearest neighbours overlap. Kappa is close to zero.
 [[file:/islr/sol2/unnamed-chunk-30-1.png]]
 
 #+BEGIN_SRC R
   dotplot(resmod)
 #+END_SRC
 
+#+ATTR_HTML: :alt The interval plot puts LDA and QDA close together and the nearest neighbour estimate slightly lower in accuracy.
 [[file:/islr/sol2/unnamed-chunk-30-2.png]]
 
 
@@ -1118,6 +1128,7 @@ parameters.
 #+END_SRC
 
 #+CAPTION: KNN statistics
+#+ATTR_HTML: :alt Accuracy increases from just below 0.50 at five neighbours to just over 0.515 at nine.
 [[file:/islr/sol2/unnamed-chunk-37-1.png]]
 
 Evidently, the accuracy increases with an increase in the number of
@@ -1128,6 +1139,7 @@ neighbors considered.
 #+END_SRC
 
 #+CAPTION: Visualizing thresholds for KNN
+#+ATTR_HTML: :alt The step plot shows the same increase in estimated accuracy across the three choices of k.
 [[file:/islr/sol2/unnamed-chunk-38-1.png]]
 
 However this shows that we don't actually get much of an increase in
@@ -1220,6 +1232,7 @@ Some box-plots:
 #+END_SRC
 
 #+CAPTION: Box plots
+#+ATTR_HTML: :alt Cars above the median mileage tend to have fewer cylinders, smaller engines and lower weight.
 [[file:/islr/sol2/unnamed-chunk-42-1.png]]
 
 With some scatter plots as well:
@@ -1231,6 +1244,7 @@ With some scatter plots as well:
 #+END_SRC
 
 #+CAPTION: Scatter plots
+#+ATTR_HTML: :alt The two mileage groups separate most clearly along the weight axis. Horsepower and displacement rise with weight.
 [[file:/islr/sol2/unnamed-chunk-43-1.png]]
 
 Clearly, =origin=, =year= and =cylinder= are essentially not very
@@ -1243,6 +1257,7 @@ relevant numerically for the regression lines and confidence intervals.
     facet_wrap(~ Params, scales = "free_y")
 #+END_SRC
 
+#+ATTR_HTML: :alt Weight, horsepower and displacement all fall with mileage. Acceleration tends to increase.
 [[file:/islr/sol2/unnamed-chunk-44-1.png]]
 
 ** c) Train-Test Split
@@ -1412,6 +1427,7 @@ That is an amazingly accurate model.
   ggroc(auto_ldaROC)
 #+END_SRC
 
+#+ATTR_HTML: :alt The ROC curve rises steeply near a specificity of one, with a single interior operating point.
 [[file:/islr/sol2/unnamed-chunk-51-1.png]]
 
 ** e) QDA with Significant Variables
@@ -1474,6 +1490,7 @@ Now we can check the statistics.
   ggroc(auto_qdaROC)
 #+END_SRC
 
+#+ATTR_HTML: :alt The second classifier also places its operating point near the upper left corner.
 [[file:/islr/sol2/unnamed-chunk-54-1.png]]
 
 OK, this is weird enough to check if it isn't some sort of artifact.
@@ -1578,30 +1595,31 @@ though.
    :CUSTOM_ID: g-knn-modeling
    :END:
 
-Scale the parameters later.
+One of the perils of having all the answers in one =R= session is that
+=plot(knnCaret)= works perfectly well here. Unfortunately, this tells us
+how well we did with the stock market.
 
-#+BEGIN_SRC R
-  knnAuto=train(mpg01~cylinders+displacement+horsepower,data=autoTrain,method="knn")
-#+END_SRC
-
-Plot =KNN= with the best parameters.
-
-#+BEGIN_SRC R
-  plot(knnCaret)
-#+END_SRC
-
+#+CAPTION: The result for Weekly, for comparison.
+#+ATTR_HTML: :alt The displayed accuracy ranges from about 0.50 to 0.52. These are the results for Weekly.
 [[file:/islr/sol2/unnamed-chunk-59-1.png]]
 
-Evidently, the accuracy increases with an increase in the number of
-neighbors considered.
+The object we want is =knnAuto=.
 
 #+BEGIN_SRC R
-  plot(knnAuto, print.thres = 0.5, type="S")
+  knnAuto <- train(mpg01 ~ cylinders + displacement + horsepower,
+                   data = autoTrain, method = "knn")
+  plot(knnAuto, type = "S")
 #+END_SRC
 
+#+CAPTION: The same choices of k for Auto. Note the scale on the ordinate.
+#+ATTR_HTML: :alt On Auto, accuracy is near 0.88 for each of the three choices of k.
 [[file:/islr/sol2/unnamed-chunk-60-1.png]]
 
-So we can see that $5$ neighbors is a good compromise.
+The difference between the three is minuscule. Also, a unit change in
+the number of cylinders and a unit change in displacement count for the
+same amount in a Euclidean distance. For a comparison with scaled
+predictors, add [[https://topepo.github.io/caret/pre-processing.html][=preProcess = c("center", "scale")=]] to the call to =train=
+and look at =knnAuto$results=.
 
 * Question 4.12 - Pages 172-173
   :PROPERTIES:
@@ -1758,19 +1776,22 @@ Actually now would be a good place to introduce =LaTeX= labeling.
 No log scale.
 
 #+BEGIN_SRC R
-  qplot(x=seq(1,10),y=Power3(seq(1,10),2)) + ggtitle("Function without a log scale") +
+  xy <- data.frame(x = 1:10, y = Power3(1:10, 2))
+  ggplot(xy, aes(x, y)) + ggtitle("Function without a log scale") +
     geom_point() + xlab("X") + ylab(TeX("$X^2$"))
 #+END_SRC
 
+#+ATTR_HTML: :alt The slope of the quadratic increases with x on linear axes.
 [[file:/islr/sol2/unnamed-chunk-67-1.png]]
 
 With a log scale.
 
 #+BEGIN_SRC R
-  qplot(x=seq(1,10),y=Power3(seq(1,10),2)) + ggtitle("Function with a log scale") +
+  ggplot(xy, aes(x, y)) + ggtitle("Function with a log scale") +
     geom_point() + xlab("X") + ylab(TeX("$X^2$")) + scale_y_log10()
 #+END_SRC
 
+#+ATTR_HTML: :alt With a logarithmic vertical scale the same points rise steeply at first, then flatten.
 [[file:/islr/sol2/unnamed-chunk-68-1.png]]
 
 ** f) PlotPower Function
@@ -1779,7 +1800,10 @@ With a log scale.
    :END:
 
 #+BEGIN_SRC R
-  PlotPower=function(xrange,pow){return(qplot(x=xrange,y=Power3(xrange,pow)))}
+  PlotPower <- function(xrange, pow) {
+    xy <- data.frame(xrange, y = Power3(xrange, pow))
+    ggplot(xy, aes(xrange, y)) + geom_point()
+  }
 #+END_SRC
 
 #+BEGIN_SRC R
@@ -1787,6 +1811,7 @@ With a log scale.
   plotter
 #+END_SRC
 
+#+ATTR_HTML: :alt Cubing the input produces a much sharper rise at the right end of the range.
 [[file:/islr/sol2/unnamed-chunk-70-1.png]]
 
 The [[http://www.cookbook-r.com/Graphs/Titles_(ggplot2)/][R Cookbook]]
@@ -1807,10 +1832,16 @@ subsets of the predictors. Describe your findings.
    :CUSTOM_ID: answer-3
    :END:
 
-OK, to speed this up, I will simply run through all the work done on the
-=Auto= set. Recall that details about this data-set are
-[[https://www.cs.toronto.edu/~delve/data/boston/bostonDetail.html][also
-here]].
+There is a fairly trivial way to do very well on this question. Leave
+=crim= in the data frame, define =highCrime= in terms of =crim=, and
+fit =highCrime ~ .=. I managed to do precisely this. I have left the
+offending fits in, along with the plots, since I did get around to
+mentioning this at the very end of the post!
+
+For the comparison without =crim= see [[#without-crim][below]]. The descriptions of
+the variables are in [[https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/Boston.html][the MASS documentation]].
+
+*** With the answer in the data
 
 #+BEGIN_SRC R
   boston<-MASS::Boston
@@ -1852,6 +1883,7 @@ Some box-plots:
     facet_wrap(~Param,scales="free_y")
 #+END_SRC
 
+#+ATTR_HTML: :alt Box plots by crime category and proximity to the Charles River. The groups differ in the age of the housing stock and distance to employment centres.
 [[file:/islr/sol2/unnamed-chunk-75-1.png]]
 
 It is surprising, but evidently the =CHAS= variable is strangely
@@ -2083,12 +2115,14 @@ Logistic Regression is doing quite well too.
   plot(bostonKNN)
 #+END_SRC
 
+#+ATTR_HTML: :alt The estimated accuracy for Boston peaks at seven neighbours and falls at nine.
 [[file:/islr/sol2/unnamed-chunk-84-1.png]]
 
 #+BEGIN_SRC R
   plot(bostonKNN, print.thres = 0.5, type="S")
 #+END_SRC
 
+#+ATTR_HTML: :alt The step plot places the best of the three estimates near 0.915.
 [[file:/islr/sol2/unnamed-chunk-85-1.png]]
 
 - Comparison
@@ -2138,13 +2172,61 @@ Finally, we will quickly plot some indicative measures.
   ggroc(list(KNN=knnBosROC,Logistic=logiBosROC,LDA=ldaBosROC,QDA=qdaBosROC))
 #+END_SRC
 
-#+CAPTION: plot of chunk unnamed-chunk-87
+#+CAPTION: The four classifiers have access to crim. These curves overstate the predictive performance.
+#+ATTR_HTML: :alt All four ROC curves rise quickly and run close together near the top left of the plot.
 [[file:/islr/sol2/unnamed-chunk-87-1.png]]
 
-OK, one of the reasons why these models do so well is because they are
-all assuming an equal distribution of train and test classes, and they
-use =crim= itself as a predictor. This is no doubt a strong reason why
-these models uniformly perform so well. I'd say 5 is the best option.
+There is a second problem with my comparison. I have passed class
+labels to =roc= for three of the four models. Changing the threshold on
+a vector with two distinct values does not give us much of a curve.
+For example, with [[https://stat.ethz.ch/R-manual/R-devel/library/MASS/html/predict.lda.html][=predict.lda=]] we can use the column of =$posterior=
+corresponding to the class of interest.
+
+*** Without =crim=
+:PROPERTIES:
+:CUSTOM_ID: without-crim
+:END:
+
+Let us pick five variables, keep the definition of =highCrime= from the
+question, and count the mistakes on the same set of observations. There
+is no need for =caret= for this bit. The only thing to watch out for
+with [[https://stat.ethz.ch/R-manual/R-devel/library/class/html/knn.html][=knn=]] is to use the means and standard deviations of the *training*
+set to scale the test set as well.
+
+#+BEGIN_SRC R
+b <- MASS::Boston
+high <- factor(ifelse(b$crim >= median(b$crim), "yes", "no"),
+               levels = c("no", "yes"))
+x <- b[c("nox", "age", "dis", "tax", "ptratio")]
+set.seed(1984)
+tr <- sample.int(nrow(x), floor(0.8 * nrow(x)))
+train <- data.frame(x[tr, ], high = high[tr])
+test <- x[-tr, ]
+
+logit <- glm(high ~ ., data = train, family = binomial())
+lin <- MASS::lda(high ~ ., data = train)
+quad <- MASS::qda(high ~ ., data = train)
+
+z <- scale(x[tr, ])
+zt <- scale(test, center = attr(z, "scaled:center"),
+            scale = attr(z, "scaled:scale"))
+nn <- class::knn(z, zt, high[tr], k = 5)
+pred <- cbind(logit = predict(logit, test, type = "response") >= 0.5,
+              lda = predict(lin, test)$class == "yes",
+              qda = predict(quad, test)$class == "yes",
+              knn = nn == "yes")
+truth <- high[-tr] == "yes"
+colSums(pred != truth)
+length(truth)
+#+END_SRC
+
+#+RESULTS:
+: logit   lda   qda   knn
+:    13    18    20     9
+: [1] 102
+
+Each number is a count out of the same 102 rows. I wouldn't read too
+much into the ordering from a single split.
 
 [fn:1] James, G., Witten, D., Hastie, T., & Tibshirani, R. (2013). An Introduction to Statistical Learning: with Applications in R. Berlin, Germany: Springer Science & Business Media.
 [fn:2] A good introduction to the caret and skimr packages

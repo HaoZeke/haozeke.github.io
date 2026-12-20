@@ -9,7 +9,7 @@
 #+property: header-args:R :eval never-export
 #+hugo_section: ./posts
 #+export_file_name: islr-ch6
-#+hugo_custom_front_matter: :toc true :comments true
+#+hugo_custom_front_matter: :toc true :comments true :series '("Statistical Learning")
 #+hugo_tags: solutions R ISLR
 #+hugo_categories: programming
 #+hugo_draft: false
@@ -20,24 +20,22 @@
   :CUSTOM_ID: chapter-vi---linear-model-selection-and-regularization
   :END:
 
-All the questions are as per the [[https://www.statlearning.com/][ISL seventh printing of the First edition]][fn:1].
+All the questions are as per the [[https://www.statlearning.com/resources-first-edition][ISL seventh printing of the First edition]][fn:1].
 
 ** Common
    :PROPERTIES:
    :CUSTOM_ID: common
    :END:
 
-Instead of using the standard functions, we will leverage the =mlr3=
-package[fn:2].
+Having spent a fair bit of the [[https://rgoswami.me/posts/islr-ch5/][last post]] with =mlr3=[fn:2], I seem
+to have gone right back to =caret=. In particular, I use =leaps= for
+the subset selection and =glmnet= for the regularized fits.
 
 #+BEGIN_SRC R
-  #install.packages("mlr3","data.table","mlr3viz","mlr3learners")
+  install.packages(c("leaps", "glmnet", "pls", "caret"))
 #+END_SRC
 
-Actually for =R= version =3.6.2=, the steps to get it working were a bit more
-involved.
-
-Load =ISLR= and other libraries.
+The list of libraries I loaded is a bit longer.
 
 #+BEGIN_SRC R
   libsUsed<-c("dplyr","ggplot2","tidyverse",
@@ -107,9 +105,10 @@ Discuss the results obtained.
 #+BEGIN_SRC R
   beta=c(43,5,3,6)
   y<-beta[1] + beta[2]*x + beta[3]*x^2 + beta[4]*x^3 + noise
-  qplot(x,y)
+  ggplot(data.frame(x, y), aes(x, y)) + geom_point()
 #+END_SRC
 
+#+ATTR_HTML: :alt The simulated response rises steeply at both ends of the range of x and flattens near the centre.
 [[file:/islr/sol4/unnamed-chunk-4-1.png]]
 
 *** c) Subset selection
@@ -223,6 +222,7 @@ We might want to see this as a plot.
   points(3,summarySet$cp[3],pch=4,col='red',lwd=7)
 #+END_SRC
 
+#+ATTR_HTML: :alt Mallows' Cp falls sharply on going from two to three terms and changes little thereafter.
 [[file:/islr/sol4/unnamed-chunk-7-1.png]]
 
 #+BEGIN_SRC R
@@ -230,6 +230,7 @@ We might want to see this as a plot.
   points(3,summarySet$bic[3],pch=4,col='red',lwd=7)
 #+END_SRC
 
+#+ATTR_HTML: :alt BIC reaches its minimum at three terms and increases as more terms are added.
 [[file:/islr/sol4/unnamed-chunk-8-1.png]]
 
 #+BEGIN_SRC R
@@ -237,6 +238,7 @@ We might want to see this as a plot.
   points(3,summarySet$adjr2[3],pch=4,col='red',lwd=7)
 #+END_SRC
 
+#+ATTR_HTML: :alt Adjusted R squared rises towards one by the third term. The rest of the curve is nearly flat.
 [[file:/islr/sol4/unnamed-chunk-9-1.png]]
 
 Lets check the coefficients.
@@ -324,6 +326,7 @@ We might want to take a look at these.
   plot(forwardFit,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt Shaded cells identify the powers of x selected at each step of forward selection.
 [[file:/islr/sol4/unnamed-chunk-12-1.png]]
 
 I find these not as fun to look at, so we will do better.
@@ -348,6 +351,7 @@ I find these not as fun to look at, so we will do better.
   plotLEAP(forwardFit %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt For forward selection the residual sum of squares levels off at three terms. Both Cp and BIC favour three terms.
 [[file:/islr/sol4/unnamed-chunk-14-1.png]]
 
 Lets check the backward selection as well.
@@ -409,12 +413,14 @@ We might want to take a look at these.
   plot(backwardFit,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt Backward selection drops several lower powers of x while retaining higher powers.
 [[file:/islr/sol4/unnamed-chunk-16-1.png]]
 
 #+BEGIN_SRC R
   plotLEAP(backwardFit %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt BIC and Cp for backward selection flatten much later than they did for forward selection.
 [[file:/islr/sol4/unnamed-chunk-17-1.png]]
 
 In spite of some slight variations, overall all methods converge to the same
@@ -425,7 +431,12 @@ In spite of some slight variations, overall all methods converge to the same
     :CUSTOM_ID: e-lasso-and-cross-validation
     :END:
 
-For this, instead of using =glmnet= directly, we will use =caret=.
+I will use =caret= here and [[https://glmnet.stanford.edu/articles/glmnet.html][=glmnet=]] directly a little further down.
+Two things worth keeping in mind when comparing the plots are that
+=alpha= is one for the lasso and zero for ridge regression, and that
+=cv.glmnet= plots the error against the *logarithm* of the penalty.
+I have managed to obscure most of the interesting bits of a few of the
+plots by going all the way up to $10^{30}$ on a linear scale.
 
 #+BEGIN_SRC R
   df<-df %>% mutate(x2=x^2,x3=x^3,
@@ -571,12 +582,14 @@ For this, instead of using =glmnet= directly, we will use =caret=.
   lassoCaret  %>% ggplot
 #+END_SRC
 
+#+ATTR_HTML: :alt The resampled error for the lasso rises sharply and then stays close to 20 for most of the penalty range.
 [[file:/islr/sol4/unnamed-chunk-20-1.png]]
 
 #+BEGIN_SRC R
   lassoCaret %>% varImp %>% ggplot
 #+END_SRC
 
+#+ATTR_HTML: :alt Only three powers of x have appreciable importance in the fitted lasso.
 [[file:/islr/sol4/unnamed-chunk-21-1.png]]
 
 #+BEGIN_SRC R
@@ -623,6 +636,7 @@ For this, instead of using =glmnet= directly, we will use =caret=.
   plot(lasso.mod)
 #+END_SRC
 
+#+ATTR_HTML: :alt Cross-validation error stays low over a range of small penalties and rises sharply on the right.
 [[file:/islr/sol4/unnamed-chunk-22-1.png]]
 
 #+BEGIN_SRC R
@@ -700,6 +714,7 @@ Our new model requires a newly expanded set of betas as well.
   plotLEAP(newSub %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt The subset search with a seventh power gives a sharp drop in residual sum of squares and quite different choices across the criteria.
 [[file:/islr/sol4/unnamed-chunk-25-1.png]]
 
 Or in its more native look,
@@ -712,6 +727,7 @@ Or in its more native look,
   plot(newSub,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt The shaded columns show which polynomial terms enter the subset models for the new response.
 [[file:/islr/sol4/unnamed-chunk-26-1.png]]
 
 #+BEGIN_SRC R
@@ -722,6 +738,7 @@ Or in its more native look,
   plot(lasso.mod2)
 #+END_SRC
 
+#+ATTR_HTML: :alt The error curve has a broad flat region between the two vertical lines. At high penalties the nonzero coefficients disappear.
 [[file:/islr/sol4/unnamed-chunk-27-1.png]]
 
 #+BEGIN_SRC R
@@ -880,12 +897,14 @@ Or in its more native look,
   lassocaret2  %>% ggplot
 #+END_SRC
 
+#+ATTR_HTML: :alt Prediction error increases as the penalty shrinks the fitted seventh power towards zero.
 [[file:/islr/sol4/unnamed-chunk-29-1.png]]
 
 #+BEGIN_SRC R
   lassocaret2 %>% varImp %>% ggplot
 #+END_SRC
 
+#+ATTR_HTML: :alt The seventh power of x is the only term with appreciable importance.
 [[file:/islr/sol4/unnamed-chunk-30-1.png]]
 
 Clearly, the LASSO model has correctly reduced the model down to the correct
@@ -932,8 +951,9 @@ approaches?
    :CUSTOM_ID: answer-1
    :END:
 
-We will use the =caret= package, since at the moment, =mlr3= does not have
-learners for =PCR= and =PLS=.
+I have used =caret= for both principal components regression and
+partial least squares. This also lets me use the same interface for
+the comparison with ridge regression and the lasso.
 
 #+BEGIN_SRC R
   colDat<-ISLR::College
@@ -1168,6 +1188,7 @@ in a manner to ensure no negative values are obtained.
   ggplot(ridgCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt For the College ridge fit, most of the variation in error occurs at the extreme left of the penalty grid.
 [[file:/islr/sol4/unnamed-chunk-38-1.png]]
 
 #+BEGIN_SRC R
@@ -1256,6 +1277,7 @@ in a manner to ensure no negative values are obtained.
   ggplot(lassoCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The College lasso plot is nearly flat across the large penalties on the right.
 [[file:/islr/sol4/unnamed-chunk-43-1.png]]
 
 #+BEGIN_SRC R
@@ -1304,6 +1326,7 @@ in a manner to ensure no negative values are obtained.
   ggplot(pcrCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt Principal components regression reduces prediction error sharply over the first five components.
 [[file:/islr/sol4/unnamed-chunk-47-1.png]]
 
 #+BEGIN_SRC R
@@ -1348,6 +1371,7 @@ in a manner to ensure no negative values are obtained.
   ggplot(plsCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt For partial least squares the error drops again around ten components and flattens beyond that.
 [[file:/islr/sol4/unnamed-chunk-50-1.png]]
 
 #+BEGIN_SRC R
@@ -1407,6 +1431,7 @@ in a manner to ensure no negative values are obtained.
   resamples(models) %>% bwplot(scales="free")
 #+END_SRC
 
+#+ATTR_HTML: :alt The resampled errors of the five College models overlap. Ridge has several large error values.
 [[file:/islr/sol4/unnamed-chunk-53-1.png]]
 
 - Given the tighter spread of =PLS=, it seems more reliable than =PCR=
@@ -1426,6 +1451,7 @@ We might want to see the variable significance values as well.
   grid.arrange(lgp,rgp,lsgp,pcgp,plgp,ncol=3)
 #+END_SRC
 
+#+ATTR_HTML: :alt Acceptances rank highly in the linear and principal components models. The relative rankings differ for partial least squares.
 [[file:/islr/sol4/unnamed-chunk-54-1.png]]
 
 * Question 6.10 - Pages 263-264
@@ -1718,6 +1744,7 @@ How does this compare to the test MSE plot from (d)?
   ggplot(ridgCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The ridge error levels off near 90 as the coefficients shrink towards zero.
 [[file:/islr/sol4/unnamed-chunk-64-1.png]]
 
 #+BEGIN_SRC R
@@ -1804,6 +1831,7 @@ How does this compare to the test MSE plot from (d)?
   ggplot(lassoCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The lasso also approaches an error near 90 at the upper end of the penalty grid.
 [[file:/islr/sol4/unnamed-chunk-69-1.png]]
 
 #+BEGIN_SRC R
@@ -1847,6 +1875,7 @@ How does this compare to the test MSE plot from (d)?
   ggplot(pcrCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt With the simulated predictors the error keeps falling as principal components are added, nearly reaching zero at twenty.
 [[file:/islr/sol4/unnamed-chunk-73-1.png]]
 
 #+BEGIN_SRC R
@@ -1886,6 +1915,7 @@ How does this compare to the test MSE plot from (d)?
   ggplot(plsCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt Partial least squares brings the prediction error close to its minimum with about ten components.
 [[file:/islr/sol4/unnamed-chunk-76-1.png]]
 
 #+BEGIN_SRC R
@@ -1993,12 +2023,14 @@ We might want to take a look at these.
   plot(modelFit,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt The four panels track which of the twenty simulated predictors enter each subset.
 [[file:/islr/sol4/unnamed-chunk-79-1.png]]
 
 #+BEGIN_SRC R
   plotLEAP(modelFit %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt Residual error and BIC drop as the model grows. BIC and Cp favour a model with about sixteen predictors.
 [[file:/islr/sol4/unnamed-chunk-80-1.png]]
 
 It would appear that 16 variables would be a good bet.
@@ -2016,6 +2048,7 @@ Lets take a quick look at the various model variable significance values.
   grid.arrange(lgp,rgp,lsgp,pcgp,plgp,ncol=3,bottom="Effective Importance, scaled")
 #+END_SRC
 
+#+ATTR_HTML: :alt The five rankings of simulated predictors have similar leaders and differ further down the lists.
 [[file:/islr/sol4/unnamed-chunk-81-1.png]]
 
 *** e) Model size
@@ -2124,6 +2157,7 @@ We see that the coefficients are pretty similar.
   plot(x = a, y = b, xlab = "Number of Coefficients", ylab = "Relative Error")
 #+END_SRC
 
+#+ATTR_HTML: :alt Relative error falls rapidly with the first few coefficients and approaches zero near sixteen, with a small bump around twelve.
 [[file:/islr/sol4/unnamed-chunk-84-1.png]]
 
 * Question 6.11 - Page 264
@@ -2356,6 +2390,7 @@ Why or why not?
   ggplot(ridgCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The Boston ridge error rises steeply at low penalties, then levels off.
 [[file:/islr/sol4/unnamed-chunk-94-1.png]]
 
 #+BEGIN_SRC R
@@ -2435,6 +2470,7 @@ Why or why not?
   ggplot(lassoCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The lasso plot for Boston shows the same long flat region at large penalties.
 [[file:/islr/sol4/unnamed-chunk-99-1.png]]
 
 #+BEGIN_SRC R
@@ -2506,12 +2542,14 @@ We might want to take a look at these.
   plot(modelFit,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt A small set of predictors recurs in the highest ranked Boston subsets.
 [[file:/islr/sol4/unnamed-chunk-103-1.png]]
 
 #+BEGIN_SRC R
   plotLEAP(modelFit %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt For the Boston data BIC selects three variables while Cp favours eight.
 [[file:/islr/sol4/unnamed-chunk-104-1.png]]
 
 It would appear that 16 variables would be a good bet.
@@ -2527,6 +2565,7 @@ Lets take a quick look at the various model variable significance values.
   grid.arrange(lgp,rgp,lsgp,ncol=2,bottom="Effective Importance, scaled")
 #+END_SRC
 
+#+ATTR_HTML: :alt The three fitted models assign markedly different relative weights to the Boston predictors. The lasso retains very few.
 [[file:/islr/sol4/unnamed-chunk-105-1.png]]
 
 *** b) Propose a model
@@ -2695,6 +2734,7 @@ Lets take a quick look at the various model variable significance values.
   ggplot(ridgCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The revised ridge fit has little variation across the upper end of the penalty range.
 [[file:/islr/sol4/unnamed-chunk-113-1.png]]
 
 #+BEGIN_SRC R
@@ -2772,6 +2812,7 @@ Lets take a quick look at the various model variable significance values.
   ggplot(lassoCol)
 #+END_SRC
 
+#+ATTR_HTML: :alt The revised lasso fit also reaches a plateau at the right of the plot.
 [[file:/islr/sol4/unnamed-chunk-118-1.png]]
 
 #+BEGIN_SRC R
@@ -2790,6 +2831,7 @@ Lets take a quick look at the various model variable significance values.
   grid.arrange(rgp,lsgp,ncol=2,bottom="Effective Importance, scaled")
 #+END_SRC
 
+#+ATTR_HTML: :alt One predictor dominates the scaled importance scores of both revised fits.
 [[file:/islr/sol4/unnamed-chunk-120-1.png]]
 
 None of these models are actually any good apparently, given that we have an R²

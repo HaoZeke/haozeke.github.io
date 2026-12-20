@@ -9,7 +9,7 @@
 #+property: header-args:R :eval never-export
 #+hugo_section: ./posts
 #+export_file_name: islr-ch7
-#+hugo_custom_front_matter: :toc true :comments true
+#+hugo_custom_front_matter: :toc true :comments true :series '("Statistical Learning")
 #+hugo_tags: solutions R ISLR
 #+hugo_categories: programming
 #+hugo_draft: false
@@ -20,7 +20,7 @@
   :CUSTOM_ID: chapter-vii---linear-model-selection-and-regularization
   :END:
 
-All the questions are as per the [[https://www.statlearning.com/][ISL seventh printing of the First edition]][fn:1].
+All the questions are as per the [[https://www.statlearning.com/resources-first-edition][ISL seventh printing of the First edition]][fn:1].
 
 ** Common
    :PROPERTIES:
@@ -159,6 +159,7 @@ Lets get the data.
   legend("topright", "0.2-standard deviation lines", lty="dashed", col="red")
 #+END_SRC
 
+#+ATTR_HTML: :alt Cross-validation error falls sharply from degree one to two and changes much less beyond degree three.
 [[file:/islr/sol5/unnamed-chunk-4-1.png]]
 
 #+BEGIN_SRC R
@@ -197,7 +198,38 @@ Lets get the data.
   ## 10      2989    4756701  1        3
 #+END_EXAMPLE
 
-- The 4th degree looks the best at the moment
+I have used a fourth degree polynomial for the plot below. A minor
+annoyance with the loop above is that each call to =cv.glm= makes a
+fresh division of the data. Also, the two red lines use the variation
+/across degrees/. They don't give the uncertainty in the error for any
+one fit.
+
+Here is a slightly more verbose version. I would like to leave the same
+people out each time I change the degree of the polynomial.
+
+#+BEGIN_SRC R
+w <- ISLR::Wage
+set.seed(1984)
+fold <- sample(rep(1:10, length.out = nrow(w)))
+cv <- function(degree) {
+  predicted <- numeric(nrow(w))
+  for (i in 1:10) {
+    out <- fold == i
+    model <- lm(wage ~ poly(age, degree), data = w[!out, ])
+    predicted[out] <- predict(model, w[out, ])
+  }
+  mean((w$wage - predicted)^2)
+}
+round(vapply(1:5, cv, numeric(1)), 1)
+#+END_SRC
+
+#+RESULTS:
+: [1] 1676.7 1601.5 1597.0 1595.7 1595.9
+
+One useful feature of [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/poly.html][=poly=]] is that the fitted model remembers the
+constants used to construct the orthogonal polynomials. Hence the call
+to =predict= with the ages as they are. Calling =poly= separately on
+the two sets of ages would give us two different bases.
 
 #+BEGIN_SRC R
   # 3rd or 4th degrees look best based on ANOVA test
@@ -210,6 +242,7 @@ Lets get the data.
   lines(age.grid, lm.pred, col="blue", lwd=2)
 #+END_SRC
 
+#+ATTR_HTML: :alt The fitted wage increases rapidly at younger ages, levels off in middle age and falls at the upper end of the range.
 [[file:/islr/sol5/unnamed-chunk-6-1.png]]
 
 *** b) Step function and cross-validation
@@ -246,6 +279,7 @@ Lets get the data.
   plot(2:10, cv.error, type="b")
 #+END_SRC
 
+#+ATTR_HTML: :alt Cross-validation error for the step function reaches its minimum for eight age bands.
 [[file:/islr/sol5/unnamed-chunk-7-1.png]]
 
 #+BEGIN_SRC R
@@ -258,6 +292,7 @@ Lets get the data.
   matlines(age.grid, se.bands, lwd=1, col="blue", lty=3)
 #+END_SRC
 
+#+ATTR_HTML: :alt The eight fitted steps are highest in the middle age bands. The intervals widen for the oldest workers.
 [[file:/islr/sol5/unnamed-chunk-8-1.png]]
 
 * Question 7.8 - Page 299
@@ -285,6 +320,7 @@ Create some informative plots to justify your answer.
     facet_wrap(~ Params, scales = "free_y")
 #+END_SRC
 
+#+ATTR_HTML: :alt Mileage decreases with displacement, horsepower and weight. Model year has the opposite trend.
 [[file:/islr/sol5/unnamed-chunk-10-1.png]]
 
 Very clearly there is a lot of non-linearity in the =mpg= data, especially for
@@ -608,6 +644,7 @@ Describe your results.
   matlines(dis.grid, se.bands, lwd=1, col="blue", lty=3)
 #+END_SRC
 
+#+ATTR_HTML: :alt The fitted nitrogen oxide concentration falls with distance. The band widens towards the largest distances.
 [[file:/islr/sol5/unnamed-chunk-20-1.png]]
 
 #+BEGIN_SRC R
@@ -660,6 +697,7 @@ Describe your results.
   plot(rss.error, type="b")
 #+END_SRC
 
+#+ATTR_HTML: :alt Residual sum of squares decreases with polynomial degree, most rapidly for the first few degrees.
 [[file:/islr/sol5/unnamed-chunk-21-1.png]]
 
 *** c) Cross validation and polynomial selection
@@ -687,6 +725,7 @@ Describe your results.
   plot(cv.error, type="b")
 #+END_SRC
 
+#+ATTR_HTML: :alt Cross-validation error has a broad minimum at low degrees and a conspicuous spike at degree nine.
 [[file:/islr/sol5/unnamed-chunk-22-1.png]]
 
 - I feel like the second degree fit would be the most reasonable, though the
@@ -706,6 +745,7 @@ Describe your results.
   lines(dis.grid, pred$fit-2*pred$se, lty="dashed")
 #+END_SRC
 
+#+ATTR_HTML: :alt The spline falls steeply at short distances and levels out, with widening uncertainty in the right tail.
 [[file:/islr/sol5/unnamed-chunk-23-1.png]]
 
 #+BEGIN_SRC R
@@ -740,6 +780,7 @@ Describe your results.
   plot(4:10, rss.error, type="b")
 #+END_SRC
 
+#+ATTR_HTML: :alt Residual sum of squares for splines falls overall, with a small rise at nine degrees of freedom.
 [[file:/islr/sol5/unnamed-chunk-24-1.png]]
 
 - As the model gains more degrees of freedom, it tends to over fit to the
@@ -879,6 +920,7 @@ Describe your results.
   plot(4:10, cv.error, type="b")
 #+END_SRC
 
+#+ATTR_HTML: :alt Cross-validation error for the spline is smallest at five degrees of freedom.
 [[file:/islr/sol5/unnamed-chunk-25-1.png]]
 
 - A fifth degree polynomial is clearly indicated
@@ -1128,12 +1170,14 @@ We might want to take a look at these.
   plot(modelFit,scale='adjr2')
 #+END_SRC
 
+#+ATTR_HTML: :alt Shaded cells identify the College predictors chosen by the subset search for out-of-state tuition.
 [[file:/islr/sol5/unnamed-chunk-32-1.png]]
 
 #+BEGIN_SRC R
   plotLEAP(modelFit %>% summary)
 #+END_SRC
 
+#+ATTR_HTML: :alt The BIC curve has a minimum near ten variables. The other criteria favour larger subsets.
 [[file:/islr/sol5/unnamed-chunk-33-1.png]]
 
 - So we like 14 variables, namely
@@ -1201,9 +1245,13 @@ We might want to take a look at these.
   plot(fit,se=TRUE)
 #+END_SRC
 
+#+ATTR_HTML: :alt The fitted contribution of private status is positive. Applications and enrolment slope downwards while acceptances slope upwards.
 [[file:/islr/sol5/unnamed-chunk-39-1.png]]
+#+ATTR_HTML: :alt Tuition rises with room and board. The partial effects of enrolment and personal expenses slope downwards.
 [[file:/islr/sol5/unnamed-chunk-39-2.png]]
+#+ATTR_HTML: :alt The fitted effect of student to faculty ratio is negative. Alumni giving and terminal degrees have positive slopes.
 [[file:/islr/sol5/unnamed-chunk-39-3.png]]
+#+ATTR_HTML: :alt The partial effect of expenditure increases across the observed range.
 [[file:/islr/sol5/unnamed-chunk-39-4.png]]
 
 #+BEGIN_SRC R
@@ -1211,6 +1259,7 @@ We might want to take a look at these.
   plot(fit2,se=TRUE)
 #+END_SRC
 
+#+ATTR_HTML: :alt The reduced model retains the positive slopes for alumni giving and expenditure and the negative slope for the student to faculty ratio.
 [[file:/islr/sol5/unnamed-chunk-40-2.png]]
 
 

@@ -9,7 +9,7 @@
 #+property: header-args:R :eval never-export
 #+hugo_section: ./posts
 #+export_file_name: islr-ch2-ch3
-#+hugo_custom_front_matter: :toc true :comments true
+#+hugo_custom_front_matter: :toc true :comments true :series '("Statistical Learning")
 #+hugo_tags: solutions R ISLR
 #+hugo_categories: programming
 #+hugo_draft: false
@@ -21,7 +21,7 @@
   :END:
 
 All the questions are as per the
-[[https://www.statlearning.com/][ISL seventh
+[[https://www.statlearning.com/resources-first-edition][ISL seventh
 printing of the First edition]] [fn:1].
 
 ** Question 2.8 - Pages 54-55
@@ -119,18 +119,14 @@ are. Now use the =plot()= function to produce side-by-side boxplots of
     :CUSTOM_ID: answer
     :END:
 
-Instead of reading in data, for ISLR in particular we can load the
-[[https://rdrr.io/cran/ISLR/][ISLR library]] which is on CRAN and
-contains the data-sets required for the book.
+I have managed to dispense with the first two parts of the question by
+using the [[https://CRAN.R-project.org/package=ISLR][ISLR package]]. In particular, the names of the colleges are already
+the row names of =ISLR::College=. Dropping the first column again would
+rather unfortunately get rid of =Private=, which we need for the boxplot.
 
 #+BEGIN_SRC R
   install.packages("ISLR")
 #+END_SRC
-
-Thus, we can now read it in as =library("ISLR")=
-
-The remaining sections are meant to be executed, and are marked as such,
-with =r= in ={}=.
 
 *(c)*
 
@@ -192,6 +188,7 @@ We will load the dataset once for the whole document.
 #+END_SRC
 
 #+CAPTION: Pairs
+#+ATTR_HTML: :alt Applications, acceptances and enrolments move together in the scatterplot matrix of the first ten College variables.
 [[file:/islr/sol01/unnamed-chunk-3-1.png]]
 
 3. Boxplot creation with =plot()=
@@ -201,6 +198,7 @@ We will load the dataset once for the whole document.
 #+END_SRC
 
 #+CAPTION: Boxplots
+#+ATTR_HTML: :alt Private colleges have a higher median out-of-state tuition and a wider interquartile range.
 [[file:/islr/sol01/unnamed-chunk-4-1.png]]
 
 4. Binning and plotting
@@ -210,7 +208,7 @@ We will load the dataset once for the whole document.
   Elite=rep("No",nrow(college))
   Elite[college$Top10perc>50]="Yes"
   Elite=as.factor(Elite)
-  college<-data.frame(college,Elite)
+  college <- data.frame(college, Elite)
   summary(college$Elite)
 #+END_SRC
 
@@ -224,6 +222,7 @@ We will load the dataset once for the whole document.
 #+END_SRC
 
 #+CAPTION: Plotting Outstate and Elite
+#+ATTR_HTML: :alt The two rows mark the levels of Elite. The upper row has relatively few colleges at low tuition.
 [[file:/islr/sol01/unnamed-chunk-6-1.png]]
 
 5. Histograms with =hist()=
@@ -237,6 +236,7 @@ We will load the dataset once for the whole document.
 #+END_SRC
 
 #+CAPTION: Histogram
+#+ATTR_HTML: :alt Enrolment and personal expenses have long right tails. The percentage of faculty with PhDs is skewed the other way.
 [[file:/islr/sol01/unnamed-chunk-7-1.png]]
 
 #+BEGIN_SRC R
@@ -245,6 +245,7 @@ We will load the dataset once for the whole document.
 #+END_SRC
 
 #+CAPTION: Colored Histogram
+#+ATTR_HTML: :alt Most colleges have under 40 percent of their students in the top tenth of their school class. Out-of-state tuition is more broadly distributed.
 [[file:/islr/sol01/unnamed-chunk-7-2.png]]
 
 6. Explorations (graphical)
@@ -257,24 +258,30 @@ when faculty do not have terminal degrees.
 #+END_SRC
 
 #+CAPTION: Terminal degrees and alumni
+#+ATTR_HTML: :alt Most colleges fall close to zero on the difference between the percentages with terminal degrees and PhDs. Alumni giving varies considerably there.
 [[file:/islr/sol01/unnamed-chunk-8-1.png]]
 
-High tuition correlates to high graduation rate.
+I seem to have got carried away with the idea of tuition here. =Expend=
+is the instructional expenditure per student. Also, before trying to
+explain the point right at the top, have a look at
+=college[college$Grad.Rate > 100, ]=.
 
 #+BEGIN_SRC R
   plot(college$Expend, college$Grad.Rate)
 #+END_SRC
 
-#+CAPTION: Tuiton and graduation
+#+CAPTION: Instructional expenditure and graduation rate
+#+ATTR_HTML: :alt The graduation rate varies widely at similar expenditures per student. One recorded rate exceeds 100 percent.
 [[file:/islr/sol01/unnamed-chunk-9-1.png]]
 
-Low acceptance implies a low student to faculty ratio.
+The acceptance rate by itself tells us precious little about the student to faculty ratio.
 
 #+BEGIN_SRC R
   plot(college$Accept / college$Apps, college$S.F.Ratio)
 #+END_SRC
 
 #+CAPTION: Acceptance and Student/Faculty ratio
+#+ATTR_HTML: :alt Student to faculty ratios cluster near 10 to 20 over a wide range of acceptance rates.
 [[file:/islr/sol01/unnamed-chunk-10-1.png]]
 
 ** Question 2.9 - Page 56
@@ -551,6 +558,7 @@ Once again, more elegant with pipes and =subset()=
 #+END_SRC
 
 #+CAPTION: Relationship determination
+#+ATTR_HTML: :alt Heavier cars tend to have more horsepower and take less time to accelerate. The displacement and cylinder plots show the same trend.
 [[file:/islr/sol01/unnamed-chunk-21-1.png]]
 
 - Evidently horsepower is directly proportional to weight but
@@ -609,6 +617,7 @@ much interest for predictions of the mileage.
 #+END_SRC
 
 #+CAPTION: Predictions
+#+ATTR_HTML: :alt Mileage falls with horsepower, weight and displacement. The relationship with horsepower is curved.
 [[file:/islr/sol01/unnamed-chunk-23-1.png]]
 
 - So now we know that the mileage increases when horsepower is low,
@@ -699,6 +708,7 @@ Once again, we will use the dataset from the library.
 #+END_SRC
 
 #+CAPTION: Scatterplot
+#+ATTR_HTML: :alt The scatterplot matrix for Auto shows strong associations among weight, displacement, horsepower and cylinder count.
 [[file:/islr/sol01/unnamed-chunk-25-1.png]]
 
 *(b)* Correlation matrix. For this we exclude the qualitative variables
@@ -914,45 +924,49 @@ either by using =select= or by using the existing =noFactors= dataset
 #+END_SRC
 
 
+#+ATTR_HTML: :alt Mileage against horsepower. The residuals bend upwards at both ends of the fitted range.
 [[file:/islr/sol01/unnamed-chunk-28-1.png]]
 
 #+BEGIN_SRC R
   noFactors %>% lm(mpg~weight,data=.) %>% plot(main="Mileage v/s Weight")
 #+END_SRC
 
+#+ATTR_HTML: :alt Mileage against weight. The residuals dip below zero in the middle and fan out on the right.
 [[file:/islr/sol01/unnamed-chunk-28-2.png]]
 
 #+BEGIN_SRC R
   noFactors %>% lm(mpg~year,data=.) %>% plot(main="Mileage v/s Year")
 #+END_SRC
 
+#+ATTR_HTML: :alt The year model gives a vertical strip of residuals for each model year. The upper tail departs from the normal quantiles.
 [[file:/islr/sol01/unnamed-chunk-28-3.png]]
 
 #+BEGIN_SRC R
   noFactors %>% lm(mpg~acceleration,data=.) %>% plot(main="Mileage v/s Acceleration")
 #+END_SRC
 
+#+ATTR_HTML: :alt The acceleration model has a much less pronounced bend. Several observations fall well above the normal quantiles.
 [[file:/islr/sol01/unnamed-chunk-28-4.png]]
 
 #+BEGIN_SRC R
   noFactors %>% lm(mpg~displacement,data=.) %>% plot(main="Mileage v/s Displacement")
 #+END_SRC
 
+#+ATTR_HTML: :alt Mileage against displacement. The residuals bend upwards and become more variable at high fitted values.
 [[file:/islr/sol01/unnamed-chunk-28-5.png]]
 
 #+BEGIN_SRC R
   noFactors %>% lm(mpg~.,data=.) %>% plot(main="Mileage Multiple Regression")
 #+END_SRC
 
+#+ATTR_HTML: :alt The multiple regression still produces a curved residual plot. One observation stands well apart on the leverage axis.
 [[file:/islr/sol01/unnamed-chunk-28-6.png]]
 
-Form this we can see that the fit is not very accurate as there is a
-clear curve to the residuals. The 14th point has high leverage, though
-it is of a small magnitude. Thus it is not expected to have affected the
-plot too much.
-
-*We know* that an observation with a studentized residual greater than
-$3$ in absolute value are possible outliers. Hence we must plot this.
+There is a rather distinct curve to the residuals. Also, point 14 is
+a long way out on the leverage axis. These are two different annoyances.
+The [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/influence.measures.html][deletion diagnostics]] are handy here. In particular, =hatvalues= tells
+us about the position of a point in predictor space, while =rstudent=
+uses the residual standard deviation estimated with the point left out.
 
 #+BEGIN_SRC R
   # Predict and get the plot
@@ -961,6 +975,7 @@ $3$ in absolute value are possible outliers. Hence we must plot this.
   plot(xlab="Prediction",ylab="Studentized Residual",x=predict(fitPlot),y=rstudent(fitPlot))
 #+END_SRC
 
+#+ATTR_HTML: :alt Studentized residuals are lowest in the middle of the range. Several exceed three at high predicted mileage.
 [[file:/islr/sol01/unnamed-chunk-29-1.png]]
 
 #+BEGIN_SRC R
@@ -969,11 +984,13 @@ $3$ in absolute value are possible outliers. Hence we must plot this.
   plot(lm(predict(fitPlot)~rstudent(fitPlot)))
 #+END_SRC
 
+#+ATTR_HTML: :alt Fitting predicted mileage against the studentized residuals gives an almost constant fitted value and an S-shaped normal quantile plot.
 [[file:/islr/sol01/unnamed-chunk-29-2.png]]
 
-Clearly the studentized residuals are nonlinear w.r.t the prediction.
-Also, some points are above the absolute value of $3$ so they might be
-outliers, in keeping with the leverage plot.
+That last fit is a rather roundabout way of looking for outliers. For
+the actual row names I would use =which(abs(rstudent(fitPlot)) > 3)=
+and compare these with =which.max(hatvalues(fitPlot))=. There is no
+particular reason for the two to agree.
 
 *(e)* Interaction effects
 
@@ -1610,6 +1627,7 @@ same for both models
 #+END_SRC
 
 #+CAPTION: Leverage Plots
+#+ATTR_HTML: :alt The residuals for the sales model are scattered about zero. The normal quantile plot is close to a straight line.
 [[file:/islr/sol01/unnamed-chunk-41-1.png]]
 
 We can see there is a point with high leverage, but it has a low
@@ -1624,6 +1642,7 @@ residual. In any case we should check further.
 #+END_SRC
 
 #+CAPTION: Studentized residuals
+#+ATTR_HTML: :alt Studentized residuals for sales show no obvious curvature across the range of predictions.
 [[file:/islr/sol01/unnamed-chunk-42-1.png]]
 
 Thus I would say there are no outliers in our dataset, as none of our

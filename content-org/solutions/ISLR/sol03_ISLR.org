@@ -9,7 +9,7 @@
 #+property: header-args:R :eval never-export
 #+hugo_section: ./posts
 #+export_file_name: islr-ch5
-#+hugo_custom_front_matter: :toc true :comments true
+#+hugo_custom_front_matter: :toc true :comments true :series '("Statistical Learning")
 #+hugo_tags: solutions R ISLR
 #+hugo_categories: programming
 #+hugo_draft: false
@@ -21,7 +21,7 @@
   :END:
 
 All the questions are as per the
-[[https://www.statlearning.com/][ISL seventh
+[[https://www.statlearning.com/resources-first-edition][ISL seventh
 printing of the First edition]][fn:1].
 
 ** Common
@@ -29,26 +29,14 @@ printing of the First edition]][fn:1].
    :CUSTOM_ID: common
    :END:
 
-Instead of using the standard functions, we will leverage the =mlr3=
-package[fn:2].
+A fair bit of the excitement in getting [[https://mlr3.mlr-org.com/][mlr3]][fn:2] to work with =R= 3.6.2
+can be avoided by installing the packages from CRAN. The second argument
+to =install.packages= is the library directory, so the =c(...)= is rather
+important here.
 
 #+BEGIN_SRC R
-  #install.packages("mlr3","data.table","mlr3viz","mlr3learners")
-#+END_SRC
-
-Actually for =R= version =3.6.2=, the steps to get it working were a bit
-more involved.
-
-#+BEGIN_SRC R
-  install.packages("remotes","data.table",
-                   "GGally","precerec") # For plots
-#+END_SRC
-
-#+BEGIN_SRC R
-  library(remotes)
-  remotes::install_github("mlr-org/mlr3")
-  remotes::install_github("mlr-org/mlr3viz")
-  remotes::install_github("mlr-org/mlr3learners")
+  install.packages(c("mlr3", "mlr3viz", "mlr3learners", "data.table",
+                     "GGally", "precerec"))
 #+END_SRC
 
 Load =ISLR= and other libraries.
@@ -145,11 +133,10 @@ We will need our data.
     :CUSTOM_ID: a-logistic-model-with-mlr3
     :END:
 
-Following the [[https://mlr3book.mlr-org.com/tasks.html][new approach]]
-which leverages R6 features leads us to define a classification task
-first. As far as I can tell, the data needs to be filtered to contain
-only the things we need to predict with, in this case we are required to
-use only income and balance so we will do so.
+The [[https://mlr3book.mlr-org.com/chapters/chapter2/data_and_basic_modeling.html][classification task]] contains both the predictors and the response.
+Let us keep =student= out of this for the moment. With this particular
+dataset one can get an accuracy of 96.67 percent by predicting =No=
+for everyone! It helps to keep the confusion matrix around.
 
 #+BEGIN_SRC R
   set.seed(1984)
@@ -173,6 +160,7 @@ This can be visualized neatly as well.
 #+END_SRC
 
 #+CAPTION: MLR3 Visualizations
+#+ATTR_HTML: :alt The Default data contain 333 defaults and 9667 non-defaults.
 [[file:/islr/sol3/unnamed-chunk-8-1.png]]
 
 We have a pretty imbalanced data-set.
@@ -193,6 +181,7 @@ We have a pretty imbalanced data-set.
 #+END_EXAMPLE
 
 #+CAPTION: Paired mlr3 data
+#+ATTR_HTML: :alt Balances tend to be higher for defaults. The distributions of income overlap.
 [[file:/islr/sol3/unnamed-chunk-9-1.png]]
 
 We can use any of the learners implemented, so it is a good idea to take
@@ -302,7 +291,7 @@ We can now pick the logistic one.
 proxies our requests down to the =stats= package.
 
 #+BEGIN_SRC R
-  learner = mlr_learners$get("classif.log_reg")
+  learner <- lrn("classif.log_reg")
 #+END_SRC
 
 Now we can final solve the question, which is to simply use the model on
@@ -375,6 +364,7 @@ as well.
 #+END_SRC
 
 #+CAPTION: Autoplot results
+#+ATTR_HTML: :alt The model predicts 146 defaults. The observed count is 333.
 [[file:/islr/sol3/unnamed-chunk-14-1.png]]
 
 We can get some other plots as well, but we need our probabilities to be
@@ -388,6 +378,7 @@ returned.
 #+END_SRC
 
 #+CAPTION: ROC curve
+#+ATTR_HTML: :alt The ROC curve climbs steeply, reaching high sensitivity at a relatively small false positive rate.
 [[file:/islr/sol3/unnamed-chunk-15-1.png]]
 
 *** b) Validation Sets with mlr3
@@ -506,6 +497,7 @@ validation and resampling.
 #+END_SRC
 
 #+CAPTION: Resampled ROC curve
+#+ATTR_HTML: :alt The resampled ROC curves cluster around the fitted curve, with more variation near the vertical axis.
 [[file:/islr/sol3/unnamed-chunk-18-1.png]]
 
 We might want the average as well.
@@ -551,14 +543,20 @@ We will stick to the =mlr3= approach because it is faster.
 #+END_EXAMPLE
 
 #+CAPTION: Logistic regression pairs data
+#+ATTR_HTML: :alt The student and non-student groups have visibly different income and balance distributions.
 [[file:/islr/sol3/unnamed-chunk-21-1.png]]
 
 This gives us a visual indicator and premonition that we might not be
 getting incredible results with our new variable in the mix, but we
 should still work it through.
 
+There is a small trap here. =lrnprob= is still the model fitted to
+=income= and =balance=. Handing it a task with an extra column does
+nothing to the fitted coefficients. I have left the output in since it
+explains why we get exactly the same 146 predictions of =Yes=.
+
 #+BEGIN_SRC R
-  confusionMatrix(lrnprob$predict(tskLogi2)$response,defDat$default)
+  confusionMatrix(lrnprob$predict(tskLogiFull)$response, defDat$default)
 #+END_SRC
 
 #+BEGIN_EXAMPLE
@@ -592,11 +590,14 @@ should still work it through.
 #+END_EXAMPLE
 
 #+BEGIN_SRC R
-  autoplot(lrnprob$predict(tskLogi2))
+  autoplot(lrnprob$predict(tskLogiFull))
 #+END_SRC
 
 #+CAPTION: Autoplot figure
+#+ATTR_HTML: :alt The income and balance model still predicts 146 defaults. Student status enters the fit below.
 [[file:/islr/sol3/unnamed-chunk-23-1.png]]
+
+The missing bit is the call to =train= with =tskLogi2=.
 
 #+BEGIN_SRC R
   lrnprob$train(tskLogi2)
@@ -604,12 +605,34 @@ should still work it through.
 #+END_SRC
 
 #+CAPTION: ROC plot
+#+ATTR_HTML: :alt The curve with student status included lies close to the curve for income and balance alone.
 [[file:/islr/sol3/unnamed-chunk-24-1.png]]
 
-Although we have slightly better accuracy with the new variable, it
-needs to be compared to determine if it is worth further investigation.
+As a check, here is the same exercise with =glm=. I would much rather
+have the same 2000 people in the test set for both fits. Otherwise I
+would also be comparing my luck with the two draws.
 
-With a three-fold validation approach,
+#+BEGIN_SRC R
+d <- ISLR::Default
+set.seed(1984)
+train <- sample.int(nrow(d), 0.8 * nrow(d))
+test <- d[-train, ]
+missed <- function(formula) {
+  fit <- glm(formula, family = binomial(), data = d[train, ])
+  prob <- predict(fit, test, type = "response")
+  mean((prob >= 0.5) != (test$default == "Yes"))
+}
+c(without = missed(default ~ income + balance),
+  with = missed(default ~ income + balance + student))
+#+END_SRC
+
+#+RESULTS:
+: without    with
+:   0.028   0.029
+
+That is 56 mistakes in the first case and 58 in the second.
+
+For the three-fold cross-validation,
 
 #+BEGIN_SRC R
   library("gridExtra")
@@ -642,7 +665,8 @@ With a three-fold validation approach,
   grid.arrange(wS,nS,ncol=2,bottom="With student (left) and without (right)")
 #+END_SRC
 
-#+CAPTION: Plot of accuracy
+#+CAPTION: Classification error with and without student status
+#+ATTR_HTML: :alt The two validation error distributions overlap. The medians differ by less than one percentage point.
 [[file:/islr/sol3/unnamed-chunk-25-1.png]]
 
 Given the results, it is fair to say that adding the student data is
@@ -907,10 +931,11 @@ Clearly:
     :END:
 
 #+BEGIN_SRC R
-  qplot(x,y)
+  ggplot(data.frame(x, y), aes(x, y)) + geom_point()
 #+END_SRC
 
 #+CAPTION: Model data plot
+#+ATTR_HTML: :alt The response rises to a maximum near the middle of the observed range of x and falls again.
 [[file:/islr/sol3/unnamed-chunk-31-1.png]]
 
 We observe that the data is quadratic, as we also know from the
