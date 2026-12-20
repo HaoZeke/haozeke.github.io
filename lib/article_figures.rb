@@ -4,7 +4,6 @@ require "digest"
 require "fileutils"
 require "image_size"
 require "open3"
-require "pathname"
 
 # The PNGs remain available at their original URLs and in social cards.
 # The article and its PDFs use a scalable rendering of the same DOT source.
@@ -18,7 +17,7 @@ module ArticleFigures
   def sources(files)
     diagrams = {}
     files.each do |file|
-      File.read(file).scan(DOT_BLOCK) do |options, body|
+      File.read(file, encoding: "UTF-8").scan(DOT_BLOCK) do |options, body|
         path = options[/:file\s+(\S+\.png)\b/i, 1]
         next unless path && options.match?(/:exports\s+none\b/i)
 
@@ -37,6 +36,7 @@ module ArticleFigures
     svg, err, status = Open3.capture3("dot", "-Tsvg", stdin_data: dot)
     raise "Graphviz failed: #{err}" unless status.success?
 
+    svg.force_encoding(Encoding::UTF_8)
     svg = svg.sub(/\A.*?(?=<svg )/m, "")
     raise "Graphviz did not return an SVG" unless svg.start_with?("<svg ")
 
@@ -52,7 +52,7 @@ module ArticleFigures
     src = "/ox-hugo/#{File.basename(name, '.png')}.#{digest}.svg"
     output = File.join(root, "static", src)
     FileUtils.mkdir_p(File.dirname(output))
-    File.write(output, svg)
+    File.write(output, svg, encoding: "UTF-8")
     [src, width, height]
   end
 
@@ -68,7 +68,7 @@ module ArticleFigures
     diagrams = sources(files)
     cache = {}
     Dir.glob(File.join(root, "content/**/*.md")).each do |page|
-      original = File.read(page)
+      original = File.read(page, encoding: "UTF-8")
       count = 0
       text = original.gsub(FIGURE) do |match|
         args = Regexp.last_match(1)
@@ -94,7 +94,7 @@ module ArticleFigures
         end
         "{{< figure #{args} >}}"
       end
-      File.write(page, text) if text != original
+      File.write(page, text, encoding: "UTF-8") if text != original
     end
     puts "Prepared #{cache.length} Graphviz figures"
   end
