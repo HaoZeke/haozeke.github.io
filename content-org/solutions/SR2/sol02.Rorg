@@ -620,26 +620,38 @@ dag6m3d %>% graphLayout %>% plot
 
 * Chapter VII: Ulysses' Compass
 ** Easy Questions (Ch7)
-*** HOLD 7E1
+*** DONE 7E1
 State the three motivating criteria that define information entropy. Try to express each in your own words.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7e1
 :END:
-The motivating criteria for defining informational entropy or "uncertainity" are:
-- Continuity :: It is preferable to have a continuous function to define our informational criteria, since we can always discretize a continuous function (by binning) later, but a discrete function does not have a full range of values which can correspond to all the possible models. As a metric then, it is preferable to have a minimum and maximum bound, but define it such that it is continuous for representing arbitrary models
-- Positive and Monotonic :: The monotonicity constraint is simply to ensure that as the number of events increases, given no other changes in the system, the uncertainity will increase. Since the function is already continuous, the incerasing nature is really by construction. It should be noted that a monotonously decreasing function would also satisfy the motivating criteria, but will change the interpretation completely
-- Additivity :: As mentioned for continuity, it is possible always to bin continuous functions or discretize it. Similarly, it is desirable to keep the amount of uncertainity constant and add or subtract values to redefine categories
+- Continuity :: Changing the bias of my coin ever so slightly
+  ought to change the uncertainty ever so slightly.
+- Monotonicity :: Given /equally probable/ outcomes I should be more
+  uncertain of the result of throwing a die than of tossing a coin.
+  Adding an impossible outcome to the coin toss does me no good.
+- Grouping :: I ought to get the same answer whether I ask for the
+  outcome in one go or in stages. In the latter case I have to weight
+  the uncertainty at the second stage by the probability of getting
+  there.
+
+For instance, I could first ask if the throw was odd and then which
+of the three odd (or even) numbers turned up. For a fair die I get
+$\log 2+\log 3=\log 6$. This is the grouping argument in section 6
+of [[https://doi.org/10.1002/j.1538-7305.1948.tb01338.x][Shannon's paper]]. I have used natural logarithms throughout, so the
+units are nats.
+
 *** DONE 7E2
 Suppose a coin is weighted such that, when it is tossed and lands on a table, it comes up heads $70\%$ of the time. What is the entropy of this coin?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7e2
 :END:
-We can simulate this system easily.
+I can calculate this directly.
 #+BEGIN_SRC R :exports both :results output
 p<-c(0.7,0.3)
--sum(p*log(p)) %>% print
+-sum(p * log(p))
 #+END_SRC
 
 #+RESULTS:
@@ -651,9 +663,11 @@ Suppose a four-sided die is loaded such that, when tossed onto a table, it shows
 :PROPERTIES:
 :CUSTOM_ID: solution-7e3
 :END:
+This leaves a probability of 0.25 for a three.
+
 #+BEGIN_SRC R :exports both :results output
 p<-c(0.2,0.25,0.25,0.3)
--sum(p*log(p)) %>% print
+-sum(p * log(p))
 #+END_SRC
 
 #+RESULTS:
@@ -665,17 +679,21 @@ Suppose another four-sided die is loaded such that it never shows "4". The other
 :PROPERTIES:
 :CUSTOM_ID: solution-7e4
 :END:
-We will not consider impossible events in our simulation.
+Try the expression from 7E3 with a zero in the last slot. R objects
+to multiplying zero by minus infinity. The limiting contribution of
+that term is zero.
+
 #+BEGIN_SRC R
-p<- c(1/3,1/3,1/3)
--sum(p*log(p)) %>% print
+p <- c(1, 1, 1, 0) / 3
+p <- p[p > 0]
+-sum(p * log(p))
 #+END_SRC
 
 #+RESULTS:
 : [1] 1.098612
 
 ** Questions of Medium Complexity (Ch7)
-*** HOLD 7M1
+*** DONE 7M1
 Write down and compare the definitions of AIC and WAIC. Which of these criteria is most general? Which assumptions are required to transform the more general criterion into a less general one?
 **** Solution
 :PROPERTIES:
@@ -713,30 +731,36 @@ estimate of the penalty, e.g. with partial pooling. See
 [[https://doi.org/10.1007/s11222-013-9416-2][Gelman, Hwang and Vehtari]] and the discussion of [[https://mc-stan.org/loo/reference/waic.html][pointwise contributions]]
 in ~loo~.
 
-*** HOLD 7M2
+*** DONE 7M2
 Explain the difference between model /selection/ and model /comparison/. What information is lost under model selection?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m2
 :END:
-Model selection involves choosing one model over the others. Ideally this occurs after appropriate model comparison. However, the chapter does mention that it is common to use heuristics like "stargazing" which uses frequentist tools to estimate which variables are important, then choose a model (or causal salad)a which has the highest number of significant variables.
+Suppose I tell you that the model with both legs has the lowest WAIC.
+I have selected a model. How much worse was the one with just the
+left leg? For all you know I might have picked the winner in the
+fourth decimal place.
 
-Model comparision in theory should be based off entropic measures for the information used. The models should be trained on the same data-set for the metrics to be meaningful.
+For the comparison I would keep the differences in estimated predictive
+accuracy, along with their standard errors. Since the two predictions
+are for the /same person/, I want the uncertainty in the paired
+difference. See e.g. [[https://mc-stan.org/loo/reference/loo_compare.html][loo_compare]]. Neither operation will tell me which
+leg causes a person to be tall.
 
-Model selection loses information regarding the uncertainity quantifications of the models which do not necessarily have the (relatively) optimal values of the metric used for comparision. This is important, especially since models which are parameterized for prediction, often perform better without being useful for causal analysis.
 *** DONE 7M3
 When comparing models with an information criterion, why must all models be fit to exactly the same observations? What would happen to the information criterion values, if the models were fit to different numbers of observations? Perform some experiments, if you are not sure.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m3
 :END:
-When using an information criterion, it is important to understand that different values define different "small worlds".
+Each observation contributes a term to the sum in 7M1. Dropping
+half of the terms from one sum makes for a spectacularly easy way
+of altering the result. Even having the same /number/ of terms is
+insufficient if they correspond to different people.
 
-This is why when working on gauging the information criterion, which work on the basis of the accumulated deviance values, having a varying number of training values will effectively be comparing apples and oranges. Each training data-set essentially fits one model, and comparing models trained on different data-sets (even subsets of the same data) will not lead to a fundamentally sound comparison.
-
-We also know that in general, fewer data-points will have fewer deviance terms, and therefore artificially seem to be better.
-
-We will prove this with an artificial data-set.
+I tried the same model on two samples of different sizes. Here are
+the figures from the course.
 
 #+BEGIN_SRC R :exports code
 ySmallDat <- rnorm(100)
@@ -764,16 +788,26 @@ WAIC(m7m3S) %>% rbind(WAIC(m7m3L)) %>% mutate(numSamples=c(100,1000)) %>% toOrg
 | 278.876677095335 | -138.576629006818 | 0.861709540849766 | 11.1055429875975 |        100 |
 |  2898.5831283182 | -1448.20174278015 |  1.08982137894866 | 49.5298847525459 |       1000 |
 
-We see that apparently, the model with fewer data-points is superior, but from the discussion above, as well as by construction, we know that the models are the same, so the effect is clearly spurious, and caused by training on different data-sets.
+278.88 against 2898.58 sounds fairly conclusive. Divide by the number
+of observations and I have 2.79 and 2.90 respectively. I have still
+evaluated the two fits on different observations. For a comparison
+I would either refit to the common rows, or score predictions on the
+same held out observations.
+
 *** DONE 7M4
 What happens to the effective number of parameters as measured by PSIS or WAIC, as a prior becomes more concentrated? Why? Perform some experiments, if you are not sure.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m4
 :END:
-Since a strength of a prior is directly related to the process of regularization, it is clear that as a prior becomes more concentrated, the model tends to be more critical of new data, and therefore the effective number of parameters will drop proportionately. Another approach to the same problem is to understand that the prior encodes our previous beliefs which in effect represents additional data which the model a-priori has been trained with.
+For the normal likelihood in 7M3, let the prior on the mean have
+standard deviation $\tau$. With unit observation variance the posterior
+variance of the mean is $1/(n+\tau^{-2})$. For a very small $\tau$
+there is precious little variation in the log likelihood from draw to
+draw. This is precisely the variance in the penalty in 7M1.
 
-We can test this simply by re-using the models we defined for 7M3.
+Here I have only five observations. I have called $\tau$ ~sigma~ in
+the code, somewhat unfortunately.
 
 #+BEGIN_SRC R :exports code
 yDat <- rnorm(5)
@@ -793,13 +827,13 @@ m7m4L <- quap(
 )
 #+END_SRC
 
-Recall that the WAIC is defined by:
+Rearranging the expression in 7M1,
 
-$$ WAIC = -2(lppd-pWAIC) $$
+$$\mathrm{WAIC} = -2(\mathrm{lppd}-p_{\rm WAIC})$$
 
-Where ~pWAIC~ is the effective number of parameters. So we note that:
+gives me
 
-$$ pWAIC=lppd-0.5*WAIC $$
+$$p_{\rm WAIC} = \mathrm{lppd} + \mathrm{WAIC}/2.$$
 
 This is reported by ~WAIC~ as the ~penalty~ parameter.
 
@@ -813,31 +847,41 @@ WAIC(m7m4S) %>% rbind(WAIC(m7m4L)) %>% mutate(sigma=c(sigS,sigL)) %>% toOrg
 | 16.4098404638955 | -7.31440324407321 | 0.890516987874561 | 2.31086161575483 |     1 |
 | 16.9915093637752 |  -7.3011838990595 |  1.19457078282808 |  2.5268591022024 |  1000 |
 
-Though the effect is not too strong, it is clear that having a denser prior (a.k.a smaller ~sigma~) has a smaller number of effective paramters, as expected.
-*** HOLD 7M5
+A quick check on the sign. I get $-7.3144 + 16.4098/2 = 0.8905$,
+as in the first row. There is only one fitted mean and yet the second
+penalty exceeds one. I would be wary of interpreting it as a literal
+count. The [[https://mc-stan.org/loo/reference/loo.html][leave-one-out estimate]] uses the difference in log predictive
+densities in place of the variance approximation.
+
+*** DONE 7M5
 Provide an informal explanation of why informative priors reduce overfitting.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m5
 :END:
-Overfitting is easier to understand in the context of data-compression. Essentially, when overfitting occurs, the data is represented in a different encoding, instead of being compressed.
+In 7M4 the posterior mean is the sample mean multiplied by
+$n/(n+\tau^{-2})$. Suppose the true mean is close to zero. Drawing
+one particularly large observation in my sample of five displaces
+the fitted mean. With $\tau=1$ only five sixths of this displacement
+survives. With $\tau=1000$ I retain practically all of it.
 
-We can also look at the overfitting process to be a trade off between simply fitting to every data-point (low bias, high variance) and being completely oblivious to the data (high bias, low variance). In another sense, overfitting occurs when the model is "overly eager" to learn from the data.
+This helps if the odd large observation is peculiar to my sample.
+There is no stipulation that an informative prior has to be sensible.
 
-Given this understanding, informative priors essentially regularize the model, by ensuring that the likelihood is closer to the posterior, and hence prevents the model from "learning" from data-points which are not actually relevant to the prior.
-
-This implies that overfitting reduces the model by lowering the sensitivity of the model to a sample, which implicitly implies that the data contains points which are not actually a feature of the process which will generate future data.
-*** HOLD 7M6
+*** DONE 7M6
 Provide an informal explanation of why overly informative priors result in underfitting.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m6
 :END:
-Underfitting occurs when the model is insensitive to newer samples of the data. In classical terms, this means that the model has a very high bias, and typically has a correspondingly low variance.
+Keep the prior centred at zero, set $\tau=0.01$ and give me five
+observations with a mean of ten. My estimate of the mean is
 
-With the understanding that priors cause regularization, which enforces sparsity of features, it is easier to see that very strong priors ensure that the model is overly sparse and incapable of picking up relevant trends in the training data.
+$$\frac{5}{5+10^4}\times10 \simeq 0.005.$$
 
-Overly informative priors, essentially imply that the model has "seen" a large amount of data previously, which then means that it is less sensitive to newer samples of data. This means that features present in the training data which are relevant to future data will be ignored in favor of the prior predictions.
+So much for learning from the data. I would have done almost as well
+without having gone to the trouble of making the measurements.
+
 * A: Colophon
 To ensure that this document is fully reproducible at a later date, we will record the session info.
 #+BEGIN_SRC R :exports both :results output :cache yes
