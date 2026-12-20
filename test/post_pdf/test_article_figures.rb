@@ -41,6 +41,19 @@ class TestArticleFigures < Minitest::Test
     assert_equal md, File.read(page, encoding: "UTF-8")
   end
 
+  def test_caption_markup_is_not_the_figure_class
+    page = File.join(@root, "content/posts/demo.md")
+    File.write(page, <<~MD)
+      {{< figure src="/ox-hugo/flow.png" caption="<span class="&quot;figure-number&quot;">Figure 1: </span>Flow" >}}
+    MD
+    ArticleFigures.prepare(@root, [@source])
+    md = File.read(page)
+    assert_includes md, 'class="diagram"'
+    assert_includes md, 'caption="<span class=\"figure-number\">Figure 1: </span>Flow"'
+    ArticleFigures.prepare(@root, [@source])
+    assert_equal md, File.read(page)
+  end
+
   def test_ambiguous_output_name_reports_the_source
     error = assert_raises(RuntimeError) { ArticleFigures.sources([@source, @source]) }
     assert_includes error.message, "Duplicate diagram flow.png"

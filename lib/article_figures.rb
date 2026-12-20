@@ -71,7 +71,10 @@ module ArticleFigures
       original = File.read(page, encoding: "UTF-8")
       count = 0
       text = original.gsub(FIGURE) do |match|
-        args = Regexp.last_match(1)
+        # Pandoc may quote the figure-number span as an HTML attribute.
+        # Its class belongs to the caption, never to the figure shortcode.
+        args = Regexp.last_match(1).gsub('<span class="&quot;figure-number&quot;">',
+                                         '<span class=\"figure-number\">')
         src = args[/\bsrc="([^"]+)"/, 1]
         next match unless src
 
