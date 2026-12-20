@@ -148,8 +148,13 @@ This is the bit which is common to all the projects.
 #+begin_src bash
 layout_poetry() {
   local env
-  watch_file pyproject.toml poetry.lock
-  if ! env=$(poetry env info --path) || [[ -z $env || ! -x $env/bin/python ]]; then
+  watch_file pyproject.toml
+  watch_file poetry.lock
+  env=$(
+    unset VIRTUAL_ENV CONDA_PREFIX
+    poetry env info --path
+  ) || return 1
+  if [[ -z $env || ! -x $env/bin/python ]]; then
     log_error "No Poetry environment here. Have you run poetry install?"
     return 1
   fi
@@ -177,12 +182,18 @@ just put ~layout_poetry~ in the file. The parentheses in the definition
 above don't belong in either invocation.
 
 With the [[https://direnv.net/docs/hook.html][shell hook]] in place, have a look at ~.envrc~ and run ~direnv allow~.
-I generally check that the following print the same thing.
+In a fresh shell the following should print the same thing.
 
 #+begin_src bash
 echo "$VIRTUAL_ENV"
 poetry env info --path
 #+end_src
+
+Why the ~unset~? With ~pixi~ supplying ~direnv~ for this example,
+~poetry env info --path~ obligingly gave me the directory containing
+~direnv~. I wanted the environment for the notebooks. The ~unset~
+is local to the command substitution. I would still start off outside
+any other environment, particularly for the ~poetry install~ step.
 
 For the converse experiment, ~cd ..~. This last bit is rather more
 important to me than activating the environment in the first place.
@@ -190,6 +201,7 @@ important to me than activating the environment in the first place.
 * DONE Replacing Jupyter with Orgmode :@programming:tools:emacs:workflow:orgmode:jupyter:python:
 :PROPERTIES:
 :EXPORT_FILE_NAME: jupyter-orgmode
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_DATE: 2020-02-13 22:36
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("The Orgmode Almanac")
@@ -215,185 +227,170 @@ bit like this:
 
 Clearly, [[https://orgmode.org/manual/][orgmode]] is the common denominator, and ergo, a perfect JupyterHub alternative.
 ** Setup
-Throughout this post I will assume the following structure:
-#+BEGIN_SRC bash :exports both
-tree tmp
+Throughout this post I will assume the following structure. In
+particular I want to be able to move ~tmp~ about without having to
+hunt for the figures.
+
+#+begin_src bash
 mkdir -p tmp/images
 touch tmp/myFakeJupyter.org
-#+END_SRC
+tree tmp
+#+end_src
 
-#+RESULTS:
-| tmp |                   |   |      |
-| ├── | images            |   |      |
-| └── | myFakeJupyter.org |   |      |
-| 1   | directory,        | 1 | file |
-
-As is evident, we have a folder ~tmp~ which will have all the things we need for
-dealing with our setup.
+#+begin_example
+tmp
+├── images
+└── myFakeJupyter.org
+#+end_example
 
 *** Virtual Python
-Without waxing too eloquent on the whole reason behind doing this, since I will
-rant about virtual python management systems elsewhere, here I will simply
-describe my preferred method, which is [[https://python-poetry.org/][using poetry]].
+Without waxing too eloquent on the whole reason behind doing this, since
+I will rant about virtual python management systems elsewhere, here I
+will simply describe my preferred method, which is [[https://python-poetry.org/][using poetry]].
 
-#+BEGIN_SRC bash
-# In a folder above tmp
+#+begin_src bash
+# In the directory containing tmp
 poetry init
-poetry add numpy matplotlib scipy pandas
-#+END_SRC
+poetry add matplotlib scikit-learn
+#+end_src
 
-The next part is optional, but a good idea if you figure out [[https://direnv.net/][using direnv]] and
-have configured ~layout_poetry~ as [[Poetry and Direnv][described here]]:
-#+BEGIN_SRC bash
-# Same place as the poetry files
-echo "layout_poetry()" >> .envrc
-#+END_SRC
+If you have configured ~layout_poetry~ as [[Poetry and Direnv][described here]], the
+~.envrc~ in the same directory can be as short as
 
-*Note:*
-- We can nest an arbitrary number of the ~tmp~ structures under a single place
-  we define the poetry setup
-- I prefer using ~direnv~ to ensure that I never forget to hook into the right environment
+#+begin_src bash
+layout poetry
+#+end_src
+
+Note that we can nest an arbitrary number of the ~tmp~ structures
+under a single place where we define the Poetry setup.
+
 ** Orgmode
-This is not an introduction to org, however in particular, there are some basic
-settings to keep in mind to make sure the set-up works as expected.
+There are two things I would like to know before getting too excited
+about being able to run ~python~ code from Emacs.
+
+1. Which ~python~?
+2. Will it remember anything from the last block?
+
+For the purposes of this post it suffices to start a fresh Emacs
+with ~poetry run emacs tmp/myFakeJupyter.org~. This is one of those
+occasions where my usual ~emacsclient~ incantation is of very little
+use. The server may well have been started days ago, in a completely
+different environment.
 
 *** Indentation
-Python is notoriously weird about whitespace, so we will ensure that our export
-process does not mangle whitespace and offend the python interpreter. We will
-have the following line at the top of our ~orgmode~ file:
+Python is notoriously weird about whitespace, so we will ensure that
+our export process does not mangle whitespace and offend the Python
+interpreter. The following goes on the first line of our file.
 
-#+BEGIN_SRC orgmode :tangle tmp/myFakeJupyter.org :exports code
+#+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 # -*- org-src-preserve-indentation: t; org-edit-src-content: 0; -*-
-#+END_SRC
+#+end_src
 
-*Note:*
-- this post is actually generating the file being discussed here by
-[[https://orgmode.org/manual/Extracting-Source-Code.html][tangling the file]]
-- You can get the [[https://github.com/HaoZeke/haozeke.github.io/blob/src/content-org/tmp/myFakeJupyter.org][whole file here]]
+This post actually generates the [[https://github.com/HaoZeke/haozeke.github.io/blob/887b09997d0fb8edc81cbad1b8b58746da30f44c/content-org/tmp/myFakeJupyter.org][whole file]] by [[https://orgmode.org/manual/Extracting-Source-Code.html][tangling]] the ~org~
+blocks. The distinction between the file and the post is of some
+importance when I start putting source blocks within source blocks!
+
 *** TeX Settings
-These are also basically optional, but at the very least you will need the
-following:
+I use a lot of math with the ~TeX~ input method in Emacs. I would
+like to be able to export this to LaTeX as well.
 
-#+BEGIN_SRC orgmode :tangle tmp/myFakeJupyter.org
-#+author: Rohit Goswami
-#+title: Whatever
-#+subtitle: Wittier line about whatever
-#+date: \today
-#+OPTIONS: toc:nil
-#+END_SRC
+#+begin_src org :tangle tmp/myFakeJupyter.org :exports code
+,#+author: Rohit Goswami
+,#+title: Whatever
+,#+subtitle: Wittier line about whatever
+,#+date: \today
+,#+OPTIONS: toc:nil
+,#+LATEX_COMPILER: xelatex
+,#+LATEX_HEADER: \usepackage{unicode-math}
+,#+PROPERTY: header-args:python :session One :results output :exports both
+#+end_src
 
-I actually use a lot of math using the ~TeX~ input mode in Emacs, so I like the
-following settings for math:
+I have picked XeLaTeX here for ~unicode-math~. The only line of
+interest for ~python~ is the last one. The [[https://orgmode.org/manual/Using-Header-Arguments.html][file property]] saves us
+repeating the header arguments on every heading. With the cursor on
+the ~#+PROPERTY~ line, ~C-c C-c~ will make Org take notice of it.
 
-#+BEGIN_SRC orgmode :tangle tmp/myFakeJupyter.org
-# For math display
-#+LATEX_HEADER: \usepackage{amsfonts}
-#+LATEX_HEADER: \usepackage{unicode-math}
-#+END_SRC
-
-There are a bunch of other settings which may be used, but these are the bare
-minimum, more on that would be in a snippet anyway.
-
-*Note:*
-- rendering math in the ~orgmode~ file in this manner requires that we
- use ~XeTeX~ to compile the final file
 *** Org-Python
-We essentially need to ensure that:
-- Babel uses our virtual python
-- The same session is used for each block
+Here is the first block in ~myFakeJupyter.org~.
 
-We will get our poetry python pretty easily:
-#+BEGIN_SRC bash
-which python
-#+END_SRC
+#+begin_src org :tangle tmp/myFakeJupyter.org :exports code
+,* Python Stuff
 
-#+RESULTS:
-: /home/haozeke/.cache/pypoetry/virtualenvs/test-2aLV_5DQ-py3.8/bin/python
+,#+begin_src python
+import sys
+print(sys.executable)
+,#+end_src
+#+end_src
 
-Now we will use this as a common ~header-arg~ passed into the property drawer to
-make sure we don't need to set them in every code block.
+I load [[https://orgmode.org/worg/org-contrib/babel/languages/ob-doc-python.html][~ob-python~]] with ~M-: (require 'ob-python)~. ~C-c C-c~ in the
+source block will print the path to the Python interpreter. Compare
+this with ~poetry run python -c 'import sys; print(sys.executable)'~ in
+the shell. I had rather helpfully supplied the absolute path to a virtual environment in my
+home directory in the file linked above.
 
-We can use the following structure in our file:
-
-#+BEGIN_SRC orgmode :tangle tmp/myFakeJupyter.org :exports code
-\* Python Stuff
-  :PROPERTIES:
-  :header-args:    :python /home/haozeke/.cache/pypoetry/virtualenvs/test-2aLV_5DQ-py3.8/bin/python :session One :results output :exports both
-  :END:
-Now we can simply work with code as we normally would
-\#+BEGIN_SRC python
-print("Hello World")
-\#+END_SRC
-#+END_SRC
-
-*Note:*
-- For some reason, this property needs to be set on *every* heading (as of Feb 13 2020)
-- In the actual file you will want to remove extraneous  \ symbols:
-  - \* → *
-  - \#+BEGIN_SRC → #+BEGIN_SRC
-  - \#+END_SRC → #+END_SRC
 *** Python Images and Orgmode
-To view images in ~orgmode~ as we would in a JupyterLab notebook, we will use a
-slight trick.
-- We will ensure that the code block returns a file object with the arguments
-- The code block should end with a print statement to actually generate the file
-  name
+The trick here is to [[https://orgmode.org/manual/Results-of-Evaluation.html][return the name of the file]]. In particular,
+with ~:results output file~, I want the *only* thing printed by
+Python to be the name of the file. Printing the shape of ~X~ here
+for debugging purposes makes for a fairly entertaining filename.
 
- So we want a code block like this:
+#+begin_src org :tangle tmp/myFakeJupyter.org :exports code
+,#+begin_src python :results output file
+from pathlib import Path
+from matplotlib import pyplot as plt
+from sklearn.datasets import make_circles
 
-#+begin_example
-#+BEGIN_SRC python :results output file :exports both
-import matplotlib.pyplot as plt
-from sklearn.datasets.samples_generator import make_circles
-X, y = make_circles(100, factor=.1, noise=.1)
-plt.scatter(X[:, 0], X[:, 1], c=y, s=50, cmap='autumn')
-plt.xlabel('x1')
-plt.ylabel('x2')
-plt.savefig('images/plotCircles.png', dpi = 300)
-print('images/plotCircles.png') # return filename to org-mode
-#+end_src
-#+end_example
-
-Which would give the following when executed:
-
-#+begin_example
-#+RESULTS:
-[[file:images/plotCircles.png]]
-#+end_example
-
-Since that looks pretty ugly, this will actually look like this:
-
-#+BEGIN_SRC python :results output file :exports both
-import matplotlib.pyplot as plt
-from sklearn.datasets.samples_generator import make_circles
-X, y = make_circles(100, factor=.1, noise=.1)
-plt.scatter(X[:, 0], X[:, 1], c=y, s=50, cmap='autumn')
-plt.xlabel('x1')
-plt.ylabel('x2')
-plt.savefig('images/plotCircles.png', dpi = 300)
-print('images/plotCircles.png') # return filename to org-mode
+X, y = make_circles(n_samples=100, factor=.25, noise=.08, random_state=1984)
+fig, ax = plt.subplots(figsize=(5, 5))
+for label, marker in [(0, "o"), (1, "x")]:
+    xy = X[y == label]
+    ax.scatter(xy[:, 0], xy[:, 1], marker=marker, label=str(label))
+ax.set(xlabel="x1", ylabel="x2", aspect="equal")
+ax.legend()
+out = Path("images/circles.png")
+out.parent.mkdir(exist_ok=True)
+fig.savefig(out, dpi=160, bbox_inches="tight")
+plt.close(fig)
+print(out)
+,#+end_src
 #+end_src
 
-[[file:tmp/images/plotCircles.png]]
+I am using [[https://scikit-learn.org/stable/modules/generated/sklearn.datasets.make_circles.html][~make_circles~]] for this. The two circles are also a useful
+sanity check, considering that the figure I had put up here had
+neither of them.
+
+#+begin_example
+,#+RESULTS:
+[[file:images/circles.png]]
+#+end_example
+
+~C-c C-x C-v~ toggles the display of inline images.
+
+#+ATTR_HTML: :alt The 50 blue dots form the outer circle. The 50 orange crosses are clustered in a smaller ring about the origin.
+[[file:tmp/images/circles.png]]
 
 *** Bonus
-A better way to simulate standard ~jupyter~ workflows is to just specify the
-properties once at the beginning.
+Now for the second question. In a *separate* block,
 
-#+BEGIN_SRC orgmode
-#+PROPERTY: header-args:python :python /home/haozeke/.cache/pypoetry/virtualenvs/test-2aLV_5DQ-py3.8/bin/python :session One :results output :exports both
-#+END_SRC
+#+begin_src org :tangle tmp/myFakeJupyter.org :exports code
+,#+begin_src python
+print(X.shape)
+,#+end_src
+#+end_src
 
-This setup circumvents having to set the properties per sub-tree, though for
-very large projects, it is useful to use different processes.
+#+begin_example
+,#+RESULTS:
+: (100, 2)
+#+end_example
+
+This works because I have named the session ~One~. Try evaluating
+just this last block in a fresh session.
+
 ** Conclusions
-- The last step is of course to export the file as to a ~TeX~ file and then
-  compile that with something like ~latexmk -pdfxe -shell-escape file.tex~
-
-There are a million and one variations of this of course, but this is enough to
-get started.
-
-The whole file is also [[https://github.com/HaoZeke/haozeke.github.io/blob/src/content-org/tmp/myFakeJupyter.org][reproduced here]].
+The last step is of course to export the file to a ~TeX~ file and
+compile that with something like ~latexmk -xelatex myFakeJupyter.tex~.
+There are a million and one variations of this of course, but this is
+enough to get started.
 
 # ** Comments
 # The older commenting system was implemented with [[https://utteranc.es][utteranc.es]] as seen below.
