@@ -241,6 +241,7 @@ tibble(pGrid,posterior) %>% ggplot(aes(x=pGrid,y=posterior))+
 #+END_SRC
 
 #+RESULTS[a70cfe843531988acdfba6572d8a260321b44f9d]:
+#+ATTR_HTML: :alt Three splashes in three tosses. The posterior increases all the way up to p = 1.
 [[file:img/globeWWW.png]]
 
 For the remaining parts we will use a more abbreviated solution.
@@ -266,6 +267,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Three splashes and one landing on land put the peak at p = 0.75.
 [[file:img/globeWWWL.png]]
 
 For the final part, note that since the observations are independent, the
@@ -292,6 +294,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Five splashes in seven tosses. The maximum is a little above 0.7.
 [[file:img/globeW5L7.png]]
 
 *** 2M2
@@ -345,6 +348,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The prior rules out p below 0.5. With three splashes the peak is still at 1.
 [[file:img/globeW3P.png]]
 
 #+header: :width 1280 :height 1280 :units px
@@ -368,6 +372,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The posterior vanishes below 0.5 and peaks at 0.75 for three splashes in four tosses.
 [[file:img/2m2globeW3L1P.png]]
 
 #+header: :width 1280 :height 1280 :units px
@@ -391,6 +396,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Restricting p to the upper half leaves the peak near five sevenths.
 [[file:img/2m3globeW5L2P.png]]
 
 *** 2M4
@@ -615,6 +621,7 @@ tibble(pGrid,
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Eight splashes in fifteen tosses give a roughly symmetric posterior centred just above 0.5.
 [[file:img/3m1globeW8N15.png]]
 
 *** 3M2
@@ -690,6 +697,7 @@ waterPred %>% simplehist
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Eight is the most frequent count in the simulated sets of fifteen tosses.
 [[file:img/3m3globeW8N15hist.png]]
 
 *** 3M4
@@ -732,6 +740,7 @@ waterPred %>% simplehist
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The predictive counts for nine tosses peak at five.
 [[file:img/3m4globeW6N9hist.png]]
 
 *** 3M6
@@ -749,177 +758,99 @@ distance between the upper and lower bound of the interval should be
 :PROPERTIES:
 :CUSTOM_ID: solution-3m6
 :END:
-Since the no information of the model has been provided here, we will consider
-reason out an approach, before making an estimate.
+I had a rather silly error here. Recall the histograms from 3M3. For
+example, here is one of my attempts at predicting the number of times we
+get water in a further nine tosses.
 
-The number globe tosses corresponds to the number of observations we require. A
-percentile interval this narrow will essentially require a large number of
-samples i.e. be in the large number limit, so the choice of prior should not
-matter much. The width of our interval should also be related to the number of
-grid points we use in our approximation.
-
-
-We will first use the true amount of water on the planet (approximately 71
-percent) to generate information for the number of throws.
-
-Let us generate observations.
-
-#+BEGIN_SRC  R
-nThrows<-10000
-nWater<-0.71*nThrows %>% round
-#+END_SRC
-
-#+RESULTS:
-
-
-We will set up a simple model for this, with an indifferent prior along with a
-better prior.
-
-#+BEGIN_SRC R
-nPoints<-1000
-## Grid
-pGrid<-seq(0,1,length.out=nPoints)
-## Prior
-prior<-rep(1,nPoints)
-betterPrior<-ifelse(pGrid<0.5,0,1)
-#+END_SRC
-
-#+RESULTS:
-
-We will define a function for generating our results since we will need to perform this a few times.
-#+BEGIN_SRC R
-genModel<- function(nThrows){
-nWater<-0.71*nThrows %>% round
-tibble(pGrid,
-       li2=pGrid %>% dbinom(nWater,nThrows,prob=.),
-       prior,betterPrior) %>%
-  mutate(
-    postUnifNSD=li2*prior,
-    postUnif=postUnifNSD/sum(postUnifNSD),
-    smplUnif=sample(pGrid,
-                    prob=postUnif,
-                    size=nrow(.),
-                    replace=TRUE),
-    predUnif=rbinom(nrow(.),size=9,prob=smplUnif),
-    postBPNSD=li2*betterPrior,
-    postBP=postBPNSD/sum(postBPNSD),
-    smplBP=sample(pGrid,
-                    prob=postBP,
-                    size=nrow(.),
-                    replace=TRUE),
-    predBP=rbinom(nrow(.),size=9,prob=smplBP)
-  )
-}
-#+END_SRC
-
-#+RESULTS:
-
-It would be nice to look at the different priors as well.
-
-#+header: :width 720 :height 720 :units px
-#+BEGIN_SRC R :file img/3m6globeNP.png :results graphics file :cache no
-genModel2(1e4) %>% .$predBP %>% simplehist
-#+END_SRC
-
-#+RESULTS:
+#+CAPTION: The posterior predictive distribution for the count of water observations in nine tosses.
+#+ATTR_HTML: :alt For nine further tosses, six and seven splashes account for most of the predictions.
 [[file:img/3m6globeNP.png]]
 
-#+header: :width 720 :height 720 :units px
-#+BEGIN_SRC R :file img/3m6globeNP.png :results graphics file :cache no
-genModel(1e6) %>% .$predUnif %>% simplehist
-#+END_SRC
+This is quite clearly of very little use in answering the question! We
+want an interval for $p$. Worse, I had passed the probabilities /at/ the
+grid points to ~PI~. Increasing the number of grid points makes each of
+these smaller, without my having to toss the globe even once.
 
-#+RESULTS:
-[[file:img/3m6globeNP.png]]
-
-As can be expected, with the large number of observations, the priors barely
-make a difference.
-
-We note that what we are looking for is a credibility width of less than 0.05 at
-a probability of 0.99.
+Let us start with 71 observations of water in 100 tosses and a flat prior.
+As in 2M1, we have a vector of values of $p$ and a probability associated
+with each. All we need to do is add up the probabilities till we get to
+0.005 and 0.995 respectively, and read off the corresponding values of $p$.
 
 #+BEGIN_SRC R
-get99Width<- function(x,nx) {
-  piInter<-PI(x$postUnif,prob=0.99)
-  hpdiInter<-HPDI(x$postUnif,prob=0.99)
-  tibble(wPI=piInter[2]-piInter[1],wHPDI=hpdiInter[2]-hpdiInter[1],nSamples=nx)
+gridInterval <- function(w, n, points = 10001) {
+  p <- seq(0, 1, length.out = points)
+  weight <- dbinom(w, n, p)
+  cdf <- cumsum(weight) / sum(weight)
+  vapply(c(0.005, 0.995), function(q) p[which(cdf >= q)[1]], numeric(1))
 }
+gridInterval(71, 100)
+diff(gridInterval(71, 100))
 #+END_SRC
 
 #+RESULTS:
+: [1] 0.5838 0.8130
+: [1] 0.2292
 
-Now we are in a position to start testing samples.
-#+BEGIN_SRC R
-base100<-genModel(1e2) %>% get99Width(1e2)
-t<-1000
-while(min(base100$wPI) & min(base100$wHPDI) > 0.005) {
-  t<-t*10
-  base100<-genModel(t) %>% get99Width(t) %>% bind_rows(base100)
-}
-base100 %>% toOrg
-#+END_SRC
+There is a particularly convenient way of checking this. With $w$
+observations of water in $n$ tosses, the posterior is proportional to
+$p^w (1-p)^{n-w}$. This is a beta distribution with parameters $w+1$ and
+$n-w+1$. Thankfully, ~R~ comes with [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Beta.html][~qbeta~]].
 
-#+RESULTS:
-:
-: |                 wPI |               wHPDI | nSamples |
-: |---------------------+---------------------+----------|
-: |  0.0464554168997065 | 0.00121611594937107 |    1e+05 |
-: |  0.0735809517149284 |  0.0511200696528017 |    10000 |
-: | 0.00884431494702241 |  0.0088121623437198 |      100 |
-
-
-There is an inherent problem with this formulation, and that is that the model
-confidence is based on the observations which were drawn to emulate the true
-distribution of water on Earth. This means that a highly tight width, should be
-recognized to still be highly dependent on the observed data. Let us try to
-obtain the same intervals with a randomized observation setup instead.
-
-In order to do this we simply modify the number of water observations.
+One minor annoyance is that we have to decide how often the globe is going
+to land on water /before/ tossing it. I have cheated a little and used
+71 percent again. In the last column I have gone through all possible
+values of $w$ for each $n$ and picked the widest interval.
 
 #+BEGIN_SRC R
-genModel2<- function(nThrows){
-tibble(pGrid,
-       li2=pGrid %>% dbinom(sample(1:nThrows, 1, replace=TRUE),nThrows,prob=.),
-       prior,betterPrior) %>%
-  mutate(
-    postUnifNSD=li2*prior,
-    postUnif=postUnifNSD/sum(postUnifNSD),
-    smplUnif=sample(pGrid,
-                    prob=postUnif,
-                    size=nrow(.),
-                    replace=TRUE),
-    predUnif=rbinom(nrow(.),size=9,prob=smplUnif),
-    postBPNSD=li2*betterPrior,
-    postBP=postBPNSD/sum(postBPNSD),
-    smplBP=sample(pGrid,
-                    prob=postBP,
-                    size=nrow(.),
-                    replace=TRUE),
-    predBP=rbinom(nrow(.),size=9,prob=smplBP)
-  )
+width <- function(w, n) {
+  a <- 1 + w
+  b <- 1 + n - w
+  qbeta(0.995, a, b) - qbeta(0.005, a, b)
 }
+n <- c(100, 1000, 2100, 2200, 2600, 2700)
+w <- round(0.71 * n)
+widest <- function(n) max(width(0:n, n))
+round(data.frame(n, w, observed = width(w, n),
+                 maximum = vapply(n, widest, numeric(1))), 4)
 #+END_SRC
 
 #+RESULTS:
+:      n    w observed maximum
+: 1  100   71   0.2292  0.2515
+: 2 1000  710   0.0738  0.0813
+: 3 2100 1491   0.0510  0.0561
+: 4 2200 1562   0.0498  0.0549
+: 5 2600 1846   0.0458  0.0505
+: 6 2700 1917   0.0450  0.0495
 
-We can now test these the same way.
+So, 2200 tosses ought to do it, provided of course that we get our 1562
+observations of water. How often does this work out if we actually toss
+the globe? We can spare ourselves some exercise with [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Binomial.html][~rbinom~]].
 
 #+BEGIN_SRC R
-base100<-genModel2(100) %>% get99Width(100)
-t<-100
-while(min(base100$wPI) & min(base100$wHPDI) > 0.05) {
-  t<-t+100
-  base100<-genModel2(t) %>% get99Width(t) %>% bind_rows(base100)
-}
-base100 %>% toOrg
+set.seed(42)
+n <- 2200
+w <- rbinom(10000, size = n, prob = 0.71)
+mean(width(w, n) <= 0.05)
 #+END_SRC
 
 #+RESULTS:
-:
-: |                 wPI |               wHPDI | nSamples |
-: |---------------------+---------------------+----------|
-: | 0.00853874459759265 | 0.00851020493831213 |      100 |
+: [1] 0.6671
 
+Roughly two times out of three. If I wanted to be able to stop irrespective
+of the number of times I got water, I would use the last column instead.
+
+#+BEGIN_SRC R
+sizes <- 2600:2700
+sizes[which(vapply(sizes, widest, numeric(1)) <= 0.05)[1]]
+#+END_SRC
+
+#+RESULTS:
+: [1] 2650
+
+The 99 percent in the question is the probability mass in the interval.
+The two thirds is the fraction of our experiments for which that interval
+was narrow enough.
 
 * Chapter IV: Geocentric Models
 ** Easy Questions (Ch4)
@@ -1062,6 +993,7 @@ hSim %>% qplot(binwidth=0.8)
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The simulated values cluster near zero, with few outside the interval from −20 to 20.
 [[file:img/priorSim.png]]
 
 *** 4M2
@@ -1197,6 +1129,7 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% gg
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Simulated heights in three successive years. The unusually large changes stand out for two students.
 [[file:img/tryHeight.png]]
 
 #+header: :width 1280 :height 1280 :units px
@@ -1216,6 +1149,7 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% gg
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Heights plotted by year. The spread increases from the first year to the third.
 [[file:img/tryHeightYear.png]]
 
 This seems to be a pretty reasonable model, all things considered.
@@ -1279,6 +1213,7 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% gg
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt A few extreme growth rates stretch the scale enough to obscure the other students.
 [[file:img/4m5tryHeight.png]]
 
 *** 4M6
@@ -1344,6 +1279,7 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% gg
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt Three groups of simulated heights. The first and third years overlap very little.
 [[file:img/4m6tryHeight.png]]
 
 #+header: :width 1280 :height 1280 :units px
@@ -1363,6 +1299,7 @@ testDat %>% pivot_longer(-student,names_to = "year",values_to = "height") %>% mu
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt One simulated student grows more between years one and two than between years two and three.
 [[file:img/4m6tryHeightYear.png]]
 This is now much more reasonable.
 *** 4M7
@@ -1464,6 +1401,7 @@ m43 %>% pairs
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The pairs plot shows little association between the intercept and slope in the centred model.
 [[file:img/4m7OrigM.png]]
 
 #+header: :width 720 :height 720 :units px
@@ -1472,6 +1410,7 @@ m43b %>% pairs
 #+END_SRC
 
 #+RESULTS:
+#+ATTR_HTML: :alt The intercept and slope lie along a narrow diagonal, with a correlation of about −0.99.
 [[file:img/4m7NewM.png]]
 
 This indicates that the scaling of the variables leads to a completely different
