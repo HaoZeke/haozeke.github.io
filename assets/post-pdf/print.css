@@ -81,11 +81,6 @@ html, body {
   text-rendering: optimizeLegibility;
 }
 
-body.theme-dark,
-body.theme-light {
-  padding: 11mm 11mm 13mm;
-}
-
 @media print {
   html, body {
     background: var(--bg) !important;
@@ -98,11 +93,18 @@ body.theme-light {
 }
 
 .pdf-page {
+  /* Clone the inset at each page break and keep the sheet colour to the edge. */
+  padding: 11mm 11mm 13mm;
+  box-decoration-break: clone;
+  overflow-wrap: anywhere;
   max-width: none;
   margin: 0;
   color: var(--fg);
   background: transparent;
 }
+
+.pdf-page mjx-container[display="true"] { break-inside: avoid; }
+.pdf-page mjx-container > svg { max-width: 100%; }
 
 .pdf-banner {
   display: flex;
