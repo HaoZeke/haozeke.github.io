@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkSite } from "../scripts/check-site.mjs";
+
+function site() {
+  const base = "https://example.org";
+  const group = "/series/letters/";
+  const paths = ["/posts/a/", "/snippets/b/"];
+  const tag = { title: "C++", kind: "tags", path: "/tags/cpp/" };
+  const page = (title, body = "") => "<main><h1>" + title + "</h1>" + body + "</main>";
+  const files = {
+    "/": page("Home", '<a href="posts/a#one">Start</a>'),
+    [group]: page("Letters", paths.map(p => '<a class=series-part href="' + p + '">Read</a>').join("")),
+    [tag.path]: page(tag.title),
+    "/chart.png": "plot",
+  };
+  const index = [], items = [];
+  for (const [i, path] of paths.entries()) {
+    const title = "Chapter " + (i + 1);
+    const url = base + path;
+    const content = '<p id=one>See <a href="#one">above</a>.</p><img alt="Plot" src="/chart.png">';
+    const direction = i ? "Previous" : "Next";
+    files[path] = page(title, content + '<nav class=series-position><a href="' + group +
+      '">Letters</a> <span>Part ' + (i + 1) + ' of 2</span><a aria-label="' + direction +
+      ' part, Chapter" href="' + paths[1-i] + '">Go</a></nav>' +
+      '<nav class=article-terms><a href="/tags/cpp/">C++</a></nav>');
+    index.push({ title, link: url, section: path.split("/")[1], terms: [tag] });
+    items.push({ id: url, url, title, date_published: "2026-04-0" + (2-i), content_html: content });
+  }
+  files["/sitemap.xml"] = '<urlset>' + Object.keys(files).filter(p => p.endsWith("/"))
+    .map(p => "<url><loc>" + base + p + "</loc></url>").join("") + "</urlset>";
+  files["/index.json"] = JSON.stringify(index);
+  files["/feed.json"] = JSON.stringify({ items });
+  return files;
+}
+
+const run = files => checkSite(path => files[path], path => Object.hasOwn(files, path));
+
+test("a post and a snippet share their archive, article navigation, search and feed", () => {
+  assert.deepEqual(run(site()), { pages: 5, articles: 2, feed: 2, errors: [] });
+});
+
+for (const [description, path, from, to, reason] of [
+  ["missing landmark", "/", "<main>", "<div>", "one main"],
+  ["duplicate heading", "/", "<main>", "<main><h1>Extra</h1>", "one named h1"],
+  ["bad bookmark", "/", "#one", "#wrong", "missing /posts/a#wrong"],
+  ["duplicate ID", "/posts/a/", "<img", "<img id=one", "duplicate #one"],
+  ["missing figure", "/posts/a/", "chart.png", "foo.png", "missing /foo.png"],
+  ["missing alternative", "/posts/a/", 'alt="Plot"', "", "missing alt"],
+  ["split formula", "/posts/a/", "See", "\\[</p><p>See", "split display"],
+  ["back link", "/snippets/b/", 'href="/posts/a/"', 'href="/snippets/b/"', "wrong reading order"],
+  ["series count", "/posts/a/", "1 of 2", "1 of 3", "wrong reading order"],
+  ["contents", "/series/letters/", "series-part", "unrelated", "absent from"],
+  ["topic misspelling", "/index.json", "C++", "Cpp", "inconsistent topic"],
+  ["feed image", "/feed.json", 'alt=\\"Plot\\"', "", "missing alt"],
+  ["feed order", "/feed.json", "2026-04-02", "2026-01-01", "invalid entry"],
+]) {
+  test("report " + description, () => {
+    const files = site();
+    assert.ok(files[path].includes(from));
+    files[path] = files[path].replace(from, to);
+    const { errors } = run(files);
+    assert.ok(errors.some(e => e.includes(reason)), errors.join("\n"));
+  });
+}
+
+test("a missing search entry or feed item is an error", () => {
+  const files = site();
+  files["/index.json"] = "[]";
+  files["/feed.json"] = '{"items":[]}';
+  const { errors } = run(files);
+  assert.equal(errors.filter(e => e.includes("index.json: missing")).length, 2);
+  assert.ok(errors.includes("feed.json: unexpected entry count"));
+});

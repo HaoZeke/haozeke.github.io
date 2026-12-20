@@ -1,0 +1,169 @@
+// Check the pages Hugo publishes. No request should depend on a live server.
+import { readFileSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parse, parseFragment } from "parse5";
+
+const attr = (node, name) => node.attrs?.find(x => x.name === name)?.value;
+const has = (node, name) => attr(node, "class")?.split(/\s+/).includes(name);
+const content = node => node.value ?? (node.childNodes || []).map(content).join("");
+const label = node => content(node).replace(/\s+/g, " ").trim();
+
+function* elements(node) {
+  if (node.tagName) yield node;
+  for (const child of node.childNodes || []) yield* elements(child);
+}
+
+function links(node) {
+  return [...elements(node)].filter(n => n.tagName === "a");
+}
+
+function localPath(url) {
+  const path = decodeURIComponent(url.pathname);
+  if (path.split("/").includes("..") || path.includes("\0")) throw Error("Unsafe URL " + url);
+  return path;
+}
+
+function inspect(doc, name, report, fragment = false) {
+  const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
+  let main = 0, headings = 0, title = "";
+  for (const el of elements(doc)) {
+    const tag = el.tagName;
+    const id = attr(el, "id");
+    if (id) {
+      if (ids.has(id)) report(name, "duplicate #" + id);
+      ids.add(id);
+    }
+    if (tag === "main") main++;
+    if (tag === "h1") {
+      title = label(el);
+      headings++;
+    }
+    if (tag === "img" && !attr(el, "alt")?.trim() && attr(el, "role") !== "presentation" &&
+        attr(el, "aria-hidden") !== "true") report(name, "missing alt for " + attr(el, "src"));
+    if (tag === "p" && /^\\[\[\]]$/.test(label(el))) report(name, "split display math delimiter");
+    const ref = tag === "a" ? attr(el, "href") :
+      ["img", "source", "audio", "video"].includes(tag) ? attr(el, "src") : null;
+    if (ref) refs.push(ref);
+    if (has(el, "series-part") && tag === "a") parts.push(ref);
+    if (has(el, "series-position")) {
+      const group = links(el);
+      const series = attr(group[0] || {}, "href");
+      const adjacent = prefix => group.filter(a => attr(a, "aria-label")?.startsWith(prefix))
+        .map(a => attr(a, "href"));
+      if (!series || positions.has(series)) report(name, "invalid series navigation");
+      positions.set(series, {
+        position: label(el).match(/Part \d+ of \d+/)?.[0],
+        previous: adjacent("Previous part,"),
+        next: adjacent("Next part,"),
+      });
+    }
+    if (has(el, "article-terms")) {
+      for (const a of links(el)) topics.set(attr(a, "href"), label(a));
+    }
+  }
+  if (!fragment && (main !== 1 || headings !== 1 || !title)) report(name, "expected one main and one named h1");
+  return { ids, refs, parts, positions, topics, title };
+}
+
+function checkOrder(pages, report) {
+  for (const [url, { parts, positions }] of pages) {
+    if (/^\/series\/[^/]+\/$/.test(url) && !parts.length) report(url, "empty series");
+    if (new Set(parts).size !== parts.length) report(url, "duplicate series entry");
+    parts.forEach((part, i) => {
+      const nav = pages.get(part)?.positions.get(url);
+      const number = "Part " + (i + 1) + " of " + parts.length;
+      if (nav?.position !== number || nav.previous.join() !== (parts[i-1] || "") ||
+          nav.next.join() !== (parts[i+1] || "")) report(url, "wrong reading order at " + part);
+    });
+    for (const series of positions.keys()) {
+      if (!pages.get(series)?.parts.includes(url)) report(url, "absent from " + series);
+    }
+  }
+}
+
+function checkIndex(index, articles, pages, base, report) {
+  const seen = new Set();
+  for (const entry of index) {
+    const url = new URL(entry.link, base);
+    const path = localPath(url);
+    const page = pages.get(path);
+    if (url.origin !== base.origin || !articles.has(path) || seen.has(path) || !entry.title ||
+        entry.section !== path.split("/")[1]) report("index.json", "invalid entry " + path);
+    seen.add(path);
+    const links = new Set();
+    for (const { kind, title, path: term } of entry.terms) {
+      if (!term.startsWith("/" + kind + "/") || !title || links.has(term) ||
+          pages.get(term)?.title !== title || page?.topics.get(term) !== title)
+        report(path, "inconsistent topic " + term + " in search");
+      links.add(term);
+    }
+    if (page && links.size !== page.topics.size) report(path, "missing topics in search");
+  }
+  for (const path of articles) if (!seen.has(path)) report("index.json", "missing " + path);
+}
+
+export function checkSite(read, exists) {
+  const errors = new Set();
+  const report = (name, reason) => errors.add(name + ": " + reason);
+  const pages = new Map();
+  const urls = [...elements(parseFragment(read("/sitemap.xml")))].filter(el => el.tagName === "loc");
+  if (!urls.length) throw Error("No URLs in sitemap.xml");
+  const base = new URL("/", label(urls[0]));
+  for (const el of urls) {
+    const url = new URL(label(el));
+    const path = localPath(url);
+    if (url.origin !== base.origin || pages.has(path)) report("sitemap.xml", "invalid entry " + url);
+    pages.set(path, inspect(parse(read(path)), path, report));
+  }
+
+  function checkLinks(from, refs, name) {
+    for (const href of refs) {
+      const url = new URL(href, new URL(from, base));
+      if (url.hostname !== base.hostname) continue;
+      const path = localPath(url);
+      const target = pages.get(path) ?? pages.get(path + "/");
+      if (!target && !exists(path)) report(name, "missing " + path);
+      const anchor = decodeURIComponent(url.hash.slice(1)).split(":~:text=")[0];
+      if (target && anchor && !target.ids.has(anchor)) report(name, "missing " + path + "#" + anchor);
+    }
+  }
+  for (const [path, page] of pages) checkLinks(path, page.refs, path);
+  checkOrder(pages, report);
+  const articles = new Set([...pages.keys()].filter(p => /^\/(posts|snippets)\/.+\/$/.test(p)));
+  if (!pages.has("/") || !articles.size) report("sitemap.xml", "missing home or articles");
+  checkIndex(JSON.parse(read("/index.json")), articles, pages, base, report);
+
+  const feed = JSON.parse(read("/feed.json"));
+  const seen = new Set();
+  let last = Infinity;
+  if (feed.items.length !== Math.min(20, articles.size)) report("feed.json", "unexpected entry count");
+  for (const item of feed.items) {
+    const url = new URL(item.url);
+    const path = localPath(url);
+    const date = Date.parse(item.date_published);
+    if (url.origin !== base.origin || !articles.has(path) || seen.has(path) || item.id !== item.url ||
+        !item.title || !item.content_html || !Number.isFinite(date) || date > last)
+      report("feed.json", "invalid entry " + path);
+    last = date;
+    seen.add(path);
+    const name = "feed.json " + path;
+    const fragment = inspect(parseFragment(item.content_html || ""), name, report, true);
+    checkLinks(path, fragment.refs, name);
+  }
+  return { pages: pages.size, articles: articles.size, feed: seen.size, errors: [...errors] };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const root = resolve(process.argv[2] || "public");
+  const file = path => {
+    const name = join(root, path, path.endsWith("/") ? "index.html" : "");
+    if (!name.startsWith(root + sep)) throw Error("Invalid site path " + name);
+    return name;
+  };
+  const exists = path => statSync(file(path), { throwIfNoEntry: false })?.isFile();
+  const result = checkSite(path => readFileSync(file(path), "utf8"), path => exists(path) || exists(path + "/"));
+  console.log("Checked", result.pages, "pages,", result.articles, "search entries and", result.feed, "feed items");
+  for (const message of result.errors) console.error(message);
+  if (result.errors.length) process.exitCode = 1;
+}
