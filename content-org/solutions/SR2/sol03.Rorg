@@ -926,7 +926,17 @@ Acquaint yourself with the columns by inspecting the help ~?Hurricanes~. In this
 :PROPERTIES:
 :CUSTOM_ID: solution-12h1
 :END:
-Since I have no understanding of hurricanes except that it is unlikely to have too much of an effect. I will run through some sample priors. Presumably, most hurricanes do not kill over a thousand people. Furthermore, a-priori, I would not like to assume that femininity is positive or negative, so I will instead encode a belief that it shouldn't matter much either way, ergo a Gaussian.
+I claimed in my course notes that I wanted a neutral prior on
+femininity, and then wrote =bF ~ dnorm(0.5, 2)=. On the log scale
+a mean of $0.5$ already implies $\exp(0.5)\approx 1.65$ times as
+many expected deaths per standard deviation of femininity, and a
+standard deviation of $2$ puts the 95th percentile of the prior
+mean at $z=2$ past $5600$ deaths. The archived plot below only
+looks quiet because ~ylim = c(0, 1000)~ clips the curves that blow
+up. A genuinely neutral prior on this scale would centre ~bF~ at
+zero with a tighter spread, say =a ~ dnorm(3, 0.5)= and
+=bF ~ dnorm(0, 0.5)= (which keeps the 95th percentile at $z=2$
+near $126$).
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h1Prior.png :results graphics file :cache no :exports both
@@ -942,9 +952,8 @@ for(i in 1:N) lines(seqF,exp(a[i]+bF[i]*seqF),col=grau())
 #+ATTR_HTML: :alt Several draws from the prior predict thousands of deaths at the extremes of the predictor.
 [[file:img/m12h1Prior.png]]
 
-This seems to be reasonable to me. It does have a bit of an unreasonable focus on 0, but it does also seem to mostly hug the x-axis in a way indicating my prior belief that it should not matter all that much. There is enough diversity in the priors to allow for stronger trends, but they are by and large unlikely.
-
-Now we can actually use these in a model.
+The archived Stan fit below used those original priors on the $92$
+storms in [[https://github.com/rmcelreath/rethinking/blob/2.13/data/Hurricanes.csv][Hurricanes.csv]].
 
 #+BEGIN_SRC R
 data(Hurricanes)
@@ -958,109 +967,6 @@ m12h1norm<-ulam(alist(deaths ~ dpois(lambda),
                  ),data=datListH, chains=4, cores=4,log_lik = TRUE)
 #+END_SRC
 
-#+RESULTS:
-#+begin_example
-SAMPLING FOR MODEL 'bd16fb771b491de48a3f8ce09fc68301' NOW (CHAIN 1).
-
-SAMPLING FOR MODEL 'bd16fb771b491de48a3f8ce09fc68301' NOW (CHAIN 2).
-Chain 2:
-Chain 1:
-Chain Chain 12: : Gradient evaluation took 5.1e-05 secondsGradient evaluation took 3.9e-05 seconds
-
-Chain Chain 12: : 1000 transitions using 10 leapfrog steps per transition would take 0.51 seconds.1000 transitions using 10 leapfrog steps per transition would take 0.39 seconds.
-
-Chain Chain 12: : Adjust your expectations accordingly!Adjust your expectations accordingly!
-
-Chain Chain 12: :
-
-Chain Chain 12: :
-
-Chain Chain 21: Iteration:   1 / 1000 [  0%]  (Warmup)
-: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 2: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 1: Iteration: 100 / 1000 [ 10%]  (Warmup)
-
-SAMPLING FOR MODEL 'bd16fb771b491de48a3f8ce09fc68301' NOW (CHAIN 3).
-Chain 3:
-Chain 3: Gradient evaluation took 4.3e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.43 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 3: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 2: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 1: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 2: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 3: Iteration: 100 / 1000 [ 10%]  (Warmup)
-
-SAMPLING FOR MODEL 'bd16fb771b491de48a3f8ce09fc68301' NOW (CHAIN 4).
-Chain 4:
-Chain 4: Gradient evaluation took 3.1e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.31 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 4: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 1: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 2: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 4: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 3: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 1: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 4: Chain 2: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 2: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 1: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 1: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 3: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 2: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 1: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 3: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 1: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 2: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 4: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 3: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 3: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 1: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 3: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 2: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 1: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 3: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 4: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 2: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 1: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 1:
-Chain 1:  Elapsed Time: 0.055115 seconds (Warm-up)
-Chain 1:                0.042775 seconds (Sampling)
-Chain 1:                0.09789 seconds (Total)
-Chain 1:
-Chain 3: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 2: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 2:
-Chain 2:  Elapsed Time: 0.050636 seconds (Warm-up)
-Chain 2:                0.049372 seconds (Sampling)
-Chain 2:                0.100008 seconds (Total)
-Chain 2:
-Chain 3: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 3: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 3:
-Chain 3:  Elapsed Time: 0.056256 seconds (Warm-up)
-Chain 3:                0.039069 seconds (Sampling)
-Chain 3:                0.095325 seconds (Total)
-Chain 3:
-Chain 4: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 4:
-Chain 4:  Elapsed Time: 0.054509 seconds (Warm-up)
-Chain 4:                0.036572 seconds (Sampling)
-Chain 4:                0.091081 seconds (Total)
-Chain 4:
-#+end_example
-
 #+BEGIN_SRC R
 m12h1norm %>% precis
 #+END_SRC
@@ -1070,15 +976,51 @@ m12h1norm %>% precis
 : a  3.00 0.02 2.96  3.04  1334     1
 : bF 0.24 0.02 0.20  0.28  1361     1
 
-There are several points to be noted:
-- The number of effective samples is far lower than the number simulated (4000)
-- The bounds are quite tight for the values
+Two corrections to my original reading of this table. First,
+~ulam(..., chains = 4)~ defaults to $1000$ iterations per chain
+with $500$ spent on warmup, so there are $2000$ post-warmup draws,
+not $4000$. Effective sample sizes of $1334$ and $1361$ out of
+$2000$ (with $\hat{R}=1$) are healthy; the chains do not need to
+run longer.
 
-All told, we can see that the model is quite certain of the values, but given the low number of effective samples it would make sense to run this model longer.
+Second, ~bF = 0.24~ is not a correlation coefficient. With a log
+link it is a log-rate slope per standard deviation of ~femininity~.
+On the count scale, $\exp(0.24)\approx 1.27$, with an 89 percent
+interval of $[1.22, 1.32]$: a one-standard-deviation rise in
+femininity multiplies the expected death count by about $1.27$.
 
-Furthermore, the model infers that from our data, there is a positive correlation (quite a high one) between femininity and deaths.
+To compare against an intercept-only Poisson model and check
+individual storms, I put the maximum-likelihood fits in ~counts.R~
+under /Code/. Across the $92$ storms, the sample mean is $20.65$
+deaths, the sample variance is $1673.15$ (more than eighty times
+the mean), $10$ storms killed nobody and the worst killed $256$.
+The intercept-only Poisson fit gives $\hat{a}=3.03$
+($\exp(\hat{a})=20.65$, deviance $4031.9$, AIC $4358.8$). Adding
+standardised femininity gives $\hat{a}=3.001$ (SE $0.024$) and
+$\hat{b}_F=0.238$ (SE $0.025$), matching the Stan posterior and
+reducing the deviance to $3937.5$ (AIC $4266.4$). Yet the fitted
+mean only spans $13.2$ to $26.4$ deaths across the entire range of
+femininity, and the Pearson $\chi^2$ statistic is $6640.6$ on $90$
+degrees of freedom -- a dispersion factor near $74$. That tight
+$0.02$ standard error is an artefact of forcing a Poisson variance
+onto grossly overdispersed counts.
 
-This is best seen by actually visualizing the results.
+Sorting the $92$ storms by absolute error $|y_i - \hat{\lambda}_i|$
+in ~counts.R~ gives the three closest and three worst retrodictions.
+
+| Storm   | Observed deaths | Fitted mean |
+|---------+-----------------+-------------|
+| Dennis  |              15 |        14.6 |
+| David   |              15 |        13.8 |
+| Bob     |              15 |        13.8 |
+| Sandy   |             159 |        23.7 |
+| Diane   |             200 |        25.3 |
+| Camille |             256 |        23.8 |
+
+Agnes ($117$ vs $23.1$) and Ike ($84$ vs $14.0$) are the next two
+misses. Four of the five worst misses have feminine names, which is
+why a pure Poisson likelihood gives them enormous leverage on the
+slope.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h1densPostpairs.png :results graphics file :cache no :exports both
@@ -1089,7 +1031,8 @@ m12h1norm %>% pairs
 #+ATTR_HTML: :alt The intercept and the coefficient of standardised femininity have a weak negative association.
 [[file:img/m12h1densPostpairs.png]]
 
-We should check the posterior as well.
+Plotting the posterior mean against the observed counts makes the
+overdispersion obvious.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h1PostPoint.png :results graphics file :cache no :exports both
@@ -1110,9 +1053,12 @@ shade(lci,femininity,xpd=TRUE)
 #+ATTR_HTML: :alt Most hurricanes caused few deaths. A handful of points lie far above the fitted line.
 [[file:img/m12h1PostPoint.png]]
 
-We can see that the model prediction does not actually handle the data very well, in that it is evident the model simply cannot account for the high death rate values. We have plotted the 89% interval as well (the default for PI).
+The shaded band here is the 89 percent interval for the /mean/
+$\lambda$ from ~link~, not a predictive interval for individual
+storms, and even a Poisson predictive interval around $\lambda=20$
+only reaches $13$ to $27$ deaths. Inspecting the Pareto $k$ values
+confirms the leverage of those extreme storms.
 
-We can also inspect the expect PSISk values.
 #+BEGIN_SRC R
 m12h1norm %>% PSISk %>% summary
 #+END_SRC
@@ -1122,9 +1068,8 @@ m12h1norm %>% PSISk %>% summary
 :    Min. 1st Qu.  Median    Mean 3rd Qu.    Max.
 : -0.1800 -0.0500  0.0600  0.1521  0.1500  2.5800
 
-Clearly, there are some points with high leverage.
-
-Finally we can plot the posterior distribution.
+I also plotted the following archived figure during the course,
+which has a bug worth leaving on the record.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h1densPost.png :results graphics file :cache no :exports both
@@ -1145,15 +1090,25 @@ legend("topright",
 #+ATTR_HTML: :alt Two of the three sets of density curves nearly coincide. The third peaks further to the right.
 [[file:img/m12h1densPost.png]]
 
-As is to be expected, for each value of femininity, we have one family of gamma distributions.
-*** HOLD 12H2
-Counts are nearly always over-dispersed relative to Poisson. So fit a gamma-Poisson (aka negative-binomial) model to predict ~deaths~ using ~feminity~. Show that the over-dispersed model no longer shows as precise a positive association between feminity and deaths, with an $89$% interval that overlaps zero. Can you explain why the association diminished in strength?
+There is no gamma distribution anywhere in ~m12h1norm~. Calling
+~dgamma(x, lambda)~ drew continuous gamma densities with shape
+$\lambda$ and rate $1$; conditional on a posterior draw of
+$\lambda$, the model's count distribution is the discrete Poisson
+mass ~dpois(k, lambda)~.
+
+*** DONE 12H2
+Counts are nearly always over-dispersed relative to Poisson. So fit a gamma-Poisson (aka negative-binomial) model to predict ~deaths~ using ~feminity~. Show that the over-dispersed model no longer shows as precise a positive association between feminity and deaths, with an 89% interval that overlaps zero. Can you explain why the association diminished in strength?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-12h2
 :END:
-Recall that the gamma-Poisson has two parameters, one for the rate, and the other for the dispersion of rates. Larger values of the dispersion imply that the distribution is more similar to a pure Poisson process.
-For ensuring meaningful comparisons, we will keep the same priors as before. We will need a scale parameter, but we will postulate a simple exponential prior for that.
+The gamma-Poisson mixture adds a dispersion parameter $\phi$ on top
+of the mean rate $\mu$, giving $\mathrm{Var}(Y)=\mu+\mu^2/\phi$.
+Larger values of $\phi$ bring the variance back down towards the
+pure Poisson case. In ~rethinking~, ~dgampois(lambda, scale)~
+passes ~scale~ directly as Stan's concentration parameter $\phi$.
+To compare directly against ~m12h1norm~, the archived fit keeps
+the same priors on ~a~ and ~bF~ and puts ~dexp(1)~ on ~scale~.
 
 #+BEGIN_SRC R
 data(Hurricanes)
@@ -1167,109 +1122,6 @@ m12h2norm<-ulam(alist(deaths ~ dgampois(lambda,scale),
                  scale ~ dexp(1)
                  ),data=datListH, chains=4, cores=4,log_lik = TRUE)
 #+END_SRC
-
-#+RESULTS:
-#+begin_example
-SAMPLING FOR MODEL '5dc94bd836781d34a208695cf643c56c' NOW (CHAIN 1).
-Chain 1:
-Chain 1: Gradient evaluation took 0.00012 seconds
-Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 1.2 seconds.
-Chain 1: Adjust your expectations accordingly!
-Chain 1:
-Chain 1:
-
-SAMPLING FOR MODEL '5dc94bd836781d34a208695cf643c56c' NOW (CHAIN 2).
-Chain 2:
-Chain 2: Gradient evaluation took 9.6e-05 seconds
-Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 0.96 seconds.
-Chain 2: Adjust your expectations accordingly!
-Chain 2:
-Chain 2:
-Chain 1: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 2: Iteration:   1 / 1000 [  0%]  (Warmup)
-
-SAMPLING FOR MODEL '5dc94bd836781d34a208695cf643c56c' NOW (CHAIN 3).
-Chain 3:
-Chain 3: Gradient evaluation took 9.1e-05 seconds
-Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 0.91 seconds.
-Chain 3: Adjust your expectations accordingly!
-Chain 3:
-Chain 3:
-Chain 3: Iteration:   1 / 1000 [  0%]  (Warmup)
-
-SAMPLING FOR MODEL '5dc94bd836781d34a208695cf643c56c' NOW (CHAIN 4).
-Chain 4:
-Chain 4: Gradient evaluation took 8.2e-05 seconds
-Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 0.82 seconds.
-Chain 4: Adjust your expectations accordingly!
-Chain 4:
-Chain 4:
-Chain 1: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 4: Iteration:   1 / 1000 [  0%]  (Warmup)
-Chain 2: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 3: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 1: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 4: Iteration: 100 / 1000 [ 10%]  (Warmup)
-Chain 2: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 3: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 1: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 2: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 4: Iteration: 200 / 1000 [ 20%]  (Warmup)
-Chain 3: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 1: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 2: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 3: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 4: Iteration: 300 / 1000 [ 30%]  (Warmup)
-Chain 1: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 1: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 2: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 2: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 3: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 3: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 4: Iteration: 400 / 1000 [ 40%]  (Warmup)
-Chain 1: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 2: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 3: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 4: Iteration: 500 / 1000 [ 50%]  (Warmup)
-Chain 4: Iteration: 501 / 1000 [ 50%]  (Sampling)
-Chain 2: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 1: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 3: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 4: Iteration: 600 / 1000 [ 60%]  (Sampling)
-Chain 2: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 4: Iteration: 700 / 1000 [ 70%]  (Sampling)
-Chain 3: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 1: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 2: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 800 / 1000 [ 80%]  (Sampling)
-Chain 3: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 2: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 2:
-Chain 2:  Elapsed Time: 0.119773 seconds (Warm-up)
-Chain 2:                0.091705 seconds (Sampling)
-Chain 2:                0.211478 seconds (Total)
-Chain 2:
-Chain 1: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 900 / 1000 [ 90%]  (Sampling)
-Chain 4: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 4:
-Chain 4:  Elapsed Time: 0.122953 seconds (Warm-up)
-Chain 4:                0.082244 seconds (Sampling)
-Chain 4:                0.205197 seconds (Total)
-Chain 4:
-Chain 3: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 3:
-Chain 3:  Elapsed Time: 0.115457 seconds (Warm-up)
-Chain 3:                0.114422 seconds (Sampling)
-Chain 3:                0.229879 seconds (Total)
-Chain 3:
-Chain 1: Iteration: 1000 / 1000 [100%]  (Sampling)
-Chain 1:
-Chain 1:  Elapsed Time: 0.110931 seconds (Warm-up)
-Chain 1:                0.129622 seconds (Sampling)
-Chain 1:                0.240553 seconds (Total)
-Chain 1:
-#+end_example
 
 #+BEGIN_SRC R
 m12h2norm %>% precis
@@ -1286,7 +1138,15 @@ m12h1norm %>% precis
 : a  3.00 0.02 2.96  3.04  1334     1
 : bF 0.24 0.02 0.20  0.28  1361     1
 
-We note that the effective number of samples in the second model are greater, which implies that this model is less prone to correlations. We can quantify this with the WAIC as well.
+The higher ~n_eff~ values here ($1705$ to $1957$ out of $2000$
+draws) reflect lower autocorrelation along the Markov chains, not
+weaker correlation between parameters in the posterior. The
+negative-binomial maximum-likelihood fit in ~counts.R~ tells the
+same story: $\hat{a}=3.00$, $\hat{b}_F=0.225$ (SE $0.153$), and
+$\hat{\theta}=0.455$, with AIC $708.6$ against $708.7$ for an
+intercept-only negative-binomial model. Comparing WAIC for the two
+Stan fits shows how badly the Poisson likelihood overfitted the
+tail counts.
 
 #+BEGIN_SRC R
 WAIC(m12h2norm) %>% rbind(WAIC(m12h1norm)) %>% tibble(model=c("Gamma-Poisson","Poisson")) %>% toOrg
@@ -1298,9 +1158,8 @@ WAIC(m12h2norm) %>% rbind(WAIC(m12h1norm)) %>% tibble(model=c("Gamma-Poisson","P
 : | 710.78471929582 | -351.457619486557 | 3.93474016135277 | 34.6128979470592 | Gamma-Poisson |
 : | 4427.5667952452 | -2080.92835360918 | 132.855044013418 | 1009.13483879188 | Poisson       |
 
-The WAIC values show that the gamma-Poisson model is less likely to over-fit.
-
-We would like to see the models together.
+The effective parameter penalty drops from $132.9$ to $3.9$ once
+each storm is allowed its own gamma-distributed rate.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h2pres.png :results graphics file :cache no :exports both
@@ -1312,7 +1171,10 @@ m12h2norm %>% precis(pars=c("a","bF")) %>% plot(add=TRUE,col="red")
 #+ATTR_HTML: :alt The interval for the slope lies close to zero, well to the left of the intercept.
 [[file:img/m12h2pres.png]]
 
-We can see that there is little to no difference in the means, though the intervals seem wider than before. This is more clear in the ~coeftab~ plot.
+The posterior mean of ~bF~ barely moves ($0.24$ to $0.21$), while
+its standard deviation grows sevenfold ($0.02$ to $0.14$). On the
+count scale, $\exp(0.21)\approx 1.23$ with an 89 percent interval
+of $[0.99, 1.55]$, which spans $1$ (no change).
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h2Coef.png :results graphics file :cache no :exports both
@@ -1323,10 +1185,6 @@ plot(coeftab(m12h1norm,m12h2norm))
 #+ATTR_HTML: :alt Coefficient intervals for the two count models. Only the second model has a scale parameter.
 [[file:img/m12h2Coef.png]]
 
-An important consequence of this is that the model is no longer completely sure that there is any effect of femininity on the death count, as can be seen from the wider uncertainty interval, which includes 0.
-
-We can also visualize the model with ~pairs~.
-
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h2PostPairs.png :results graphics file :cache no :exports both
 pairs(m12h2norm)
@@ -1335,7 +1193,6 @@ pairs(m12h2norm)
 #+RESULTS:
 #+ATTR_HTML: :alt Marginal densities of the intercept, slope and scale, with diffuse clouds in the off-diagonal panels.
 [[file:img/m12h2PostPairs.png]]
-
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h2PostPoint.png :results graphics file :cache no :exports both
@@ -1362,9 +1219,27 @@ lines(femininity,lmu,lty=2,lwd=1.5,col="white")
 #+ATTR_HTML: :alt The fitted means rise slightly across the range of the predictor. Several observations exceed 100 deaths.
 [[file:img/m12h2PostPoint.png]]
 
-Clearly, the uncertainty of the newer model is much greater, even though the predictions do not differ much. Unfortunately, both models fail to account for storms with high death counts.
+My original remark that both models fail to account for high death
+counts misread ~link~. That call computes posterior uncertainty in
+the /mean/ $\lambda$, not posterior predictive counts from ~sim~.
+Compare the two predictive distributions at $\mu=20$ and
+$\phi=0.45$:
 
-We would also like to plot the predicted distributions.
+| Predictive model | Variance | $P(Y = 0)$          | $P(Y \ge 100)$        | 89% interval |
+|------------------+----------+---------------------+-----------------------+--------------|
+| Poisson          | $20.0$   | $2.06\times 10^{-9}$ | $3.49\times 10^{-37}$ | $[13, 27]$   |
+| Gamma-Poisson    | $908.9$  | $0.180$             | $0.030$               | $[0, 77]$    |
+
+Under a pure Poisson model, every triple-digit storm is
+astronomically improbable unless the mean tilts towards it, so
+Camille, Diane, Sandy and Agnes pull ~bF~ up with an artificially
+narrow interval. Under the gamma-Poisson mixture, zeros and
+hundred-death storms are both routine draws from storm-to-storm
+variation in rates. Those extreme storms lose their outsized
+leverage, and the uncertainty in ~bF~ widens enough to cross zero.
+
+Finally, the archived plot below also mixes up the parameterisation
+of the gamma mixing distribution.
 
 #+header: :width 720 :height 720 :units px
 #+BEGIN_SRC R :file img/m12h2densPost.png :results graphics file :cache no :exports both
@@ -1385,7 +1260,15 @@ legend("topright",
 #+ATTR_HTML: :alt The two sets of curves for different hurricane names overlap substantially.
 [[file:img/m12h2densPost.png]]
 
-This clearly has more spread than the previous predictions. By definition, the dispersion term tends to spread the distribution out, with higher values of the dispersion corresponding to a "true" Poisson distribution.
+In ~rethinking~, ~dgamma2(x, mu, scale)~ takes the gamma /scale/
+($\mathrm{shape}=\mu/\mathrm{scale}$, variance
+$\mu\cdot\mathrm{scale}$), whereas ~dgampois(lambda, scale)~ takes
+the concentration $\phi\approx 0.45$ (so the mixing gamma has
+$\mathrm{shape}=\phi$ and $\mathrm{scale}=\mu/\phi$, variance
+$\mu^2/\phi$). Passing ~posterior$scale[i]~ straight into ~dgamma2~
+gave the plotted curves a scale of $0.45$ instead of
+$\mu/0.45\approx 44$, making them roughly an order of magnitude too
+narrow (standard deviation near $3$ instead of $30$).
 * A: Colophon
 To ensure that this document is fully reproducible at a later date, we will record the session info.
 

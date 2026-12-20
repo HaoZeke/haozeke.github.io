@@ -3,7 +3,7 @@
 #+date: 2026-07-08
 #+hugo_base_dir: ../
 #+hugo_section: ./posts
-#+export_file_name: linux-email-davmail-terra
+#+export_file_name: linux-email-davmail-archive
 #+hugo_custom_front_matter: :toc true :comments true
 #+hugo_custom_front_matter+: :series '("Managing Email")
 #+hugo_tags: rant tools email workflow linux
@@ -36,7 +36,7 @@ DavMail. The archive lives on an always-on host. Desktop mail clients then talk
 to that host over an SSH tunnel or a private network address.
 
 #+caption: The practical architecture: Microsoft 365 is handled at the edge, while the durable mail state lives on the archive host.
-[[file:images/mail-terra-architecture.svg]]
+[[file:images/mail-archive-architecture.svg]]
 
 * Why DavMail Is Still Useful
 The fashionable answer is to wire OAuth directly into the mail client. That can
@@ -79,25 +79,32 @@ rules or folder conventions.
 
 * DavMail Properties
 The properties file is sensitive configuration. It should not be checked into a
-public repository. The shape is still worth documenting:
+public repository, and both =~/.config/davmail= (mode ~700~) and the
+properties/token files (mode ~600~) should stay private.
+Use ~davmail.server=true~ on a headless host so DavMail does not try to open a
+tray icon, leave unused listener ports blank, and write absolute paths because
+Java does not expand ~~~ in properties files.
+For Exchange Online tenants where Microsoft retires EWS, DavMail 7.x also
+supports Microsoft Graph (~davmail.graphUrl=https://graph.microsoft.com~).
 
 #+begin_src conf
-davmail.server=false
+davmail.server=true
+davmail.allowRemote=false
 davmail.mode=O365Manual
 davmail.url=https://outlook.office365.com/EWS/Exchange.asmx
 
 davmail.bindAddress=127.0.0.1
 davmail.imapPort=1146
 davmail.smtpPort=2028
-davmail.caldavPort=1083
-davmail.ldapPort=1392
-davmail.popPort=1113
+davmail.caldavPort=
+davmail.ldapPort=
+davmail.popPort=
 
-davmail.oauth.tokenFilePath=~/.config/davmail/work.token
+davmail.oauth.tokenFilePath=/home/user/.config/davmail/work.token
 davmail.oauth.persistToken=true
 davmail.storeRefreshedToken=true
 
-davmail.logFilePath=~/.mail/log/davmail-work.log
+davmail.logFilePath=/home/user/.mail/log/davmail-work.log
 #+end_src
 
 The real file may also need a public-client identifier or a DavMail-specific
@@ -105,6 +112,9 @@ OAuth setting depending on the tenant and mode. That belongs in a sealed local
 configuration store together with the properties file. Refresh tokens are even
 more sensitive: they should stay host-local unless you have a very deliberate
 reason to back them up.
+With ~O365Manual~, run ~davmail ~/.config/davmail/work.properties~ once in an
+interactive terminal to paste the OAuth redirect URL and populate ~work.token~
+before enabling the ~systemd~ unit.
 
 I use a per-account user service:
 
@@ -115,6 +125,7 @@ Documentation=https://davmail.sourceforge.net/
 
 [Service]
 Type=simple
+UMask=0077
 ExecStart=/usr/bin/davmail %h/.config/davmail/%i.properties
 Restart=on-failure
 RestartSec=10
@@ -126,12 +137,13 @@ WantedBy=default.target
 That gives each account its own logs, ports, token file, and restart behavior.
 
 * mbsync
-The ~mbsync~ side should point at DavMail, not at Microsoft 365. The password is
-a dummy value because DavMail owns the upstream OAuth state.
+The ~mbsync~ side should point at DavMail on ~127.0.0.1~, not at Microsoft 365
+(using ~127.0.0.1~ avoids an IPv6 ~::1~ mismatch when DavMail binds IPv4
+loopback). The password is a dummy value because DavMail owns the upstream OAuth state.
 
 #+begin_src conf
 IMAPAccount work
-Host localhost
+Host 127.0.0.1
 User user@example.org
 Pass dummy
 Port 1146
@@ -146,14 +158,15 @@ Account work
 MaildirStore work-local
 SubFolders Verbatim
 Path ~/.mail/stores/work/
-Inbox ~/.mail/stores/work/
-Trash ~/.mail/stores/work/.Trash
+Inbox ~/.mail/stores/work/INBOX
+Trash Trash
 
 Channel work
 Far :work-remote:
 Near :work-local:
 Patterns INBOX Archive "Conversation History" Drafts Junk Sent Trash "Unsent Messages"
 Create Both
+Expunge None
 SyncState *
 MaxMessages 0
 #+end_src
@@ -166,7 +179,7 @@ that view, but it does not need to own the Maildir tree.
 For GUI browsing, I use Dovecot on the archive host and an SSH tunnel:
 
 #+begin_src bash
-ssh -L 1143:127.0.0.1:143 archive-host
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:1143:127.0.0.1:143 archive-host
 #+end_src
 
 Then a local client can connect to =localhost:1143= with no transport
