@@ -62,8 +62,16 @@ def validate(slug, row):
 
 def published(source):
     counts = Counter()
-    for file in source.rglob("*.org"):
-        for heading in re.split(r"(?=^\*+ )", file.read_text(encoding="utf-8"), flags=re.M):
+    for file in source.rglob("*.*org"):
+        text = file.read_text(encoding="utf-8")
+        front = re.split(r"^\*+ ", text, maxsplit=1, flags=re.M)[0]
+        if re.search(r"^#\+hugo_draft:[ \t]+(?:false|nil)[ \t]*$", front, re.M | re.I):
+            for key in ("hugo_bundle", "export_file_name"):
+                match = re.search(r"^#\+" + key + r":[ \t]+(\S+)", front, re.M | re.I)
+                if match:
+                    counts[match.group(1).removesuffix(".md")] += 1
+                    break
+        for heading in re.split(r"(?=^\*+ )", text, flags=re.M):
             if not re.match(r"^\*+ DONE ", heading):
                 continue
             properties = heading.partition("\n:END:")[0]
@@ -153,10 +161,24 @@ def check_html(html, row):
         raise ValueError("checkout commands differ from the recorded revision")
 
 
-def check(rows, source, site=None, remote=False):
+def check_tree(row, directory):
+    revision = row["commit"]
+    objects = [(revision, "commit"), (revision + ":" + row.get("path", ""), "tree")]
+    for name, kind in objects:
+        result = subprocess.run(
+            ["git", "-C", str(directory), "cat-file", "-t", name],
+            text=True, capture_output=True, timeout=30,
+        )
+        if result.returncode or result.stdout.strip() != kind:
+            raise ValueError(f"expected {name} to be a {kind} in {directory}")
+
+
+def check(rows, source, site=None, remote=False, checkouts=None):
     names = published(source)
     errors = []
     repos = defaultdict(dict)
+    checkouts = checkouts or {}
+    seen = set()
     for slug, row in rows.items():
         try:
             validate(slug, row)
@@ -168,10 +190,16 @@ def check(rows, source, site=None, remote=False):
                 if len(pages) != 1:
                     raise ValueError(f"expected one rendered page in {site}, found {len(pages)}")
                 check_html(pages[0].read_text(encoding="utf-8"), row)
+            repo = repository(row)
+            if repo in checkouts:
+                seen.add(repo)
+                check_tree(row, checkouts[repo])
             if remote and ref_name(row):
                 repos[repository(row)][slug] = row
         except ValueError as error:
             errors.append(f"{slug} — {error}")
+    for repo in sorted(checkouts.keys() - seen):
+        errors.append(f"No entries for checkout {repo}")
     for repo, group in repos.items():
         refs = read_refs(repo, {ref_name(row) for row in group.values()})
         for slug, row in group.items():
@@ -185,6 +213,8 @@ def check(rows, source, site=None, remote=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path, help="Hugo output directory")
+    parser.add_argument("--checkout", nargs=2, action="append", metavar=("URL", "DIRECTORY"),
+                        help="Check the pinned commits and example directories in a local checkout")
     parser.add_argument("--check-remote", action="store_true", help="Check branch and tag names on the remote")
     parser.add_argument("--resolve", nargs=4, metavar=("SLUG", "OWNER/PROJECT", "KIND", "REF"),
                         help="Print a table for a branch or tag")
@@ -203,7 +233,7 @@ def main():
             return 0
         with (ROOT / "data/post_code.toml").open("rb") as f:
             rows = tomllib.load(f)
-        errors = check(rows, ROOT / "content-org", args.site, args.check_remote)
+        errors = check(rows, ROOT / "content-org", args.site, args.check_remote, dict(args.checkout or []))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
     if errors:

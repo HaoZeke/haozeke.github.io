@@ -65,6 +65,26 @@ class PostCode(unittest.TestCase):
         self.assertIn(name + "^{}", run.call_args.args[0])
         self.assertEqual(resolve(refs, name), self.sha)
 
+    def test_standalone_export_and_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "post.Rorg"
+            text = "#+EXPORT_FILE_NAME: one.md\n#+hugo_draft: true\n* Notes\n"
+            path.write_text(text)
+            rows = {"one": self.row}
+            self.assertTrue(check(rows, root))
+            path.write_text(text.replace("true", "false"))
+            self.assertEqual(check(rows, root), [])
+            self.assertTrue(check(rows, root, checkouts={"bad_url": root}))
+            checkouts = {"https://github.com/HaoZeke/numpy": root}
+            with patch("scripts.check_post_code.subprocess.run") as run:
+                run.return_value.returncode = 0
+                run.return_value.stdout = "commit"
+                self.assertIn("to be a tree", check(rows, root, checkouts=checkouts)[0])
+                self.assertEqual(run.call_args.args[0][-1], self.sha + ":numpy/f2py")
+                run.return_value.returncode = 1
+                self.assertIn("to be a commit", check(rows, root, checkouts=checkouts)[0])
+
     def test_rendered_panel(self):
         row = dict(self.row, host="gitlab.com", repository="org/group/numpy")
         validate("one", row)
