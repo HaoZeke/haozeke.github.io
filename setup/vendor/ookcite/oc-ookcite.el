@@ -49,12 +49,25 @@
 ;;
 ;; `oc-ookcite-setup-ox-hugo-pandoc' adds the Pandoc Lua filter ookcite.lua
 ;; after "--citeproc" in ox-hugo's Pandoc call, so that posts that cite with
-;; [@key] and EXPORT_HUGO_PANDOC_CITATIONS get the same markup.  ox-hugo
-;; cannot use both routes in one post.
+;; [@key] and EXPORT_HUGO_PANDOC_CITATIONS get the same markup.
+;;
+;; The two routes also work in one post.  ox-hugo's Pandoc step does not look
+;; at #+cite_export: with EXPORT_HUGO_PANDOC_CITATIONS it runs Pandoc over the
+;; Markdown whenever a [@key] is left in it.  If the processor formatted its
+;; own citations and list, the two lists would be numbered, sorted and
+;; disambiguated apart.  So in an ox-hugo post that has Pandoc citations while
+;; that step is on, the processor formats nothing: it writes each [cite:...] as
+;; the Pandoc citation with the same meaning and prints no bibliography.
+;; Pandoc's citeproc then formats everything once, and ookcite.lua links it as
+;; it does for any [@key] post.  A post with only [cite:...] keeps the output
+;; above, and a post with only [@key] is not touched.
 
 ;;; Code:
 
 (require 'subr-x)
+(require 'seq)
+(require 'org-element)
+(require 'ox)
 (require 'oc)
 (require 'oc-csl)
 
@@ -180,31 +193,173 @@ NUMBERS is an alist (CITATION-NUMBER . KEY) and DOIS an alist (KEY . DOI)."
   "Return non-nil when INFO is for a back-end that Citeproc renders as HTML."
   (eq (org-cite-csl--output-format info) 'html))
 
+;;; Hand-over to Pandoc
+
+(declare-function org-hugo--pandoc-citations-enabled-p "ox-hugo" (info))
+
+(defconst oc-ookcite--pandoc-cite-regexp
+  ;; Keep ':' away from '['.  Emacs treats `[:' as the start of a named
+  ;; character class and signals `invalid-regexp' for `[^][:\n]'.
+  "\\[\\(?:[^]:[\n]*[ \t]\\)?-?@[[:alnum:]_][^][]*\\]"
+  "Match a Pandoc citation in text.")
+
+(defun oc-ookcite--no-value-p (value)
+  "Return non-nil when VALUE is empty or the word no."
+  (or (null value)
+      (and (stringp value)
+           (member (downcase (string-trim value))
+                   '("" "nil" "no" "false" "0")))))
+
+(defun oc-ookcite--pandoc-enabled-p (info)
+  "Return non-nil when ox-hugo will run Pandoc's citeproc for the post in INFO."
+  (and (org-export-derived-backend-p (plist-get info :back-end) 'hugo)
+       (or (not (oc-ookcite--no-value-p (plist-get info :hugo-pandoc-citations)))
+           (and (fboundp 'org-hugo--pandoc-citations-enabled-p)
+                (ignore-errors (org-hugo--pandoc-citations-enabled-p info))))))
+
+(defun oc-ookcite--pandoc-content-p (info)
+  "Return non-nil when the post in INFO has Pandoc citations or a nocite field."
+  (or (let ((front-matter (plist-get info :hugo-custom-front-matter)))
+        (and front-matter (string-match-p "nocite" (format "%s" front-matter))))
+      (let ((tree (plist-get info :parse-tree)))
+        (and tree
+             (org-element-map tree '(plain-text export-snippet)
+               (lambda (object)
+                 (string-match-p oc-ookcite--pandoc-cite-regexp
+                                 (if (stringp object)
+                                     object
+                                   (or (org-element-property :value object) ""))))
+               info t)))))
+
+(defun oc-ookcite--passthrough-p (info)
+  "Return non-nil when INFO is a post whose citations Pandoc will format.
+That is an ox-hugo post that has Pandoc citations while ox-hugo's Pandoc step
+is on.  The answer is kept in INFO."
+  (let ((answer (plist-get info :oc-ookcite-passthrough)))
+    (if answer
+        (eq answer 'yes)
+      (let ((yes (and (oc-ookcite--pandoc-enabled-p info)
+                      (oc-ookcite--pandoc-content-p info))))
+        (plist-put info :oc-ookcite-passthrough (if yes 'yes 'no))
+        yes))))
+
+(defun oc-ookcite--plain (data)
+  "Return the text of the secondary string DATA for a Pandoc citation, or nil.
+Pandoc ends a citation at a bracket and splits it at a semicolon, so brackets
+are removed and a semicolon becomes a comma."
+  (when data
+    (let ((text (org-trim (org-element-interpret-data data))))
+      (setq text (replace-regexp-in-string "[][]" "" text))
+      (setq text (replace-regexp-in-string ";" "," text))
+      (setq text (replace-regexp-in-string "[ \t\n]+" " " text))
+      (unless (string-empty-p text) text))))
+
+(defun oc-ookcite--pandoc-style (citation)
+  "Return the Pandoc form of the style of CITATION.
+The value is `parenthetical', `text', `noauthor', or nil when
+Pandoc has no form for the citation in the text (a nocite citation)."
+  (let ((name (car (split-string (or (org-element-property :style citation) "")
+                                 "/"))))
+    (pcase name
+      ((or "text" "t" "author" "a") 'text)
+      ((or "noauthor" "na" "year" "y") 'noauthor)
+      ((or "nocite" "n") nil)
+      (_ 'parenthetical))))
+
+(defun oc-ookcite--with-suffix (text suffix)
+  "Return TEXT followed by SUFFIX, with the comma that Pandoc wants before it."
+  (cond ((null suffix) text)
+        ((string-match-p "\\`[,;.]" suffix) (concat text suffix))
+        (t (concat text ", " suffix))))
+
+(defun oc-ookcite--pandoc-markup (citation)
+  "Return the Pandoc citation for the Org CITATION, or nil to print nothing.
+The mapping is:
+
+  [cite:@a]               [@a]
+  [cite/t:@a]             @a
+  [cite/na:@a]            [-@a]
+  [cite:see @a p. 3; @b]  [see @a, p. 3; @b]
+
+A global prefix goes in front of the first key and a global suffix after the
+last.  A style with no Pandoc form is mapped to the nearest one: author is
+text, year is noauthor, the variants bare, caps and full are dropped.  A nocite
+style prints nothing.  In the text style a prefix is plain text before the key
+and a suffix is put in brackets after it."
+  (let ((style (oc-ookcite--pandoc-style citation))
+        (references (seq-remove (lambda (reference)
+                                  (equal (org-element-property :key reference) "*"))
+                                (org-cite-get-references citation)))
+        (global-prefix (oc-ookcite--plain (org-element-property :prefix citation)))
+        (global-suffix (oc-ookcite--plain (org-element-property :suffix citation))))
+    (when (and style references)
+      (let* ((last (car (last references)))
+             (parts
+              (mapcar
+               (lambda (reference)
+                 (let* ((key (org-element-property :key reference))
+                        (prefix (string-join
+                                 (delq nil
+                                       (list (and (eq reference (car references))
+                                                  global-prefix)
+                                             (oc-ookcite--plain
+                                              (org-element-property :prefix reference))))
+                                 " "))
+                        (suffix (string-join
+                                 (delq nil
+                                       (list (oc-ookcite--plain
+                                              (org-element-property :suffix reference))
+                                             (and (eq reference last) global-suffix)))
+                                 " "))
+                        (prefix (unless (string-empty-p prefix) prefix))
+                        (suffix (unless (string-empty-p suffix) suffix)))
+                   (if (eq style 'text)
+                       (concat (if prefix (concat prefix " ") "")
+                               "@" key
+                               (if suffix (format " [%s]" suffix) ""))
+                     (concat (if prefix (concat prefix " ") "")
+                             (if (eq style 'noauthor) "-@" "@")
+                             (oc-ookcite--with-suffix key suffix)))))
+               references)))
+        (if (eq style 'text)
+            (string-join parts "; ")
+          (format "[%s]" (string-join parts "; ")))))))
+
+;;; Export functions
+
 (defun oc-ookcite-render-citation (citation style backend info)
-  "Export CITATION with the csl processor, then link it to its entries.
+  "Export CITATION, by Pandoc's markup or by the csl processor.
+In an ox-hugo post that has Pandoc citations, CITATION becomes the Pandoc
+citation with the same meaning and Pandoc's citeproc formats it.  Otherwise
+the csl processor formats it, and the result is linked to its entries.
 STYLE and BACKEND are those of the csl processor.  INFO is the export state."
-  (let ((output (org-cite-csl-render-citation citation style backend info)))
-    (if (not (and (stringp output)
-                  (not (string-empty-p output))
-                  (oc-ookcite--html-p info)))
-        output
-      (format "<span class=\"citation\" data-cites=\"%s\">%s</span>"
-              (oc-ookcite--escape
-               (string-join (org-cite-get-references citation t) " "))
-              (oc-ookcite--link-cites
-               output (car (oc-ookcite--item-alists info)))))))
+  (if (oc-ookcite--passthrough-p info)
+      (oc-ookcite--pandoc-markup citation)
+    (let ((output (org-cite-csl-render-citation citation style backend info)))
+      (if (not (and (stringp output)
+                    (not (string-empty-p output))
+                    (oc-ookcite--html-p info)))
+          output
+        (format "<span class=\"citation\" data-cites=\"%s\">%s</span>"
+                (oc-ookcite--escape
+                 (string-join (org-cite-get-references citation t) " "))
+                (oc-ookcite--link-cites
+                 output (car (oc-ookcite--item-alists info))))))))
 
 (defun oc-ookcite-render-bibliography (keys files style props backend info)
   "Export the bibliography with the csl processor, then add ids and links.
 KEYS, FILES, STYLE, PROPS and BACKEND are those of the csl processor.
-INFO is the export state."
-  (let ((output (org-cite-csl-render-bibliography
-                 keys files style props backend info)))
-    (if (not (and (stringp output) (oc-ookcite--html-p info)))
-        output
-      (let ((alists (oc-ookcite--item-alists info)))
-        (oc-ookcite--rewrite-bibliography
-         output (car alists) (cdr alists))))))
+INFO is the export state.  A post without [cite:...] has no KEYS and prints
+nothing.  In a post whose citations go to Pandoc nothing is printed either:
+Pandoc's citeproc prints the one list."
+  (when (and keys (not (oc-ookcite--passthrough-p info)))
+    (let ((output (org-cite-csl-render-bibliography
+                   keys files style props backend info)))
+      (if (not (and (stringp output) (oc-ookcite--html-p info)))
+          output
+        (let ((alists (oc-ookcite--item-alists info)))
+          (oc-ookcite--rewrite-bibliography
+           output (car alists) (cdr alists)))))))
 
 (defun oc-ookcite--cite-styles ()
   "Return the cite styles of the csl processor."
@@ -247,9 +402,10 @@ and that library sets the Pandoc argument list as it loads."
 (defun oc-ookcite-setup-ox-hugo-pandoc ()
   "Run the ookcite.lua filter after citeproc in ox-hugo's Pandoc call.
 The filter gives posts that cite with [@key] the same links as the
-`ookcite' processor.  Calling this again changes nothing.
-The arguments are appended once ox-hugo-pandoc-cite is loaded, because that
-library sets them when it loads."
+`ookcite' processor, including a post that cites with [cite:@key] as well,
+because the processor hands those citations to Pandoc.  Calling this again
+changes nothing.  The arguments are appended once ox-hugo-pandoc-cite is
+loaded, because that library sets them when it loads."
   (if (featurep 'ox-hugo-pandoc-cite)
       (oc-ookcite--add-pandoc-filter)
     (add-hook 'after-load-functions #'oc-ookcite--after-pandoc-cite-load)))

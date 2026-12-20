@@ -13,6 +13,17 @@
 --   * a reference entry <div id="ref-KEY" class="csl-entry"> that has no
 --     doi.org link gets one from the DOI of KEY in the bibliography files.
 --
+-- A post that cites with [cite:@key] and [@key] needs no extra work here.
+-- oc-ookcite.el hands the [cite:@key] citations to Pandoc as [@key], so one
+-- citeproc run numbers, sorts and disambiguates all of them, and this filter
+-- treats the result like any other [@key] post.
+--
+-- One fallback remains. If reference entries were already rendered into the
+-- document before Pandoc ran, the entries are in two lists or twice. The
+-- filter then keeps one div#refs, with the first entry of each key. It does
+-- not number or sort across the two passes, so the org-cite entries stay
+-- first. A document with one list and no repeated entry is not changed.
+--
 -- Everything else is left alone. A file that cannot be read, or that has no
 -- DOI for a key, is skipped without an error.
 
@@ -93,8 +104,58 @@ local function is_entry(div)
   return div.identifier:sub(1, 4) == 'ref-' and div.classes:includes('csl-entry')
 end
 
+local function merge_references(document)
+  local lists = {}
+  local seen = {}
+  local repeated = false
+  document:walk({
+    Div = function(div)
+      if div.identifier == 'refs' then
+        lists[#lists + 1] = div
+      elseif is_entry(div) then
+        repeated = repeated or seen[div.identifier] == true
+        seen[div.identifier] = true
+      end
+    end,
+  })
+  if #lists == 0 or (#lists == 1 and not repeated) then
+    return document
+  end
+
+  local content = List()
+  local kept = {}
+  for index, list in ipairs(lists) do
+    for _, block in ipairs(list.content) do
+      if block.t == 'Div' and is_entry(block) then
+        if not kept[block.identifier] then
+          kept[block.identifier] = true
+          content:insert(block)
+        end
+      elseif index == 1 then
+        content:insert(block)
+      end
+    end
+  end
+
+  local first = true
+  return document:walk({
+    Div = function(div)
+      if div.identifier ~= 'refs' then
+        return nil
+      end
+      if first then
+        first = false
+        div.content = content
+        return div
+      end
+      return {}
+    end,
+  })
+end
+
 function Pandoc(document)
   collect_dois(document.meta)
+  document = merge_references(document)
 
   local entries = {}
   document:walk({

@@ -73,6 +73,10 @@
 ;; formatted by citeproc and printed by the ookcite processor, which writes the
 ;; ids and links that Pandoc's citeproc writes. Posts that cite with [@key]
 ;; keep ox-hugo's Pandoc route; ookcite.lua runs after its --citeproc step.
+;; A post that uses both forms hands each [cite:@key] to Pandoc as [@key], so
+;; one citeproc pass numbers, sorts and disambiguates every citation.
+;; ox-hugo adds the one References heading. The processor prints no
+;; bibliography in that case.
 ;; The two files and the Lua filter are copies of ookcite.el at the commit
 ;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
 ;; MELPA.

@@ -5,14 +5,18 @@ files that the site's Emacs setup and Pandoc call need to print citations:
 
 | file here      | file in ookcite.el   | sha256                                                           |
 |----------------+----------------------+------------------------------------------------------------------|
-| oc-ookcite.el  | oc-ookcite.el        | fe17a5dce8468e577a663a3f26309d84109dcab9048a197dbd45df8d8275e0d8 |
-| ookcite.lua    | pandoc/ookcite.lua   | a1b3abcd9fd3472551150235d12d9e5bf12b41b7209122e8a498a0852b239eda |
+| oc-ookcite.el  | oc-ookcite.el        | 2ccb4a2dc0b9b47c81da08a543aafc0e4422737266609ac02125f02b92c25315 |
+| ookcite.lua    | pandoc/ookcite.lua   | 94955d1f9568ab267533fb232cb63441cb9504a622865371b00d874750096a9f |
 
 ~oc-ookcite.el~ is the org-cite processor. Posts that cite with
 ~[cite:@key]~ and ~#+print_bibliography:~ use it through the file-level
 ~#+cite_export: ookcite~. ~ookcite.lua~ is the Pandoc filter that
 ~oc-ookcite-setup-ox-hugo-pandoc~ adds after ~--citeproc~ for the posts that
-cite with ~[@key]~. See setup/setup-ox-hugo.el.
+cite with ~[@key]~. A post that cites both ways, with the Pandoc step on,
+gets each ~[cite:@key]~ written as ~[@key]~. One citeproc pass then numbers,
+sorts and disambiguates every citation, and ox-hugo adds the one References
+heading. The processor prints no bibliography in that case.
+See setup/setup-ox-hugo.el.
 
 To update, copy the two files from a ookcite.el checkout, change the sums above,
 and rebuild. Remove this directory when ookcite.el is on MELPA and the setup
