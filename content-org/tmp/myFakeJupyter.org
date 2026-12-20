@@ -5,14 +5,36 @@
 #+subtitle: Wittier line about whatever
 #+date: \today
 #+OPTIONS: toc:nil
-
-# For math display
-#+LATEX_HEADER: \usepackage{amsfonts}
+#+LATEX_COMPILER: xelatex
 #+LATEX_HEADER: \usepackage{unicode-math}
+#+PROPERTY: header-args:python :session One :results output :exports both
 
-\* Python Stuff
-  :PROPERTIES:
-  :header-args:    :python /home/haozeke/.cache/pypoetry/virtualenvs/test-2aLV_5DQ-py3.8/bin/python :session One :results output :exports both
-  :END:
-Now we can simply work with code as we normally would
-\#+BEGIN_SRC python print("Hello World") \#+END_SRC
+* Python Stuff
+
+#+begin_src python
+import sys
+print(sys.executable)
+#+end_src
+
+#+begin_src python :results output file
+from pathlib import Path
+from matplotlib import pyplot as plt
+from sklearn.datasets import make_circles
+
+X, y = make_circles(n_samples=100, factor=.25, noise=.08, random_state=1984)
+fig, ax = plt.subplots(figsize=(5, 5))
+for label, marker in [(0, "o"), (1, "x")]:
+    xy = X[y == label]
+    ax.scatter(xy[:, 0], xy[:, 1], marker=marker, label=str(label))
+ax.set(xlabel="x1", ylabel="x2", aspect="equal")
+ax.legend()
+out = Path("images/circles.png")
+out.parent.mkdir(exist_ok=True)
+fig.savefig(out, dpi=160, bbox_inches="tight")
+plt.close(fig)
+print(out)
+#+end_src
+
+#+begin_src python
+print(X.shape)
+#+end_src
