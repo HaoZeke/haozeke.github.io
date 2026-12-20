@@ -329,27 +329,44 @@ List three mechanisms by which multiple regression can produce false inferences 
 :PROPERTIES:
 :CUSTOM_ID: solution-6e1
 :END:
-As per chapter five and six, we have three mechanisms:
-- Confounding :: Where there exists an additional variable which influences exposure and outcome values
-- Multicollinearity :: Strong associations between two or more predictor variables, which will cause the posterior distribution to suggest that none of variables are associated with the outcome even if they all actually are
-- Post-treatment variables :: This is a form of included variable bias
-- Collider Bias :: Conditioning on collider variables creates statistical but not causal associations between its causes
-*** HOLD 6E2
+- Multicollinearity :: The sum of two coefficients can be very well
+  determined even when I can say precious little about either of them
+  individually. Concluding that neither predictor matters would be a
+  bit premature.
+- Post-treatment bias :: If the treatment acts through $Z$ and I hold
+  $Z$ fixed, I have removed the very effect I set out to measure.
+- Collider bias :: Restricting attention to the common effect of two
+  variables can associate the two, even if they were independent in the
+  population.
+
+*** DONE 6E2
 For one of the mechanisms in the previous problem, provide an example of your choice, perhaps from your own research.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-6e2
 :END:
-One of the core tenets of the field of computational chemistry is the act of fitting empirical potential models to more accurate potential data (or even experiments).
-- Multicollinearity :: When dealing with decreasing effects, then using strongly correlated variables (like distance and effective distance measures like centeroid densities) cause the overall model to suggest that none of the measures are useful
-- Post-treatment variables :: Often while finding minima and saddle points on a potential energy surface, adding information of the existing minima values will impede training a model which actually fits to the whole potential energy surface instead of being concentrated around the known minima
+Consider fitting a harmonic potential in the vicinity of a minimum.
+I have the displacement $x$ in Ångströms and, being particularly
+thorough, also the displacement $r$ in picometres. I square both
+columns and fit
+
+$$E = E_0 + a x^2 + b r^2.$$
+
+Since $r=100x$, the data can tell me about $a+10^4 b$. I can have as
+many energies as I like, to as many decimal places as I please, and
+still be none the wiser about $a$ and $b$ separately.
+
+With the combination well determined and a sufficiently narrow prior
+on $b$ I can even get a nice narrow posterior for $a$. A fairly
+expensive way of doing a unit conversion.
+
 *** DONE 6E3
 List the four elemental confounds. Can you explain the conditional dependencies of each?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-6e3
 :END:
-The four elemental confounds are enumerated in Figure [[fig:fourElem]].
+The four elemental confounds are enumerated below.
 
 #+name: fig:fourElem
 #+CAPTION: The four elemental confounds
@@ -358,13 +375,20 @@ The four elemental confounds are enumerated in Figure [[fig:fourElem]].
 #+ATTR_HTML: :alt Z as a common cause, an intermediate step or a common effect of X and Y, and D as a descendant of the common effect.
 [[file:images/6E3/2020-06-13_18-16-22_screenshot.png]]
 
-In symbolic notation, we can express this as:
+Assume the graph shown in each case is all there is to it. Here
+/open/ means the path can transmit an association.
 
-| *Confound*    | *Symbolic Form*         | *Conditional Independencies* |
-| *Forks*       | $X←Z→Y$                 | $Y⫫ X\vert Z$                |
-| *Pipes*       | $X → Z → Y$             | $Y⫫ X\vert Z$                |
-| *Colliders*   | $X→Z←Y$                 | $Y \not⫫ X\vert Z$  |
-| *Descendants* | See Figure [[fig:fourElem]] | Weakly conditions on parent  |
+| Path                               | Without conditioning | Conditioning on               |
+|------------------------------------+----------------------+-------------------------------|
+| Fork, $X \leftarrow Z \to Y$       | Open                 | $Z$ closes the path           |
+| Pipe, $X \to Z \to Y$              | Open                 | $Z$ closes the path           |
+| Collider, $X \to Z \leftarrow Y$   | Closed               | $Z$ opens the path            |
+| Same collider with $Z \to D$       | Closed               | $D$ also opens the path       |
+
+In the first two rows $X$ and $Y$ are conditionally independent given
+$Z$. In the last two they are marginally independent. Adding the
+descendant to the drawing does nothing in itself. One has to /condition/
+on it.
 
 *** DONE 6E4
 How is a biased sample like conditioning on a collider? Think of the example at the open of the chapter.
@@ -372,27 +396,24 @@ How is a biased sample like conditioning on a collider? Think of the example at 
 :PROPERTIES:
 :CUSTOM_ID: solution-6e4
 :END:
-Recall that the biased sample in the introduction to the chapter was:
-#+BEGIN_QUOTE
-It seems like the most newsworthy scientific studies are the least trustworthy.
-The more likely it is to kill you, if true, the less likely it is to be true.
-The more boring the topic, the more rigorous the results. How could this widely
-believed negative correlation exist? There doesn’t seem to be any reason for
-studies of topics that people care about to produce less reliable results. Maybe
-popular topics attract more and worse researchers, like flies drawn to the smell
-of honey?
-#+END_QUOTE
+Suppose that I accept a paper if it is either very interesting or
+very carefully done. Take these to be two independent coin tosses.
 
-Note that this can also be expressed as a collider in a causal DAG as:
+| Interesting | Careful | Accepted |
+|-------------+---------+----------|
+| Yes         | Yes     | Yes      |
+| Yes         | No      | Yes      |
+| No          | Yes     | Yes      |
+| No          | No      | No       |
 
-$$\mathrm{newsworthiness}→\mathrm{acceptance}←\mathrm{trustworthiness}$$
+Among the papers I publish, half of the interesting ones are carefully
+done. /All/ the boring ones are. I have managed to induce an association
+by dropping one row from a truth table.
 
-The idea is
-that a proposal will be accepted if either the newsworthiness or the
-trustworthiness is high. There is thus on average a negative association between
-these criteria *among the selected set of proposals*.
+$$\mathrm{Interesting}\to\mathrm{Accepted}\leftarrow\mathrm{Careful}$$
 
-In essence the association in the sub-samples is not the same as the total sample, and this causes wrong inferences on the *total sample set*, when conditioning on collider variables.
+The collider here is acceptance. Restricting the data to the contents
+of the journal is precisely conditioning on acceptance.
 
 ** Questions of Medium Complexity (Ch6)
 *** DONE 6M1
@@ -432,73 +453,104 @@ dag6m1 %>% drawdag
 
 The paths between $X$ and $Y$ are:
 1. $X→Y$
-2. $X←U→A←C→Y$
-3. $X←U→A←C←V→Y$
+2. $X←U←A→C→Y$
+3. $X←U←A→C←V→Y$
 4. $X←U→B←C→Y$
 5. $X←U→B←C←V→Y$
 
-We can leverage ~dagitty~ to check which paths should be closed.
-#+BEGIN_SRC R :exports both results output
+I get the following minimal adjustment set from [[https://www.dagitty.net/][DAGitty]].
+#+BEGIN_SRC R :exports both :results output
 dag6m1 %>% adjustmentSets(exposure="X",outcome="Y") %>% print
 #+END_SRC
 
 #+RESULTS:
 :  { A }
 
-Logically, conditioning on $A$ to close non-causal paths makes sense as it
-consistent with the understanding that only (1) is a causal path, and the rest
-will confound paths.
+There are five paths but only (2) is an open backdoor path. In (3)
+the arrows from $A$ and $V$ meet at $C$. In (4) and (5) the arrows
+from $U$ and $C$ meet at $B$. Conditioning on $A$ closes (2) and
+leaves the direct effect in (1) alone.
+
+I could also block (2) at $C$. Unfortunately that would open (3),
+and neither $U$ nor $V$ is observed.
+
 *** DONE 6M2
 Sometimes in order to avoid multicollinearity, people inspect pairwise correlations among predictors before including them in a model. This is a bad procedure, because what matters is the conditional association, not the association before the variables are included in the model. To highlight this, consider the DAG $X\to Z\to Y$. Simulate data from this DAG so that the correlation between $X$ and $Z$ is very large. Then include both in a model prediction $Y$. Do you observe any multicollinearity? Why or why not? What is different from the legs example in the chapter?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-6m2
 :END:
-The DAG under consideration is:
-$$ X\to Z\to Y $$
-We will simulate data first.
-#+BEGIN_SRC R :results output :exports both
-N<-5000
-X<-N %>% rnorm(mean=0,sd=1)
-Z<-N %>% rnorm(mean=X,sd=0.5)
-Y<-N %>% rnorm(mean=Z,sd=1)
-cor(X,Z) %>% print
-#+END_SRC
-
-#+RESULTS:
-:
-: [1] 0.9987166
-
-The variables $X$ and $Z$ are highly correlated. We can check with a regression model for this.
+I shall set the standard deviation of the noise on $Z$ to 0.05. With
+0.5, as I had written here, the population correlation is
+$1/\sqrt{1+0.5^2}$, or about 0.89. No amount of rounding gets me to
+0.999.
 
 #+BEGIN_SRC R
-m6m2<-quap(
+set.seed(1995)
+N <- 5000
+X <- rnorm(N)
+Z <- rnorm(N, mean = X, sd = 0.05)
+Y <- rnorm(N, mean = Z)
+round(cor(X, Z), 4)
+#+END_SRC
+
+#+RESULTS:
+: [1] 0.9987
+
+For once I know the standard deviation of the noise on $Y$. It is one.
+With independent standard normal priors for the intercept and the two
+coefficients I can dispense with the approximation entirely. If $M$
+is the design matrix, completing the square gives me
+
+$$V=(M^\top M + I)^{-1}, \qquad b=V M^\top Y.$$
+
+Here $b$ and $V$ are the posterior mean and covariance respectively.
+I am also interested in the standard deviation of the /sum/ of the two
+slopes.
+
+#+BEGIN_SRC R
+M <- cbind(a = 1, X, Z)
+V <- solve(crossprod(M) + diag(3))
+b <- drop(V %*% crossprod(M, Y))
+round(cbind(mean = b, sd = sqrt(diag(V))), 3)
+round(cov2cor(V)["X", "Z"], 4)
+round(sqrt(sum(V[2:3, 2:3])), 3)
+#+END_SRC
+
+#+RESULTS:
+:     mean    sd
+: a -0.004 0.014
+: X  0.333 0.263
+: Z  0.679 0.262
+: [1] -0.9985
+: [1] 0.014
+
+There is the multicollinearity. I have a standard deviation of about
+0.26 on either slope and 0.014 on their sum. Increasing one coefficient
+and decreasing the other by the same amount makes very little difference
+to the fitted values.
+
+For comparison, to estimate the residual standard deviation as well,
+I had used the following model.
+
+#+BEGIN_SRC R :exports code
+m6m2 <- quap(
   alist(
-    Y ~ dnorm(mu,sigma),
-    mu<-a+bX*X+bZ*Z,
-    c(a,bX,bZ)~dnorm(0,1),
-    sigma~dexp(1)
-  ), data=list(X=X,Y=Y,Z=Z)
+    Y ~ dnorm(mu, sigma),
+    mu <- a + bX * X + bZ * Z,
+    c(a, bX, bZ) ~ dnorm(0, 1),
+    sigma ~ dexp(1)
+  ), data = list(X = X, Y = Y, Z = Z)
 )
+precis(m6m2)
 #+END_SRC
 
-#+RESULTS:
-
-The regression fit is essentially.
-
-#+BEGIN_SRC R :exports both :results output
-m6m2 %>% precis
-#+END_SRC
-
-#+RESULTS:
-:        mean   sd  5.5% 94.5%
-: a     -0.01 0.01 -0.03  0.01
-: bX     0.06 0.03  0.00  0.11
-: bZ     0.95 0.03  0.90  1.00
-: sigma  1.02 0.01  1.00  1.04
-
-The fit shows how $X$ is not a useful variable, due to the addition of $Z$,
-which is a post-treatment variable, and thus should not have been included. In effect, we also realize from this that multicollinearity is a data-driven property, and has no interpretation outside specific model instances.
+The two legs in the book are measurements on the same chap. Growing
+one leg does not cause the other to grow. Here I have explicitly
+generated $Z$ from $X$, and $Y$ from $Z$. In the population the
+coefficient of $X$ /given/ $Z$ is zero, whereas the total effect of
+a unit change in $X$ on the mean of $Y$ is one. The correlation of
+the predictors did not tell me which of these I wanted.
 
 *** DONE 6M3
 Learning to analyze DAGs requires practice. For each of the four DAGs below, state which variables, if any, you must adjust for (condition on) to estimate the total causal influence of $X$ on $Y$.
@@ -511,7 +563,7 @@ Learning to analyze DAGs requires practice. For each of the four DAGs below, sta
 :PROPERTIES:
 :CUSTOM_ID: solution-6m3
 :END:
-We can leverage the ~dagitty~ package as well to figure out which variables should be conditioned on.
+I have labelled the four graphs in reading order.
 
 #+BEGIN_SRC R
 dag6m3a<- dagitty("dag{
@@ -554,16 +606,12 @@ dag6m3d %>% adjustmentSets(exposure="X",outcome="Y") %>% print
 :
 :  { A }
 
-Clearly the upper left and lower right DAGs need to be conditioned on Z and A respectively to close non-causal paths.
-
-We can further rationalize this as follows:
-
-- Upper Left :: $X\gets Z\to Y$ and $X\gets Z \gets A \to Y$ are open, non-causal paths which need to be closed
-- Upper Right :: $Z$ is a collider which ensures that only causal paths are open
-- Lower Left :: There is a collider $Z$ which ensures that the non-causal paths are closed
-- Lower Right :: This figure is more complicated, so we will consider all the paths, i.e. $X \to Y$, $X \to Z \to Y$, $X\gets A \to Z\to Y$, and we clearly need to condition on either $A$ or $Z$. $Z$ is also part of a causal path, so only $A$ is to be conditioned on
-
-A more canonical way to do this is to enumerate all paths for every option, but ~dagitty~ is more elegant.
+- Upper left :: Both backdoor paths enter $X$ through $Z$. Adjust for $Z$.
+- Upper right :: Leave $Z$ alone. It is both a mediator on the path
+  from $X$ to $Y$ and a collider on the path through $A$.
+- Lower left :: All the other paths meet head on at $Z$. No adjustment.
+- Lower right :: Adjust for $A$ to block $X←A→Z→Y$. Conditioning on
+  $Z$ as well would cost me $X→Z→Y$.
 
 #+header: :width 480 :height 480 :units px
 #+BEGIN_SRC R :file img/dag6m3d.png :results graphics file :cache no :exports code
