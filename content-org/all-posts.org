@@ -1961,16 +1961,18 @@ personal benefit. Eventually I plan to expand this into something with
 CLOSED: [2020-05-02 Sat 16:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: org-pandoc-babel
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("The Orgmode Almanac")
 :END:
 ** Background
 One of the best things about writing in ~orgmode~ is that we can embed and
-execute arbitrary code snippets. However, not all languages have an exporter,
-for obvious reasons. Somewhat surprisingly, there is no way to call [[https://pandoc.org/MANUAL.html][pandoc]] on embedded snippets, which feels like a waste, especially when a whole bunch of documentation formats can be converted to ~orgmode~ with it.
+execute arbitrary code snippets. I find myself wanting to do the opposite
+with the tables in a fair number of Sphinx documents. I want the table
+in my Org buffer, without having to type it out all over again.
 
 Consider the following beautifully highlighted snippet of an ~rst~ (ReStructured Text) [[https://sublime-and-sphinx-guide.readthedocs.io/en/latest/tables.html][list table]].
-#+BEGIN_SRC rest
+#+BEGIN_SRC rst
 .. list-table:: Title
    :widths: 25 25 50
    :header-rows: 1
@@ -1983,43 +1985,52 @@ Consider the following beautifully highlighted snippet of an ~rst~ (ReStructured
      - Row 1, column 3
    ,* - Row 2, column 1
      - Row 2, column 2
-   - Row 2, column 3
+     - Row 2, column 3
 #+END_SRC
 
-Trying to run this will generate the sort of obvious error:
-#+BEGIN_SRC emacs-lisp
-org-babel-execute-src-block: No org-babel-execute function for rst!
-#+END_SRC
+With point in the block, ~C-c C-c~ gives me
+#+BEGIN_EXAMPLE
+No org-babel-execute function for rst!
+#+END_EXAMPLE
 ** Writing an Exporter
-For this post, I will be focusing on ~rst~, but this can be defined for any of the ~pandoc~ back-ends. The approach was inspired by [[https://github.com/hoelterhof/ob-markdown/blob/master/ob-markdown.el][ob-markdown]].
+That error message is quite helpful. I need a function called
+~org-babel-execute:rst~. I had initially called the language ~rest~
+in the block and then gone on to define a function for ~rst~. This
+works about as well as one might expect.
+
+The idea is borrowed from [[https://github.com/hoelterhof/ob-markdown/blob/master/ob-markdown.el][ob-markdown]]. The entirety of the conversion
+I want is
+
+#+BEGIN_SRC sh
+pandoc --from=rst --to=org --wrap=none < table.rst
+#+END_SRC
+
+where ~table.rst~ contains the list table above. Since I have the text
+in a buffer and [[https://pandoc.org/MANUAL.html][Pandoc]] accepts standard input, I can dispense with
+the file as well.
 
 #+BEGIN_SRC emacs-lisp
-(defun org-babel-execute:rst (body params)
-  "Execute a block of rst code with org-babel.
-This function is called by `org-babel-execute-src-block'."
-  (let* ((result-params (split-string (or (cdr (assoc :results params)) "")))
-	 (in-file (org-babel-temp-file "rst-"))
-	 (cmdline (cdr (assoc :cmdline params)))
-	 (to (cdr (assoc :to params)))
-	 (template (cdr (assoc :template params)))
-	 (cmd (concat "pandoc"
-		      " -t  org"
-		      " -i " (org-babel-process-file-name in-file)
-		      " -f rst "
-		      " " cmdline)))
-    (with-temp-file in-file (insert body))
-    (message cmd)
-    (shell-command-to-string cmd))) ;; Send to results
-
-(defun org-babel-prep-session:rst (session params)
-  "Return an error because rst does not support sessions."
-  (error "rst does not support sessions"))
+(defun org-babel-execute:rst (body _params)
+  "Convert a reStructuredText block to Org with Pandoc."
+  (with-temp-buffer
+    (insert body)
+    (let ((status (call-process-region
+                   (point-min) (point-max) "pandoc" t t nil
+                   "--from=rst" "--to=org" "--wrap=none")))
+      (unless (equal status 0)
+        (error "Pandoc (%s) %s" status (buffer-string)))
+      (buffer-string))))
 #+END_SRC
+
+The two ~t~'s in [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Synchronous-Processes.html][call-process-region]] delete the input and put the
+output in the current buffer respectively. Hence the temporary buffer.
+I would be distinctly displeased if trying out a converter ate the
+original document.
 
 ** Trying it out
-With that done, it is pretty trivial to re-run the above example.
+Evaluate the definition, put ~:results raw~ on the block and try again.
 
-#+BEGIN_SRC rest :exports both :results raw
+#+BEGIN_SRC rst :exports both :results raw
 .. list-table:: Title
    :widths: 25 25 50
    :header-rows: 1
@@ -2032,21 +2043,25 @@ With that done, it is pretty trivial to re-run the above example.
      - Row 1, column 3
    ,* - Row 2, column 1
      - Row 2, column 2
-   - Row 2, column 3
+     - Row 2, column 3
 #+END_SRC
 
 #+RESULTS:
 | Heading row 1, column 1 | Heading row 1, column 2 | Heading row 1, column 3 |
 |-------------------------+-------------------------+-------------------------|
 | Row 1, column 1         |                         | Row 1, column 3         |
-| Row 2, column 1         | Row 2, column 2         |                         |
-|                         |                         |                         |
+| Row 2, column 1         | Row 2, column 2         | Row 2, column 3         |
 #+CAPTION: Title
 
-Note that we have used ~rst :exports both :results raw~ as the header argument.
+The empty cell in the first row is intentional. The empty cell I
+had in the last row was a matter of two spaces in front of the last
+hyphen.
 
 ** Conclusions
-Will probably follow this up with an actual package, which should handle the entire spectrum of ~pandoc~ back-ends.
+The ~raw~ is important. The result is itself Org markup and I want
+to be able to put point in the table and hit ~TAB~. For a less
+cooperative table I would first try the command above and have a look
+at what Pandoc got out of the reStructuredText.
 * DONE Refactoring Dotfiles For Colemak :@programming:workflow:dots:keyboard:
 CLOSED: [2020-05-02 Sat 20:30]
 :PROPERTIES:
