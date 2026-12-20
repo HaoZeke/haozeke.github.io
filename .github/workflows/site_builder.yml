@@ -72,6 +72,9 @@ jobs:
           sudo apt-get install -y graphviz fonts-dejavu-core
           sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
 
+      - name: Check figure export and PDF templates
+        run: pixi run test-post-pdf
+
       - name: Install Rust for the Snapper WebAssembly build
         uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88
         with:
@@ -109,6 +112,9 @@ jobs:
 
       - name: Compare rendered checkout commands with the pinned revisions
         run: pixi run uv run --no-project python scripts/check_post_code.py --site public
+
+      - name: Check anchors, reading lists, search topics and the feed
+        run: pixi run node scripts/check-site.mjs public
 
       - name: Publish PDFs to orphan post-pdfs branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
