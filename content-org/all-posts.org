@@ -12513,7 +12513,7 @@ Computational spectroscopy and the Fortran community
 I recently spent two weeks at the Les Houches School of Physics for a workshop on Multiple Scattering Green's Functions for Electronic Structure and Spectroscopy. Apart from being a fantastic place to work, I became acquainted with several Fortran programs for the same. This post pays homage to them.
 ** Conclusions
 The school was an enriching experience, as I mentioned in passing to one of the more senior members, while stupid questions in person are still alright, online the ability to ask basic dumb big picture questions is severely reduced. It was also exhausting, due to my many existing commitments.
-* DONE NumPy, Meson and ~f2py~ :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE NumPy, Meson and ~f2py~ :@notes:python:fortran:numpy:f2py:bindings:meson:ramblings:
 CLOSED: [2021-09-23 Thu 05:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: numpy-meson-f2py
@@ -12528,9 +12528,13 @@ A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][rec
 aspects) the fact that the build systems of ~f2py~ are rather opaque to the end
 user. There are good reasons for this, since many of the tools discussed in this
 post were not around / in any shape to be used during the active development of
-~f2py~[fn:whynomake]. Nevertheless, build systems have come a long way from the early 2000s
-and the next two decades of ~f2py~, will certainly involve less dependence on
-the soon-to-be-gone ~numpy.distutils~ approach to building extension modules.
+~f2py~[fn:whynomake].
+
+An update for those of you who simply want to compile ~fib1.f~. The rather
+convoluted business of assembling a Meson project by hand below is what I
+wanted to understand in 2021. With [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] we can ask
+~f2py~ to do it for us. I've kept the ~numpy.distutils~ build tree and the
+timings for comparison.
 ** The Fibonacci example
 Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
 #+begin_src fortran
@@ -12554,7 +12558,7 @@ C
 C END FILE FIB1.F
 #+end_src
 
-Keeping in mind the fact that the fixed form syntax is deprecated, we will also consider the more standard compliant and modern form:
+For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+begin_src f90
 module fib1
   implicit none
@@ -12585,7 +12589,7 @@ Note that this program in its current form is not really an executable, as it is
       END PROGRAM
 #+end_src
 
-Along with the non-scream-case version (~gfortran main.f90 fib1.f90~):
+Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
 #+begin_src f90
 program main
   use fib1, only: fib
@@ -12597,8 +12601,32 @@ program main
 end program main
 #+end_src
 
+** Compiling with Meson
+
+With the fixed form file above, a C compiler, a Fortran compiler, Meson
+and Ninja on the path, the entire exercise boils down to
+
+#+begin_src bash
+python -m numpy.f2py -c fib1.f -m fib --backend meson
+#+end_src
+
+#+begin_src python
+>>> import fib
+>>> import numpy as np
+>>> a = np.zeros(7)
+>>> fib.fib(a)
+>>> a
+array([0., 1., 1., 2., 3., 5., 8.])
+#+end_src
+
+Why bother with ~python -m~? It picks up the ~f2py~ belonging to the NumPy
+I can import with that particular ~python~. Also, if you compiled the free
+form file instead, the extra ~module fib1~ is visible in Python. The call
+is ~fib.fib1.fib(a)~.
+
 ** NumPy Distutils
-It would be remiss to not cover the most basic example of working with this. We can compile and try this out with the following:
+The following is the build with Python 3.9 and the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils backend]] I used
+for the timings.
 #+begin_src bash
 f2py -m fib -c fib1.f
 python -c "import fib; import numpy as np; a=np.zeros(7); fib.fib(a); print(a); exit();"
@@ -12628,7 +12656,7 @@ blah
 7 directories, 8 files
 #+end_src
 
-Indeed, the standard usage is to use a ~setup.py~:
+The corresponding ~setup.py~ was
 #+begin_src python
 from numpy.distutils.core import Extension, setup
 fibby = Extension(name = 'fib',
@@ -13004,6 +13032,10 @@ clear gain in performance; given its implementation; but nonetheless it supports
 the hypothesis that advances in the NumPy-C API and the Fortran-C
 interoperability has improved significantly over time.
 ** Conclusions
+The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
+~a~. There I want to pass the three coordinates together, and retain the
+names ~x~, ~y~ and ~z~ in Python.
+
 ~f2py~, like ~Fortran~, is here to stay. As the standards strive towards better
 compliance with ~C~ however, it also gets larger and rather more
 complicated [fn:reallylarger]. One thing which was not covered here was the
@@ -13966,7 +13998,7 @@ From around 10:43 in.
 
 ** Thoughts
 I could go on about these topics all day, thankfully for the most part, I do.
-* DONE Simple Fortran Derived Types and Python :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Simple Fortran Derived Types and Python :@notes:python:fortran:numpy:f2py:bindings:cython:ramblings:
 CLOSED: [2021-10-02 Sat 04:19]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cython-derivedtype-f2py
@@ -13979,12 +14011,9 @@ CLOSED: [2021-10-02 Sat 04:19]
 Moving simple Fortran derived types to Python and back via C
 #+end_quote
 ** Background
-Object oriented programming has been part of Fortran for longer than I have been
-alive [fn:sowhat]. Fortran has derived types now. They've been around for
-around for over three decades. The standards at the same time, have been
-supporting more and more interoperable operations. Details of these pleasant
-historical improvements are pretty much the most the Fortran standards committee
-have managed to date in the 21st century. The point of this exploration is to
+The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had one array and a length. For the most part the
+objects I pass around in Fortran are a little more interesting. Derived
+types, for instance, have been around since Fortran 90 [fn:sowhat]. The point of this exploration is to
 design interfaces to ~Python~, mostly for the long term advancement of ~f2py~,
 and just for the heck of it. Simple in the context of the title means that we consider only derived types whose members have direct ~C~ equivalents as defined in the Fortran 2003 @reidNewFeaturesFortran2003 standard.
 ** C Structures and Derived Types - I
@@ -13995,7 +14024,9 @@ type, bind(c) :: cartesian
 end type cartesian
 #+end_src
 
-Now by definition, ever since the ~ISO_C_BINDING~ of the Fortran 2003 @reidNewFeaturesFortran2003 standard, we know this is equivalent to:
+Here ~c_double~ comes from ~iso_c_binding~. The ~bind(c)~ on the type and
+the interoperable components give us the corresponding C structure
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.3).
 #+begin_src C
 typedef struct {
   double x,y,z;
@@ -14094,7 +14125,7 @@ Along with its associated translation unit.
 #include<stdio.h>
 #include<vecfc.h>
 
-void* unit_move(cartesian *word);
+void unit_move(cartesian *word);
 
 int main(int argc, char* argv[argc+1]) {
     puts("Initializing the struct");
@@ -14151,7 +14182,7 @@ cdef struct cartesian:
     double x,y,z
 
 cdef extern:
-    void* unit_move(cartesian *word)
+    void unit_move(cartesian *word)
 
 def unitmv(dpt={'x':0,'y':0,'z':0}):
     cdef cartesian A=dpt
@@ -14163,8 +14194,7 @@ The most interesting aspect is that, having defined our ~C~ structure and the
 external function, we need something to offer to ~Python~. Since ~cython~
 structures can be mapped from simple ~python~ dictionaries, we take an input of
 one, construct the ~structure~ on the fly in the function and then use our
-Fortran subroutine. The return type can also be coerced into a list, and that's
-what can be printed or manipulated further. This isn't the most efficient way to
+Fortran subroutine. Cython converts the resulting structure back to a dictionary. This isn't the most efficient way to
 work with this, but it will do for now.
 
 The ~meson~ update follows from the explanation in the previous post, namely,
@@ -14304,30 +14334,33 @@ The most natural way to feed into ~f2py~ would be to directly write out an
 equivalent ~Python-C~ API which effectively mimics the extension module of the
 last section.
 
-The critical definition essentially takes a dictionary, unrolls into a list, creates the ~C~ structure, then passes it through Fortran and then back.
+I am rather fond of dictionaries here, but there is a catch. Try passing
+~{'z': 2.6, 'x': 3.3, 'y': 5.2}~. Taking the first three values in insertion
+order puts ~2.6~ in ~x~. We have to ask for the coordinates by name.
+~unit_move~ is a subroutine, so its C return type is ~void~.
 #+begin_src C
 static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
     cartesian a;
     PyObject* dict;
-    PyArg_ParseTuple(args, "O", &dict);
-    PyObject* vals = PyDict_Values(dict);
-    a.x = PyFloat_AsDouble(PyList_GetItem(vals,0));
-    a.y = PyFloat_AsDouble(PyList_GetItem(vals,1));
-    a.z = PyFloat_AsDouble(PyList_GetItem(vals,2));
-    // Call Fortran on it
+    if (!PyArg_ParseTuple(args, "O!:unitinc", &PyDict_Type, &dict))
+        return NULL;
+    const char *keys[] = {"x", "y", "z"};
+    double *fields[] = {&a.x, &a.y, &a.z};
+    for (int i = 0; i < 3; ++i) {
+        PyObject *v = PyMapping_GetItemString(dict, keys[i]);
+        if (!v) return NULL;
+        *fields[i] = PyFloat_AsDouble(v);
+        Py_DECREF(v);
+        if (PyErr_Occurred()) return NULL;
+    }
     unit_move(&a);
-    //
-    PyObject* ret = Py_BuildValue("{s:f,s:f,s:f}",
-                         "x", a.x,
-                         "y", a.y,
-                         "z", a.z);
-    return ret;
+    return Py_BuildValue("{s:d,s:d,s:d}", "x", a.x, "y", a.y, "z", a.z);
 }
 #+end_src
 
 This also works well enough with minor modifications to ~meson~.
 #+begin_src bash
-python -c "import eucli; A=eucli.unitinc({'x':3.3,'y':5.2,'z':2.6}); print(A)"
+python -c "import eucli; A=eucli.unitinc({'z':2.6,'x':3.3,'y':5.2}); print(A)"
  Modifying the derived type now!
 {'x': 4.3, 'y': 6.2, 'z': 3.6}
 #+end_src
@@ -14348,26 +14381,26 @@ typedef struct {
   double x,y,z;
 } cartesian;
 
-void* unit_move(cartesian *word);
+void unit_move(cartesian *word);
 
 // Python-C stuff
 
 static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
     cartesian a;
     PyObject* dict;
-    PyArg_ParseTuple(args, "O", &dict);
-    PyObject* vals = PyDict_Values(dict);
-    a.x = PyFloat_AsDouble(PyList_GetItem(vals,0));
-    a.y = PyFloat_AsDouble(PyList_GetItem(vals,1));
-    a.z = PyFloat_AsDouble(PyList_GetItem(vals,2));
-    // Call Fortran on it
+    if (!PyArg_ParseTuple(args, "O!:unitinc", &PyDict_Type, &dict))
+        return NULL;
+    const char *keys[] = {"x", "y", "z"};
+    double *fields[] = {&a.x, &a.y, &a.z};
+    for (int i = 0; i < 3; ++i) {
+        PyObject *v = PyMapping_GetItemString(dict, keys[i]);
+        if (!v) return NULL;
+        *fields[i] = PyFloat_AsDouble(v);
+        Py_DECREF(v);
+        if (PyErr_Occurred()) return NULL;
+    }
     unit_move(&a);
-    //
-    PyObject* ret = Py_BuildValue("{s:f,s:f,s:f}",
-                         "x", a.x,
-                         "y", a.y,
-                         "z", a.z);
-    return ret;
+    return Py_BuildValue("{s:d,s:d,s:d}", "x", a.x, "y", a.y, "z", a.z);
 }
 
 static PyMethodDef EucliMethods[] = {
@@ -14397,10 +14430,9 @@ PyMODINIT_FUNC PyInit_eucli(void)
 #+end_src
 
 ** Conclusions
-Slowly but surely, compilers have caught up with to the standards, and soon,
-with some support, ~numpy~ shall too. A subsequent post shall cover more exotic
-derived types, typically (until 2018) treated by non-portable opaque pointer
-tricks. There are still some rather awkward design decisions in this case;
+What if I move ~unit_move~ inside ~cartesian~? The
+[[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] is where the correspondence with a C structure
+breaks down. There are still some rather awkward design decisions in this case;
 including things like considering the mapping and their interoperability with
 ~NumPy~ arrays, but by and large this would depend on the functions which use
 these. In terms of derived types of simple structures, without allocatable
@@ -14518,7 +14550,7 @@ an ANSI string.
 
 [fn:whatunique] Like perhaps wrapping ~.c~ code way [[https://scipy-cookbook.readthedocs.io/items/f2py_and_NumPy.html][back in 2006]], or exotic callbacks
 [fn:lolback] A wonderful endeavor, much like the way aeroplanes and horse driven sleighs are still compatible... *wait*..
-* DONE Exploring ~ISO_C_BINDING~ and type-bound procedures :@notes:fortran:f2py:ramblings:
+* DONE Exploring ~ISO_C_BINDING~ and type-bound procedures :@notes:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2021-12-19 Sun 16:25]
 :PROPERTIES:
 :EXPORT_FILE_NAME: iso-c-type-bound-fortran
@@ -14581,7 +14613,7 @@ particular situation the function signature is optional.
 #include<stdio.h>
 #include<vecfc.h>
 
-void* unit_move(cartesian *word);
+void unit_move(cartesian *word);
 
 int main(int argc, char* argv[argc+1]) {
     puts("Initializing the struct");
@@ -14925,9 +14957,12 @@ Returned from Fortran
 4.000000 3.500000 7.200000%
 #+end_src
 
-It is useful to at this point, that Fortran passes arguments
-by reference and not by value, so there are no additional copy related
-overheads incurred by this "wrapper" approach.
+Renaming the symbol gets the linker out of the way. It tells us absolutely
+nothing about how to pass ~cartobj~. In particular, a compiler can make a
+temporary for a Fortran argument. For the interoperable subroutine above,
+~bind(c)~ and the absence of ~value~ on the scalar ~type(cartesian)~
+argument give us a pointer in the C prototype
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.6).
 
 #+begin_quote
 It was correctly pointed out on the [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6?u=rgoswami][Fortran Discourse]] that the pass-by-reference
@@ -14954,13 +14989,11 @@ A similar but more pragmatic approach is the opaque pointer method used for deri
 types with pointers in @pletzerExposingFortranDerived2008 and forms the basis
 for the implementation in ~f90wrap~ @kermodeF90wrapAutomatedTool2020.
 
-The (ab)use of type-bound procedures in the context of these binding
-generation methodologies is to follow at some point since none of them
-make any explicit mention of the same. Given that
-type-bound procedures were not introduced before 2003
-@reidNewFeaturesFortran2003, it is not surprising they have been
-overlooked, however their usage is foundational for long-lasting,
-sustainable Fortran code.
+Type-bound procedures arrived with Fortran 2003
+@reidNewFeaturesFortran2003. A ~bind(c)~ type cannot have a type-bound
+procedure part (F2018, C1804). I can still make ~unit_step~ a
+[[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]], or leave the binding in Fortran and
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] to the object.
 
 ** Reading list
 Fortran 2003 interoperability and the scientific codes that lean on it,
@@ -15084,7 +15117,7 @@ such images can be a little off putting.
 Nothing in this post constitutes any kind of best practice. In an ideal world
 one would have either physical machines to access or well configured virtual
 machines. Nevertheless, for edge cases, this works well enough in practice  .
-* DONE Fortran OOP and Python :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Fortran OOP and Python :@notes:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-oop-python
@@ -15094,12 +15127,13 @@ CLOSED: [2022-05-09 Mon 03:39]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-Explorations of object oriented Fortran with ~bind(c)~ derived types for representations generated by F2PY
+I'd like to be able to type ~p.unitstep()~ and have Fortran do the work.
 #+end_quote
 ** Background
-Derived types are easily one of the most visible of the modern Fortran
-(post-F90) features and are central to object oriented programming paradigms in
-Fortran.
+In [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][the last post]] I went to some lengths to get at the symbol for a Fortran
+procedure. There is an amusing way around the problem if the user happens
+to be writing Python. Put the method on the Python object and leave
+~unit_step~ a module subroutine in Fortran.
 
 For those new to the language, a rough guide to some terminology:
 | *Fortran*               | *Closest C/C++ equivalent* |
@@ -15108,8 +15142,9 @@ For those new to the language, a rough guide to some terminology:
 | final                   | destructor                 |
 | not standard conforming | undefined behaviour        |
 
-Only the first of these are actually covered in terms of
-interoperability with ~C~ as of the [[https://gitlab.com/lfortran/lfortran/uploads/973db2bfcc64cd2a397f823c32718b39/18-007r1.pdf][F2018 draft standard]].
+Of these, the first correspondence is the one we can use directly.
+The ~bind(c)~ on ~cartesian~ gives us the C structure and the one on
+~unit_step~ gives us the procedure interface ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.3 and 18.3.6).
 
 For F2PY within ~numpy~, however, although there are no direct equivalents in
 ~C~ for the more OOP specific derived types, there are plenty of equivalent
@@ -15118,7 +15153,7 @@ logically equivalent Python class definitions.
 ** Premise
 As in [[Simple Fortran Derived Types and Python][the previous posts]], we will be interested in a ~bind(c)~ derived type.
 #+begin_src fortran
-type :: cartesian
+type, bind(c) :: cartesian
   real(c_double) :: x, y, z
 end type cartesian
 #+end_src
@@ -15151,7 +15186,7 @@ The rest of this post will enumerate the construction and usage of a ~bind(c)~
 derived type represented as a Python class.
 ** Pythonic Equivalent
 For a more pedagogical understanding, the derived type will be emulated (from
-within a Python-C exention) by the following class definition:
+within a Python-C extension) by the following class definition:
 #+begin_src python
 class fakecart:
   def __new__(cls, *args, **kwargs):
@@ -15175,7 +15210,7 @@ class fakecart:
     self.z = self.z +1
 
 #+end_src
-Note that apart from the members which mimic the those in the derived type, for
+Note that apart from the members which mimic those in the derived type, for
 illustration's sake we will implement the ~unit_step~ free function as a member
 function.
 ** C-Python-Fortran Implementation
@@ -15191,7 +15226,7 @@ Fortran code of interest is:
     use, intrinsic :: iso_c_binding
     implicit none
 
-    type :: cartesian
+    type, bind(c) :: cartesian
        real(c_double) :: x, y, z
     end type cartesian
 
@@ -15241,7 +15276,7 @@ typedef struct {
 This means we can initialize an object of this class by writing the equivalent of the ~__init__()~ as:
 #+begin_src C
 static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
-  static char *kwlist[] = {"x", "y", "x", NULL};
+  static char *kwlist[] = {"x", "y", "z", NULL};
   if (!PyArg_ParseTupleAndKeywords(args, kwds, "|ddd", kwlist, &self->ccart.x,
                                    &self->ccart.y, &self->ccart.z))
     return -1;
@@ -15260,13 +15295,14 @@ static PyMemberDef pycart_members[] = {
 };
 #+end_src
 
-Note that in each of the snippets above, we leverage the ~cartesian~ structure.
+Try ~pycart(z=3, x=1, y=2)~. The keyword list sets the order in which
+~PyArg_ParseTupleAndKeywords~ fills the three fields of ~ccart~.
 *** Class Methods
 The heavy lifting of the function itself is in Fortran, while the ~C~ struct can
 be used inter-operably with a derived type, leaving us with an extremely light
 definition:
 #+begin_src C
-static PyObject *pycart_unitstep(pycart *self) {
+static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   // Call Fortran on the internal representation
   unit_step(&self->ccart);
   Py_RETURN_NONE;
@@ -15276,9 +15312,9 @@ We will also define a ~__repr()__~ function for ease of interactive use:
 #+begin_src C
 static PyObject *pycart_repr(pycart *self) {
   char x[50], y[50], z[50];
-  sprintf(x, "%f", self->ccart.x);
-  sprintf(y, "%f", self->ccart.y);
-  sprintf(z, "%f", self->ccart.z);
+  snprintf(x, sizeof x, "%.17g", self->ccart.x);
+  snprintf(y, sizeof y, "%.17g", self->ccart.y);
+  snprintf(z, sizeof z, "%.17g", self->ccart.z);
   PyObject *repr = PyUnicode_FromFormat("pycart(x: %s, y: %s, z: %s)", x, y, z);
   return repr;
 }
@@ -15300,17 +15336,17 @@ static PyTypeObject t_pycart = {
     .tp_doc = PyDoc_STR("One coordinate (x, y, z)"),
     .tp_basicsize = sizeof(pycart),
     .tp_itemsize = 0,
-    .tp_dealloc = pycart_dealloc,
-    .tp_repr = pycart_repr,
+    .tp_dealloc = (destructor)pycart_dealloc,
+    .tp_repr = (reprfunc)pycart_repr,
     .tp_getattro = PyObject_GenericGetAttr,
     .tp_setattro = PyObject_GenericSetAttr,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .tp_members = pycart_members,
     .tp_methods = pycart_methods,
-    .tp_init = pycart_init,
+    .tp_init = (initproc)pycart_init,
     .tp_alloc = PyType_GenericAlloc,
-    .tp_new = PyType_GenericNew,
-    .tp_free = PyObject_Del,
+    .tp_new = pycart_new,
+    .tp_free = PyObject_Free,
 };
 #+end_src
 Where we have additionally defined and bound machinery to declare ~__new__()~.
@@ -15373,7 +15409,7 @@ static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
 }
 
 static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
-  static char *kwlist[] = {"x", "y", "x", NULL};
+  static char *kwlist[] = {"x", "y", "z", NULL};
   if (!PyArg_ParseTupleAndKeywords(args, kwds, "|ddd", kwlist, &self->ccart.x,
                                    &self->ccart.y, &self->ccart.z))
     return -1;
@@ -15389,14 +15425,14 @@ static PyMemberDef pycart_members[] = {
 
 static PyObject *pycart_repr(pycart *self) {
   char x[50], y[50], z[50];
-  sprintf(x, "%f", self->ccart.x);
-  sprintf(y, "%f", self->ccart.y);
-  sprintf(z, "%f", self->ccart.z);
+  snprintf(x, sizeof x, "%.17g", self->ccart.x);
+  snprintf(y, sizeof y, "%.17g", self->ccart.y);
+  snprintf(z, sizeof z, "%.17g", self->ccart.z);
   PyObject *repr = PyUnicode_FromFormat("pycart(x: %s, y: %s, z: %s)", x, y, z);
   return repr;
 }
 
-static PyObject *pycart_unitstep(pycart *self) {
+static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   // Call Fortran on the internal representation
   unit_step(&self->ccart);
   Py_RETURN_NONE;
@@ -15415,17 +15451,17 @@ static PyTypeObject t_pycart = {
     .tp_doc = PyDoc_STR("One coordinate (x, y, z)"),
     .tp_basicsize = sizeof(pycart),
     .tp_itemsize = 0,
-    .tp_dealloc = pycart_dealloc,
-    .tp_repr = pycart_repr,
+    .tp_dealloc = (destructor)pycart_dealloc,
+    .tp_repr = (reprfunc)pycart_repr,
     .tp_getattro = PyObject_GenericGetAttr,
     .tp_setattro = PyObject_GenericSetAttr,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
     .tp_members = pycart_members,
     .tp_methods = pycart_methods,
-    .tp_init = pycart_init,          /* tp_init */
+    .tp_init = (initproc)pycart_init,          /* tp_init */
     .tp_alloc = PyType_GenericAlloc, /* tp_alloc */
-    .tp_new = PyType_GenericNew,     /* tp_new */
-    .tp_free = PyObject_Del,         /* tp_free */
+    .tp_new = pycart_new,     /* tp_new */
+    .tp_free = PyObject_Free,         /* tp_free */
     // Add an attribute to show this is from Fortran
 };
 
@@ -15503,7 +15539,7 @@ maintainers Dr. Pearu Peterson and Dr. Melissa Weber Mendonça and we were in
 agreement that the class strategy is the most flexible [fn:whoelse]. Pearu suggested
 using pointers passed between Fortran and C in an attempt to cover more
 than ~bind(c)~ compatible code, by generating simpler Fortran wrapper functions
-as well, and those will likely be among the next steps forward. The work of
+as well, and those will likely be among the next steps forward. The [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointer example]] works through Pearu's suggestion. The work of
 @pletzerExposingFortranDerived2008 is also of interest, although their focus was
 on exposing a series of ~C~ functions which call ~Fortran~ methods.
 
@@ -15534,7 +15570,7 @@ For F2PY within ~numpy~, however, although there are no direct equivalents in
 ~C~ for the more OOP specific derived types, there are plenty of equivalent
 structures in ~Python~. This post will bridge Fortran derived types to their
 logically equivalent Python class definitions.
-* DONE Types from Fortran to Python via Opaque Pointers :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Types from Fortran to Python via Opaque Pointers :@notes:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2023-11-12 Sun 23:36]
 :PROPERTIES:
 :EXPORT_FILE_NAME: types-fortran-python-opaque
@@ -15544,27 +15580,26 @@ CLOSED: [2023-11-12 Sun 23:36]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-An exploration of the opaque object and pointer interface approach to unleash
-more modern features than those offered by the ISO Fortran standard.
+How little does C need to know about a Fortran object?
 #+end_quote
 ** Background
 Since this has been covered a few times before, just some quick pointers[fn:seriously]. The ultimate
-context is to be able take nice, modern Fortran code with derived types and
+context is to be able to take nice, modern Fortran code with derived types and
 generate equally nice, user friendly, efficient Python wrappers via ~f2py~.
 *** Why?
-Where the last post (and [[https://github.com/numpy/numpy/pull/20770][the test implementation]] in ~f2py~) left off, the type
+Where [[https://rgoswami.me/posts/fortran-oop-python/][the last post]] (and [[https://github.com/numpy/numpy/pull/20770][the test implementation]] in ~f2py~) left off, the type
 shadowing approach for having exactly interoperable ~bind(c)~ derived types (and
 [[https://github.com/numpy/numpy/pull/24555][functions]]) was covered. However, there are several aspects of derived types
 which cannot be covered ("deep" types in the nomenclature of
 @pletzerExposingFortranDerived2008). A brief list:
 - Types with allocatable members
 - Types with other types as members
-- Types which have bound proceedures
+- Types which have bound procedures
 - Pointer elements
 - Child types, in an inheritance hierarchy
 
 Of these, the first three are probably the most common use cases, which need to
-be addressed by any serious attempt to bride Fortran and Python.
+be addressed by any serious attempt to bridge Fortran and Python.
 *** Scope
 This post is just going to cover the development of Python examples facilitated
 by the pointer implementation where:
@@ -15580,13 +15615,13 @@ The main idea here is a separation of concerns at three levels:
 - Fortran code handles its own memory / functionality
   + Wrappers are exposed at two levels:
     + One layer to provide pointer "handles" to each part of the type.
-    + Another outer layer connecting to ~bind(c)~ proceedures.
-- ~C~ bindings call the ~bind(c)~ proceedures and pass handles (opaque pointers)
+    + Another outer layer connecting to ~bind(c)~ procedures.
+- ~C~ bindings call the ~bind(c)~ procedures and pass handles (opaque pointers)
   as ~void*~.
 - At the ~python~ level, these are stored in ~PyCapsule~ instances, and exposed
   to the user as a standard Python class.
 
-The ~bind(c)~ proceedures are meant to separate the implementation from the
+The ~bind(c)~ procedures are meant to separate the implementation from the
 ~C~-interface in a manner which can be automated (eventually) by ~f2py~.
 Similarly, the ~Python-C~ code is eventually to be generated as well.
 ** ~point~ with pointers
@@ -16194,10 +16229,10 @@ export PYTHONPATH=$PYTHONPATH:$(pwd)/bbdir
 pytest
 #+end_src
 
-Note that we have not (yet) defined any type bound proceedures, so there are no
-operations defined between ~Point~ objects or anything else.
-** Binding type bound proceedures
-Given the structure discussed so far, adding a type bound proceedure is nearly smooth. We need to modify the type definition.
+** Binding type-bound procedures
+We have gone to a fair amount of trouble to get at ~x~ and ~y~. For a
+change, let's calculate the distance between two points without extracting
+either coordinate in Python.
 #+begin_src fortran
    type :: Point
       real(8) :: x
@@ -16228,7 +16263,10 @@ Which can be called from ~C~ via:
 #+begin_src C
 extern double c_euclidean_distance(void *p1, void *p2);
 #+end_src
-Finally the ~python-C~ code requires only the direct addition of the method:
+In the C extension, declare ~static PyTypeObject PyPointType;~ before the
+method, put the following table above the definition of ~PyPointType~ and
+set ~.tp_methods = point_methods~ on the type. Leave ~pointmodule.m_methods~
+as ~NULL~. We want ~p.euclidean_distance(q)~ as an instance method.
 #+begin_src C
 static PyObject *PyPoint_euclidean_distance(PyPointObject *self,
                                             PyObject *args) {
@@ -16237,26 +16275,16 @@ static PyObject *PyPoint_euclidean_distance(PyPointObject *self,
     return NULL;
   }
 
-  /* Check if 'other' is a PyPointObject instance by comparing type names */
-  if (strcmp(other->ob_type->tp_name, "point.Point") != 0) {
+  if (!PyObject_TypeCheck(other, &PyPointType)) {
     PyErr_SetString(PyExc_TypeError, "Argument must be a Point instance");
     return NULL;
   }
 
-  /* Ensure 'other' is a capsule before getting the pointer */
-  if (!PyCapsule_CheckExact(((PyPointObject *)other)->capsule)) {
-    PyErr_SetString(PyExc_TypeError, "Argument is not a Point capsule");
-    return NULL;
-  }
-
   void *self_point = PyCapsule_GetPointer(self->capsule, "point._Point");
+  if (!self_point) return NULL;
   void *other_point =
       PyCapsule_GetPointer(((PyPointObject *)other)->capsule, "point._Point");
-
-  if (!self_point || !other_point) {
-    PyErr_SetString(PyExc_RuntimeError, "Failed to get Point from capsule");
-    return NULL;
-  }
+  if (!other_point) return NULL;
 
   double distance = c_euclidean_distance(self_point, other_point);
   return PyFloat_FromDouble(distance);
@@ -16270,8 +16298,11 @@ static PyMethodDef point_methods[] = {
 };
 #+end_src
 
-This can now be used to pass a more stringent set of tests:
+~PyObject_TypeCheck~ checks the type of the Python object. The
+[[https://docs.python.org/3/c-api/capsule.html#c.PyCapsule_GetPointer][capsule name]] is a separate check on the pointer we get from it.
+
 #+begin_src python
+import pytest
 from point import Point
 
 def test_point():
@@ -16292,34 +16323,23 @@ def test_fails():
     assert str(e_info.value) == "Argument must be a Point instance"
 #+end_src
 ** Towards allocatable components and ~f2py~ support
-So far we have not really covered new ground compared to the previous iteration using
-~C~ compatible ~struct~ information. The remarkable extensibility of the pointer
-approach really shines when we consider adding a new type, with an allocatable
-component[fn:saywhat].
-
-That being said, there is more to be done over on the ~f2py~ side before it
-makes sense to dig too deeply into enhancements on the ~Fortran-C-Python~
-pipeline. The biggest blocker at the moment is:
-- Suport for ~C_PTR~ in ~f2py~
-  + This includes ~void*~ handling
-
-The exact details shall be covered later, mostly because the Python-C code gets
-a little rough. It is easier with ~f2py~ which provides efficient routines to
-and from ~C~ and Python via ~numpy~ arrays but still too long to be in the same
-post.
+For a point, I could just as well have put the two doubles in the C
+structure. Add an allocatable component[fn:saywhat] and I can't do that
+anymore (F2018, C1806). The address of the parent object still fits in the
+capsule. The rather more interesting question is what happens to a NumPy
+array when Fortran reallocates the component. I work through this for
+[[https://rgoswami.me/posts/f2py-allocatable-members/][one and several dimensions]].
 ** Conclusions
-More examples notwithstanding, the design discussed here is generic enough to
-form a more coherent and pragmatic basis for further improvements. Some of these
-are enumerated below for a future attempt:
-- Circumventing the need to copy data from Python / ~C~ to Fortran [fn:saywhat]
-  + Either by careful usage of ~transfer~ or just via ~c_loc~ with compatible types
-- Using the ~CFI~ descriptors to operate efficiently on discontinous
-  memory [fn:whydiscont]
-  + Actually generally using the ~CFI~ descriptors more, since 2018
-    @reidNewFeaturesFortran2018, some of the pointer highjinks are enshrined as
-    cannon
-    + ~c_loc~ and ~c_funloc~ may have non-interoperable arguments
-      @metcalfModernFortranExplained2018
+One detail worth belabouring. For a noninteroperable ~Point~ we take
+~c_loc~ of a scalar, nonpolymorphic target and recover it with a
+nonpolymorphic pointer of the same type and type parameters
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.2.3.6 and 18.2.3.3, case (ii)). I can pass the address
+through C without telling C how to lay out a ~Point~. I still need the
+target to be alive when I get back to Fortran.
+
+For noncontiguous arrays[fn:whydiscont] there is also the descriptor
+interface in ~ISO_Fortran_binding.h~ @reidNewFeaturesFortran2018
+@metcalfModernFortranExplained2018.
 
 All that being said, with ~meson~ support in ~f2py~ from ~1.26~ ([[https://github.com/numpy/numpy/pull/24532][npgh-24532]]),
 basic types based modern Fortran [[https://github.com/HaoZeke/GaussJacobiQuad#f2py-generated-interface][can already be used]], so the future remains
