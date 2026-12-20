@@ -126,6 +126,7 @@ file:images/octoboxSample.png
 * DONE Poetry and Direnv :@programming:tools:direnv:workflow:python:poetry:
 :PROPERTIES:
 :EXPORT_FILE_NAME: poetry-direnv
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_DATE: 2020-02-13 21:36
 :END:
 ** Background
@@ -133,35 +134,58 @@ file:images/octoboxSample.png
 - I almost always [[https://direnv.net/][use direnv]] in real life too
 - I don't keep writing mini scripts in my ~.envrc~
 
-Honestly there's nothing here anyone using the [[https://github.com/direnv/direnv/wiki/Python][direnv wiki]] will find surprising,
+There's nothing here anyone using the [[https://github.com/direnv/direnv/wiki/Python][direnv wiki]] will find surprising,
 but then it is still neat to link back to.
 
 ** Setting Up Poetry
-This essentially works by simply modifying the global ~.direnvrc~ which
-essentially gets sourced by every local ~.envrc~ anyway.
-#+BEGIN_SRC sh
-vim $HOME/.direnvrc
-#+END_SRC
-So what we put in there is the following snippet derived from other snippets [[https://github.com/direnv/direnv/wiki/Python][on
-the wiki]], and is actually now there too.
+I seem to have gone to some lengths to get rid of the last two components
+of the path to ~python~. In particular, piping the whole thing through
+~rev~ twice is a bit much when I can just ask [[https://python-poetry.org/docs/managing-environments/#displaying-the-environment-information][Poetry]] for the directory.
 
-#+BEGIN_SRC bash
-# PUT this here
+I keep the function in ~${XDG_CONFIG_HOME:-$HOME/.config}/direnv/direnvrc~.
+This is the bit which is common to all the projects.
+
+#+begin_src bash
 layout_poetry() {
-  if [[ ! -f pyproject.toml ]]; then
-    log_error 'No pyproject.toml found.  Use `poetry new` or `poetry init` to create one first.'
-    exit 2
+  local env
+  watch_file pyproject.toml poetry.lock
+  if ! env=$(poetry env info --path) || [[ -z $env || ! -x $env/bin/python ]]; then
+    log_error "No Poetry environment here. Have you run poetry install?"
+    return 1
   fi
-
-  local VENV=$(dirname $(poetry run which python))
-  export VIRTUAL_ENV=$(echo "$VENV" | rev | cut -d'/' -f2- | rev)
-  export POETRY_ACTIVE=1
-  PATH_add "$VENV"
+  export VIRTUAL_ENV="$env"
+  PATH_add "$env/bin"
 }
-#+END_SRC
+#+end_src
 
-Now we can just make ~.envrc~ files with ~layout_poetry~ and everything will
-/just work™/.
+Assuming that ~pyproject.toml~ is in the current directory, I do the
+installation myself. For example, for a bunch of notebooks I have no
+particular desire to install the notebooks as a Python package.
+
+#+begin_src bash
+poetry install --no-root
+#+end_src
+
+My ~.envrc~ for the project is then, in its entirety,
+
+#+begin_src bash
+layout poetry
+#+end_src
+
+The space is intentional. [[https://direnv.net/man/direnv-stdlib.1.html][~layout~]] calls ~layout_poetry~. One can of course
+just put ~layout_poetry~ in the file. The parentheses in the definition
+above don't belong in either invocation.
+
+With the [[https://direnv.net/docs/hook.html][shell hook]] in place, have a look at ~.envrc~ and run ~direnv allow~.
+I generally check that the following print the same thing.
+
+#+begin_src bash
+echo "$VIRTUAL_ENV"
+poetry env info --path
+#+end_src
+
+For the converse experiment, ~cd ..~. This last bit is rather more
+important to me than activating the environment in the first place.
 
 * DONE Replacing Jupyter with Orgmode :@programming:tools:emacs:workflow:orgmode:jupyter:python:
 :PROPERTIES:
