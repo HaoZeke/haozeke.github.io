@@ -20,7 +20,7 @@ module PostPdf
       body = expand_figures(text.to_s, root: root, base_url: base_url, page_dir: page_dir)
       body = scrub_remaining_shortcodes(body)
       body = rewrite_markdown_images(body, root: root, base_url: base_url, page_dir: page_dir)
-      body, math_slots = protect_math(body)
+      body, math_slots = prepare_markdown(body)
       opts = {
         hard_wrap: false,
         syntax_highlighter: nil
@@ -33,7 +33,7 @@ module PostPdf
 
     # ox-hugo quotes Markdown punctuation in TeX. Keep an entire environment
     # together, including its alignment marks, without touching literal code.
-    MATH = /
+    TOKENS = /
       (?<code>
         ^[ ]{0,3}(?<fence>\x60{3,}|~{3,})[^\n]*\n.*?^[ ]{0,3}\k<fence>[ \t]*$
         | (?<ticks>\x60+)[^\n]*?\k<ticks>
@@ -44,12 +44,20 @@ module PostPdf
       | \\{1,2}\[.+?\\{1,2}\]
       | \\{1,2}\(.+?\\{1,2}\)
       | \$\$.+?\$\$
+      | (?<note>\[\^fn:[\w-]+\])
+      | (?<refs>^<div\b[^>]*\bclass="(?:references\b[^"]*|csl-entry)"[^>]*>)
     /mx
 
-    def protect_math(text)
+    # Kramdown footnote names accept letters, digits, underscores and hyphens.
+    # Convert the Org prefix on both references and definitions. Pandoc wraps
+    # bibliography entries in HTML but leaves the journal and DOI in Markdown.
+    def prepare_markdown(text)
       slots = []
-      body = text.gsub(MATH) do |token|
-        next token if Regexp.last_match(:code)
+      body = text.gsub(TOKENS) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+        next token.sub("[^fn:", "[^org-fn-") if match[:note]
+        next token.sub(/>\z/, ' markdown="block">') if match[:refs]
 
         slots << normalize_tex(token)
         math_token(slots.size - 1)
@@ -86,7 +94,7 @@ module PostPdf
         caption = attr_value(attrs, "caption")
         caption = clean_caption(caption) if caption
         href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
-        cap_html = caption && !caption.empty? ? "<figcaption>#{caption}</figcaption>" : ""
+        cap_html = caption && !caption.empty? ? "<figcaption markdown=\"span\">#{caption}</figcaption>" : ""
         alt = attr_value(attrs, "alt") || plain_caption(caption)
         kind = attr_value(attrs, "class")
         classes = %w[diagram plot drawing].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
@@ -138,7 +146,7 @@ module PostPdf
     def plain_caption(caption)
       return "" if caption.nil?
 
-      clean_caption(caption).gsub(/<[^>]+>/, "")
+      clean_caption(caption).gsub(/<[^>]+>/, "").delete("`")
     end
 
     # Map site-relative or absolute URL to a printable src (file:// preferred).

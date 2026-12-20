@@ -35,6 +35,66 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "<strong>bold</strong>"
   end
 
+  def test_exported_footnotes_preserve_prose_and_links
+    md = <<~'MD'
+      A dimension[^fn:1] and a standard[^fn:spec]. Again[^fn:1].
+
+      [^fn:1]: Two should suffice. Getting [down to two
+          dimensions](https://example.org/two/) has kept me occupied.
+      [^fn:spec]: I use the numbering in
+          [J3](https://example.org/j3/) throughout.
+    MD
+    html = PostPdf::Markdown.to_html(md)
+    refute_includes html, "[^fn:"
+    assert_equal 3, html.scan(/class="footnote"/).size
+    assert_includes html, "Two should suffice."
+    assert_includes html, 'href="https://example.org/two/"'
+    assert_includes html, 'href="https://example.org/j3/"'
+    assert_match(/href="#fnref[^"]+"/, html)
+    assert_empty html.scan(/href="#([^"]+)"/).flatten - html.scan(/\bid="([^"]+)"/).flatten
+  end
+
+  def test_markers_in_code_are_literal
+    md = <<~'MD'
+      This is `[^fn:1]`.
+
+      ```markdown
+      [^fn:2]: Example
+      ```
+    MD
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, "<code>[^fn:1]</code>"
+    assert_includes html, "[^fn:2]: Example"
+    refute_includes html, "org-fn-"
+  end
+
+  def test_reference_entries_use_markdown_but_keep_their_targets
+    md = <<~'MD'
+      [See the article](#ref-f90).
+
+      <div id="refs" class="references csl-bib-body hanging-indent">
+
+      <div id="ref-f90" class="csl-entry">
+
+      Decyk. *ACM SIGPLAN Fortran Forum* 27. <https://doi.org/10.1145/1408643.1408644>.
+
+      </div>
+
+      </div>
+    MD
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, 'id="ref-f90"'
+    assert_includes html, 'href="#ref-f90"'
+    assert_includes html, '<em>ACM SIGPLAN Fortran Forum</em>'
+    assert_includes html, 'href="https://doi.org/10.1145/1408643.1408644"'
+  end
+
+  def test_inline_code_in_figure_caption
+    html = PostPdf::Markdown.to_html('{{< figure src="/demo.svg" caption="Calling `m.compute_area(c)`." >}}')
+    assert_includes html, '<figcaption>Calling <code>m.compute_area(c)</code>.</figcaption>'
+    assert_includes html, 'alt="Calling m.compute_area(c)."'
+  end
+
   def test_scrubs_unknown_shortcodes
     text = "Before {{< foo bar >}} after"
     html = PostPdf::Markdown.to_html(text, root: @root)
