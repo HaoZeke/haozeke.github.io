@@ -1,0 +1,1052 @@
+#+author: Rohit Goswami
+#+hugo_base_dir: ../
+#+hugo_front_matter_format: yaml
+#+hugo_front_matter_key_replace: description>summary
+#+hugo_auto_set_lastmod: nil
+#+bibliography: biblio/refs.bib
+#+property: header-args :eval never-export
+
+* DONE Polymorphic Arguments and Procedure Pointers :@notes:python:fortran:numpy:f2py:bindings:ramblings:
+CLOSED: [2026-12-20 Sun 11:55]
+:PROPERTIES:
+:EXPORT_FILE_NAME: f2py-polymorphic-proc-ptrs
+:EXPORT_HUGO_PANDOC_CITATIONS: t
+:EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/f2py_dispatch_blog.png")
+:END:
+
+#+begin_quote
+I seem to have managed to get zero for the area of a circle of radius five.
+Unfortunately, the program is correct.
+#+end_quote
+
+** Background
+
+In the [[https://rgoswami.me/posts/f2py-inheritance-operators/][last post]] I
+went to some lengths to establish that an electron was a particle and promptly
+neglected to pass it to a routine expecting a particle.
+For the sake of my sanity I am going to stick to plane geometry for this
+one[fn:dimensions].
+
+Consider the following two calls in Fortran.
+
+#+begin_src f90
+call compute_area(c%shape)
+call compute_area(c)
+#+end_src
+
+~c~ is a circle.
+The area is a component of ~shape~.
+In fact, I can use ~c%area~ and ~c%shape%area~ interchangeably.
+Why then should it make the slightest difference which of the two calls I make?
+
+A fair bit of what I wanted to do with derived types is in our [[https://rgoswami.me/revealjs/scipy_2022/fortranInPerpetuity][SciPy 2022 slides]].
+We wrote about the state of affairs with Fortran in somewhat more general terms
+in [@kedwardStateFortran2022].
+I find it rather amusing that to use a feature of Fortran 2003 from Python I
+have ended up looking at how one went about implementing inheritance in Fortran
+90 [@decykHowSupportInheritance1998].
+
+*** Scope
+
+As with the [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointers]],
+we will go from Fortran to C and then to Python by hand.
+The [[https://github.com/HaoZeke/haozeke.github.io/tree/104bc9c3b8ef74270fb605dd2a23704ccc97412e/repro/f2py-polymorphic-proc-ptrs][files for this example]]
+can be built independently of NumPy.
+I use ~gfortran~ 16.2.1, Python 3.13 and ~meson~ 1.12.1 here.
+
+For the ~f2py~ [@petersonF2PYToolConnecting2009] bits I am using [[https://github.com/HaoZeke/numpy/tree/post/f2py-polymorphic-proc-ptrs-202612][my fork of NumPy]].
+You will need the changes on the fork to generate these wrappers.
+The [[https://github.com/numpy/numpy/issues/21160][checklist]] is on the NumPy
+issue tracker.
+
+** A circle with no area
+
+The entirety of ~geometry.f90~ follows.
+
+#+begin_src f90
+module geometry
+  use iso_c_binding, only: c_double
+  implicit none
+
+  type :: shape
+    real(c_double) :: area = 0
+  end type
+
+  type, extends(shape) :: circle
+    real(c_double) :: radius
+  end type
+
+  type, extends(shape) :: rectangle
+    real(c_double) :: width, height
+  end type
+contains
+  subroutine compute_area(s)
+    class(shape), intent(inout) :: s
+
+    select type (s)
+    type is (circle)
+      s%area = acos(-1.0_c_double) * s%radius**2
+    type is (rectangle)
+      s%area = s%width * s%height
+    end select
+  end subroutine
+end module
+#+end_src
+
+I have extended ~shape~ twice (F2018 7.5.7.1)[fn:standard].
+The dummy argument ~s~ is declared ~class(shape)~, i.e. it is polymorphic (F2018
+7.3.2.3).
+Its declared type is ~shape~.
+We need to know its /dynamic/ type to decide which bit of the ~select type~
+construct to execute.
+
+Let's put the two calls in ~check_geometry.f90~ and print the same component
+each time.
+
+#+begin_src f90
+program check_geometry
+  use geometry
+  implicit none
+  type(circle) :: c
+
+  c%radius = 5
+  call compute_area(c%shape)
+  print '(a,f10.6)', 'c%shape ', c%area
+  if (c%area /= 0) error stop
+  call compute_area(c)
+  print '(a,f10.6)', 'c       ', c%area
+  if (abs(c%area - 25 * acos(-1.0_c_double)) > 1.e-12_c_double) error stop
+end program
+#+end_src
+
+#+begin_src bash
+$ gfortran -std=f2018 -fcheck=all geometry.f90 check_geometry.f90 -o check
+$ ./check
+c%shape   0.000000
+c        78.539816
+#+end_src
+
+In the first call I have very helpfully picked out the parent component of the
+circle and passed it along.
+I haven't provided a ~type is (shape)~ block.
+Neither of the guards matches, so the area retains the value I initialized it
+to.
+
+In the second call ~s~ has dynamic type ~circle~.
+Within the ~type is (circle)~ block I can even refer to ~s%radius~, which would
+be a little difficult to do with a ~shape~.
+
+Incidentally ~type is (circle)~ is quite specific.
+To include an extension of ~circle~ as well I would have to use
+~class is (circle)~ (F2018 11.1.11).
+
+** Opaque pointers, again
+
+Quite a bit has been written about getting at Fortran data from C
+[@decykMethodPassingData2008; @pletzerExposingFortranDerived2008].
+For Python in particular it is well worth looking at [[https://github.com/jameskermode/f90wrap][~f90wrap~]]
+[@kermodeF90wrapAutomatedTool2020].
+
+In the example with the [[https://rgoswami.me/posts/types-fortran-python-opaque/][point]]
+the following was sufficient.
+
+#+begin_src f90
+type(Point), pointer :: p
+call c_f_pointer(ptr, p)
+#+end_src
+
+Why not simply change ~type(Point)~ to ~class(shape)~?
+
+#+begin_src f90
+class(shape), pointer :: s
+call c_f_pointer(ptr, s)
+call compute_area(s)
+#+end_src
+
+For one, ~gfortran~ doesn't particularly like this.
+
+#+begin_example
+Error: FPTR argument at (1) to C_F_POINTER shall not be polymorphic
+#+end_example
+
+Much as I would like to blame the compiler, it is right.
+The argument to ~c_loc~ in this example is a pointer associated with a
+noninteroperable scalar, say a ~circle~ (F2018 18.2.3.6).
+Have a look at case (ii) in 18.2.3.3.
+The pointer I supply to ~c_f_pointer~ has to be nonpolymorphic and agree with
+that object in type and type parameters.
+The object also has to be around for me to point at it.
+Returning the address of a local variable which ceases to exist on returning
+from the procedure won't do.
+
+So ~class(shape)~ is out.
+~type(shape)~ is wrong for a ~circle~ as well.
+Even if I had taken the address of the parent component instead, I would be back
+to the first of the two calls above.
+
+*** A handle
+
+I do know the type when I allocate the object.
+I might as well hang on to this information.
+Let's put the address and an integer in a ~bind(c)~ derived type.
+
+#+begin_src f90
+integer(c_int), parameter :: disk = 1, box = 2
+
+type, bind(c) :: handle
+  type(c_ptr) :: ptr
+  integer(c_int) :: tag
+end type
+#+end_src
+
+The interesting function in ~handles.f90~ is ~measure~.
+It returns an error code and the area is passed back via the second argument.
+In particular, I can distinguish the case of a circle of radius zero from an
+error.
+
+#+begin_src f90
+module handles
+  use iso_c_binding
+  use geometry
+  implicit none
+  integer(c_int), parameter :: disk = 1, box = 2
+
+  type, bind(c) :: handle
+    type(c_ptr) :: ptr
+    integer(c_int) :: tag
+  end type
+contains
+  function new_circle(r) result(h) bind(c)
+    real(c_double), value :: r
+    type(handle) :: h
+    type(circle), pointer :: c
+    integer :: stat
+
+    h = handle(c_null_ptr, disk)
+    allocate(c, stat=stat)
+    if (stat /= 0) return
+    c%radius = r
+    h%ptr = c_loc(c)
+  end function
+
+  function new_rectangle(w, hgt) result(h) bind(c)
+    real(c_double), value :: w, hgt
+    type(handle) :: h
+    type(rectangle), pointer :: b
+    integer :: stat
+
+    h = handle(c_null_ptr, box)
+    allocate(b, stat=stat)
+    if (stat /= 0) return
+    b%width = w
+    b%height = hgt
+    h%ptr = c_loc(b)
+  end function
+
+  integer(c_int) function measure(h, area) bind(c)
+    type(handle), value :: h
+    real(c_double), intent(out) :: area
+    type(circle), pointer :: c
+    type(rectangle), pointer :: b
+
+    measure = 1
+    if (.not. c_associated(h%ptr)) return
+    select case (h%tag)
+    case (disk)
+      call c_f_pointer(h%ptr, c)
+      call compute_area(c)
+      area = c%area
+    case (box)
+      call c_f_pointer(h%ptr, b)
+      call compute_area(b)
+      area = b%area
+    case default
+      return
+    end select
+    measure = 0
+  end function
+
+  subroutine release(h) bind(c)
+    type(handle), intent(inout) :: h
+    type(circle), pointer :: c
+    type(rectangle), pointer :: b
+
+    if (.not. c_associated(h%ptr)) return
+    select case (h%tag)
+    case (disk)
+      call c_f_pointer(h%ptr, c)
+      deallocate(c)
+    case (box)
+      call c_f_pointer(h%ptr, b)
+      deallocate(b)
+    case default
+      return
+    end select
+    h%ptr = c_null_ptr
+  end subroutine
+end module
+#+end_src
+
+I now have a ~select case~ to decide which pointer to pass to a routine which
+starts off with a ~select type~.
+A little ridiculous at first sight.
+Except that I need the ~select case~ to get a suitably declared pointer and the
+~select type~ was in the Fortran code I wanted to wrap in the first place.
+
+*** Using the handle
+
+I need to reproduce precisely one type on the C side.
+Here is ~handles.h~.
+
+#+begin_src c
+#ifndef GEOMETRY_HANDLES_H
+#define GEOMETRY_HANDLES_H
+
+/* Each constructor gives the caller one owning handle. */
+typedef struct {
+    void *ptr;
+    int tag;
+} handle;
+
+handle new_circle(double radius);
+handle new_rectangle(double width, double height);
+int measure(handle h, double *area);
+void release(handle *h);
+
+#endif
+#+end_src
+
+A slightly unfortunate consequence of making ~handle~ so easy to copy is that
+the following is perfectly valid C.
+
+#+begin_src c
+handle a = new_circle(5);
+handle b = a;
+#+end_src
+
+How many circles have I allocated?
+One.
+Calling ~release(&a)~ clears ~a.ptr~.
+It does absolutely nothing to ~b.ptr~.
+I should neither try to measure ~b~ nor release it.
+
+For ~check_handles.c~ I have therefore taken the liberty of creating a rectangle
+as well.
+
+#+begin_src c
+#include <math.h>
+#include <stdio.h>
+#include "handles.h"
+
+int main(void)
+{
+    handle c = new_circle(5.0);
+    handle b = new_rectangle(3.0, 4.0);
+    double x, y;
+    int failed = measure(c, &x) || measure(b, &y);
+    if (!failed) {
+        printf("circle %.6f, rectangle %.6f\n", x, y);
+        failed = !(fabs(x - 78.53981633974483) < 1e-12 && y == 12.0);
+    }
+    release(&b);
+    release(&c);
+    if (c.ptr || b.ptr || !measure(c, &x)) return 1;
+    return failed;
+}
+#+end_src
+
+Notice the difference between ~measure(c, &x)~ and ~release(&c)~.
+In ~measure~ the handle has the ~value~ attribute.
+In ~release~ I want to modify the handle itself.
+I have also checked for a null pointer and an unknown tag in ~measure~.
+Nothing in this code allows me to check that someone hasn't put a perfectly
+legitimate tag for a rectangle on a pointer to a circle.
+It pays to leave the construction of the handles to Fortran.
+
+** A capsule for a handle
+
+For the heck of it, let's see how little work we can get away with on the Python
+side.
+I want to be able to write
+
+#+begin_src python
+import pygeometry as g
+c = g.circle(5)
+print(g.area(c))
+#+end_src
+
+In particular I haven't asked for ~c.radius~.
+I can therefore dispense with most of the [[https://rgoswami.me/posts/fortran-oop-python/][Python type machinery]]
+and return a [[https://docs.python.org/3.13/c-api/capsule.html][~PyCapsule~]]
+directly.
+
+*** Who deallocates what?
+
+The ~handle~ returned by ~new_circle~ is a value.
+Taking its address in the C function and returning a capsule with that address
+is a particularly short way of getting a dangling pointer.
+I use [[https://docs.python.org/3.13/c-api/memory.html#c.PyMem_Malloc][~PyMem_Malloc~]]
+for the /handle/.
+Fortran has already allocated the circle.
+
+Here is ~pygeometry.c~.
+
+#+begin_src c
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include "handles.h"
+
+static const char name[] = "geometry.handle";
+
+static void dispose(PyObject *capsule)
+{
+    handle *h = PyCapsule_GetPointer(capsule, name);
+    if (h) {
+        release(h);
+        PyMem_Free(h);
+    }
+}
+
+static PyObject *wrap(handle value)
+{
+    if (!value.ptr) return PyErr_NoMemory();
+    handle *h = PyMem_Malloc(sizeof *h);
+    if (!h) {
+        release(&value);
+        return PyErr_NoMemory();
+    }
+    *h = value;
+    PyObject *capsule = PyCapsule_New(h, name, dispose);
+    if (!capsule) {
+        release(h);
+        PyMem_Free(h);
+    }
+    return capsule;
+}
+
+static PyObject *circle(PyObject *self, PyObject *args)
+{
+    double r;
+    if (!PyArg_ParseTuple(args, "d", &r)) return NULL;
+    return wrap(new_circle(r));
+}
+
+static PyObject *rectangle(PyObject *self, PyObject *args)
+{
+    double w, h;
+    if (!PyArg_ParseTuple(args, "dd", &w, &h)) return NULL;
+    return wrap(new_rectangle(w, h));
+}
+
+static PyObject *area(PyObject *self, PyObject *capsule)
+{
+    handle *h = PyCapsule_GetPointer(capsule, name);
+    if (!h) return NULL;
+    double a;
+    if (measure(*h, &a)) {
+        PyErr_SetString(PyExc_ValueError, "invalid shape");
+        return NULL;
+    }
+    return PyFloat_FromDouble(a);
+}
+
+static PyMethodDef methods[] = {
+    {"circle", circle, METH_VARARGS, "Make a circle of radius r."},
+    {"rectangle", rectangle, METH_VARARGS, "Make a rectangle of width w and height h."},
+    {"area", area, METH_O, "Calculate the area in Fortran."},
+    {NULL, NULL, 0, NULL}
+};
+
+static struct PyModuleDef module = {
+    PyModuleDef_HEAD_INIT, "pygeometry", NULL, -1, methods
+};
+
+PyMODINIT_FUNC PyInit_pygeometry(void)
+{
+    return PyModule_Create(&module);
+}
+#+end_src
+
+The two calls in ~dispose~ correspond to the two allocations.
+~release~ deallocates the circle or the rectangle and ~PyMem_Free~ frees the
+space I used for the handle.
+The name of the capsule is a string with static storage duration since
+~PyCapsule_New~ keeps the pointer to the name.
+
+A small test, ~check_geometry.py~, is in order.
+
+#+begin_src python
+from math import isclose, pi
+
+import pygeometry as g
+
+c = g.circle(5)
+b = g.rectangle(3, 4)
+print(f"circle {g.area(c):.6f}, rectangle {g.area(b):.6f}")
+assert isclose(g.area(c), 25 * pi, rel_tol=1e-14)
+assert g.area(b) == 12
+alias = c
+del c
+assert isclose(g.area(alias), 25 * pi, rel_tol=1e-14)
+
+try:
+    g.area(5)
+except ValueError:
+    pass
+else:
+    raise AssertionError("expected a geometry capsule")
+#+end_src
+
+This time ~alias = c~ does precisely what I would like.
+Deleting the name ~c~ leaves me with another reference to the /same capsule/.
+I still have only one destructor to call.
+We ran into much the same thing with [[https://rgoswami.me/posts/f2py-finalizers-generics/][finalizers]].
+
+*** Putting it together
+
+For completeness, the ~meson.build~ which builds all three examples and
+registers the [[https://mesonbuild.com/Unit-tests.html][tests]] is as follows.
+
+#+begin_src meson
+project('geometry', 'c', 'fortran', default_options: ['fortran_std=f2018'])
+py = import('python').find_installation()
+lib = static_library('shapes', 'geometry.f90', 'handles.f90', pic: true)
+ft = executable('check_geometry', 'check_geometry.f90', link_with: lib)
+ct = executable('check_handles', 'check_handles.c', link_with: lib)
+ext = py.extension_module('pygeometry', 'pygeometry.c', link_with: lib)
+test('parent and child', ft)
+test('handles', ct)
+test('capsules', py, args: files('check_geometry.py'),
+     env: ['PYTHONPATH=' + meson.current_build_dir()], depends: ext)
+#+end_src
+
+I used ~gfortran~ for the runtime checks.
+From the directory with these files, with the Python development headers,
+~meson~ and ~ninja~ available, we can build the extension and run the tests as
+follows.
+
+#+begin_src bash
+$ meson setup bbdir -Dfortran_args=-fcheck=all
+$ meson compile -C bbdir
+$ ./bbdir/check_handles
+circle 78.539816, rectangle 12.000000
+$ PYTHONPATH=bbdir python check_geometry.py
+circle 78.539816, rectangle 12.000000
+$ meson test -C bbdir --print-errorlogs
+#+end_src
+
+All this for calculating the area of a circle.
+I would much rather be writing the twenty odd lines in ~geometry.f90~.
+
+** What does ~f2py~ generate?
+
+I have cheated a little.
+Compare ~geometry.f90~ with [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/polymorphic_dispatch.f90][~polymorphic_dispatch.f90~]]
+in the test suite.
+I have used ~real(c_double)~ throughout.
+The test uses default ~real~ and ~3.14159265~ for $\pi$.
+I have also provided a ~get_area~ function and left ~area~ alone in the
+~class default~ block.
+
+I am going to use five files from ~numpy/f2py/tests/src/derived_types~.
+With ~src~ set to the absolute path to the checkout from which NumPy was built,
+I do the following in an empty directory /outside/ the NumPy checkout.
+
+#+begin_src bash
+cases="$src/numpy/f2py/tests/src/derived_types"
+for name in polymorphic_dispatch proc_pointer_comp proc_pointer_pass \
+            private_member iso_env_type
+do
+    python -m numpy.f2py -c "$cases/$name.f90" -m "$name" \
+        --backend meson --build-dir "build-$name"
+done
+#+end_src
+
+The argument to [[https://numpy.org/doc/stable/f2py/usage.html][~--build-dir~]]
+is useful here.
+I want the wrappers as well as the extension.
+
+*** Keeping track of the type
+
+While parsing ~class(shape)~ I would like to reuse the code for ~type(shape)~.
+If I simply replace ~class~ with ~type~ I have lost the one bit of information I
+am interested in.
+In [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/crackfortran.py][~crackfortran.py~]]
+I keep ~polymorphic~ in the list of attributes of the argument.
+
+Let's start at the Python end of the call.
+Have a look at ~build-polymorphic_dispatch/polymorphic_dispatchmodule.c~.
+
+#+begin_src c
+typedef struct {
+    PyObject_HEAD
+    PyObject *capsule;  /* holds the Fortran object */
+    int type_tag;       /* concrete type, for class(T) dispatch */
+    int kind_value;     /* KIND parameter of a parameterized type */
+} f2py_dt_object;
+#+end_src
+
+~kind_value~ should look familiar from the [[https://rgoswami.me/posts/f2py-parameterized-types/][parameterized derived types]].
+It is ~type_tag~ that is of interest here.
+Each /instance/ carries one.
+In this particular extension ~shape~, ~circle~ and ~rectangle~ get 1, 2 and 3
+respectively[fn:tags].
+
+The following is the conversion of the first argument to ~compute_area~.
+
+#+begin_src c
+f2py_success = f2py_dt_from_pyobj(&s, &s_tag,
+            s_capi, &Pyshape_Type, -1, NULL,
+            "polymorphic_dispatch.poly_dispatch_mod.compute_area() 1st argument (s)");
+#+end_src
+
+The ~-1~ is worth a second look.
+Here is the corresponding bit of ~f2py_dt_from_pyobj~.
+
+#+begin_src c
+    f2py_dt_object *dt = (f2py_dt_object *)obj;
+    if (!PyObject_TypeCheck(obj, type)
+            || (want_tag >= 0 && dt->type_tag != want_tag)) {
+        PyErr_Format(PyExc_TypeError, "%s: expected %s, not %s",
+                     errmess, type->tp_name, Py_TYPE(obj)->tp_name);
+        return 0;
+    }
+#+end_src
+
+The call to [[https://docs.python.org/3.13/c-api/object.html#c.PyObject_TypeCheck][~PyObject_TypeCheck~]]
+also accepts a subtype of ~shape~.
+
+For an argument of ~type(shape)~ I can additionally insist on a particular tag.
+For ~class(shape)~ I have explicitly turned off this second check.
+
+Once I have a valid capsule I can extract the pointer and the tag.
+
+#+begin_src c
+    *ptr = PyCapsule_GetPointer(dt->capsule, PyCapsule_GetName(dt->capsule));
+    if (*ptr == NULL) {
+        return 0;
+    }
+    *tag = dt->type_tag;
+#+end_src
+
+In the handwritten example I passed these around in a ~struct~.
+Here they are separate arguments.
+We get the following call with ~f2py_s_tag~ set to ~s_tag~.
+
+#+begin_src c
+(*f2py_func)(&s,&f2py_s_tag);
+#+end_src
+
+*** Recovering the pointer
+
+The rather long file name to look for in the same directory is
+~polymorphic_dispatch-f2pywrappers2.f90~.
+Here is the wrapper for ~compute_area~, including all three possible types.
+
+#+begin_src f90
+subroutine f2pywrap_poly_dispatch_mod_compute_area (s, f2py_s_tag)
+use iso_c_binding
+use poly_dispatch_mod, only : compute_area
+use poly_dispatch_mod, only : circle, rectangle, shape
+type(c_ptr) s
+integer f2py_s_tag
+type(shape), pointer :: f2py_s_1
+type(circle), pointer :: f2py_s_2
+type(rectangle), pointer :: f2py_s_3
+select case (f2py_s_tag)
+case (1)
+  call c_f_pointer(s, f2py_s_1)
+  call compute_area(f2py_s_1)
+case (2)
+  call c_f_pointer(s, f2py_s_2)
+  call compute_area(f2py_s_2)
+case (3)
+  call c_f_pointer(s, f2py_s_3)
+  call compute_area(f2py_s_3)
+end select
+end subroutine f2pywrap_poly_dispatch_mod_compute_area
+#+end_src
+
+We have a regular Fortran subroutine.
+Compare the arguments here with the ~value~ attribute on the ~bind(c)~ function
+~measure~ above.
+In particular we passed ~&s~ from C. The code generating the ~select case~
+constructs is in [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/_dt_routines.py][~_dt_select~]].
+
+#+begin_src dot :exports none :file images/f2py_dispatch_blog.png :cmdline -Kdot -Tpng -Gdpi=165
+digraph dispatch {
+  graph [pad=0.18, bgcolor="#FAF8F1", ranksep="0.32"];
+  fontname="DejaVu Sans"; fontsize=12;
+  node [fontname="DejaVu Sans", fontsize=12, shape=box, margin="0.18,0.12", style="filled,rounded", fillcolor=white, color="#004D40"];
+  edge [fontname="DejaVu Sans", fontsize=11, color="#004D40"];
+  py [label="m.compute_area(c)", fillcolor="#004D40", fontcolor=white];
+  object [label="c = m.circle(radius=5.)\nCapsule and tag 2"];
+  select [label="select case (f2py_s_tag)", fillcolor="#F1DB4B"];
+  base [label="1\n type(shape)"];
+  circle [label="2\n type(circle)", fillcolor="#004D40", fontcolor=white];
+  rect [label="3\n type(rectangle)"];
+  call [label="call c_f_pointer(s, f2py_s_2)\ncall compute_area(f2py_s_2)"];
+  test [label="select type (s)\ntype is (circle)", fillcolor="#F1DB4B"];
+  area [label="s%area = 3.14159265 * s%radius * s%radius"];
+  object -> py -> select;
+  select -> base [style=dashed];
+  select -> circle [penwidth=2];
+  select -> rect [style=dashed];
+  circle -> call [penwidth=2];
+  call -> test -> area;
+}
+#+end_src
+
+#+CAPTION: What happens to ~m.compute_area(c)~ for a circle.
+#+attr_html: :alt Tag 2 selects a pointer to the circle. Passing it to compute_area makes SELECT TYPE take the circle branch.
+[[file:images/f2py_dispatch_blog.png]]
+
+*** Trying it out
+
+#+begin_src python
+>>> import polymorphic_dispatch as m
+>>> c = m.circle(radius=5.)
+>>> r = m.rectangle(width=3., height=4.)
+>>> s = m.shape(area=7.)
+>>> isinstance(c, m.shape), c.area
+(True, 0.0)
+>>> for obj in (c, r, s):
+...     m.compute_area(obj)
+...     print(m.get_area(obj))
+...
+78.5398178100586
+12.0
+7.0
+#+end_src
+
+I rather like the last result.
+The value seven has absolutely nothing to do with the area of any of the
+figures.
+It is the value I put into the parent, which is precisely what I expect to get
+back from the default case.
+As for the last few digits of the first result, converting a single precision
+number to a Python ~float~ is a little late in the day to recover the precision
+we lost in Fortran.
+
+#+begin_src python
+>>> m.get_area(1.0)
+Traceback (most recent call last):
+    ...
+TypeError: polymorphic_dispatch.poly_dispatch_mod.get_area() 1st argument (s): expected f2py.shape, not float
+#+end_src
+
+An exercise for the reader.
+If I write another Fortran module which extends ~shape~ by a ~triangle~, where
+in the wrapper above would I put it?
+I have to generate the wrapper with that type in hand.
+This example deals with a scalar ~class(shape), intent(inout)~ dummy.
+A polymorphic ~allocatable~ or ~pointer~ dummy has additional requirements on
+the actual argument (F2018 15.5.2.5).
+
+** A pointer to a procedure
+
+What if I want two instances of the /same/ type to do different things?
+Consider this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/proc_pointer_comp.f90][~proc_pointer_comp.f90~]].
+
+#+begin_src f90
+  abstract interface
+    function real_unary_func(x) result(y)
+      real, intent(in) :: x
+      real :: y
+    end function real_unary_func
+  end interface
+
+  type :: with_proc_ptr
+    integer :: id = 0
+    procedure(real_unary_func), pointer, nopass :: func => null()
+  end type with_proc_ptr
+#+end_src
+
+It is worth paying attention to the conspicuous absence of a ~contains~ in the
+definition of ~with_proc_ptr~.
+~func~ is a /component/ (F2018 7.5.4.1, R741 and R742).
+Each instance has its own ~func~.
+
+In this module I have the option of squaring a number or doubling it.
+To square it I would do the following.
+
+#+begin_src f90
+  subroutine set_func_square(obj)
+    type(with_proc_ptr), intent(inout) :: obj
+    obj%func => square_func
+  end subroutine set_func_square
+#+end_src
+
+The module also provides a perfectly ordinary function which calls whatever
+~func~ points at.
+
+#+begin_src f90
+  function apply_func(obj, x) result(y)
+    type(with_proc_ptr), intent(in) :: obj
+    real, intent(in) :: x
+    real :: y
+    if (associated(obj%func)) then
+      y = obj%func(x)
+    else
+      y = 0.0
+    end if
+  end function apply_func
+#+end_src
+
+*** What should ~obj.func(3.)~ return?
+
+Given the above I am reasonably certain I know what ~apply_func(obj, 3.)~ should
+return for a freshly constructed ~obj~.
+But where, in the declaration of ~func~, have I said anything about returning
+zero?
+
+For this I need a second return value.
+The following is from
+~build-proc_pointer_comp/proc_pointer_comp-f2pywrappers2.f90~.
+I have joined the continuation line.
+
+#+begin_src f90
+  subroutine f2py_call_with_proc_ptr_func(self_ptr, f2py_ok, x, f2py_result) bind(c)
+    use iso_c_binding
+    type(c_ptr), value :: self_ptr
+    integer(c_int), intent(out) :: f2py_ok
+    real(c_float), value :: x
+    real(c_float), intent(out) :: f2py_result
+    type(with_proc_ptr), pointer :: self
+    call c_f_pointer(self_ptr, self)
+    f2py_ok = 0
+    if (.not. associated(self%func)) return
+    f2py_ok = 1
+    f2py_result = self%func(x)
+  end subroutine f2py_call_with_proc_ptr_func
+#+end_src
+
+The test for association is on the Fortran end.
+All the C code has to do is check ~ok~ /before/ making a Python ~float~ of
+~result~.
+Here is the end of ~Pywith_proc_ptr_method_func~ in ~proc_pointer_compmodule.c~.
+
+#+begin_src c
+    f2py_call_with_proc_ptr_func(ptr, &ok, x, &result);
+    if (!ok) {
+        PyErr_SetString(PyExc_TypeError,
+                        "procedure pointer component func of "
+                        "with_proc_ptr is not associated");
+        return NULL;
+    }
+    return PyFloat_FromDouble((double)result);
+#+end_src
+
+The relevant bits of the generator are ~_scan_proc_pointer_components~,
+~_gen_proc_pointer_fortran_wrappers~ and ~_gen_proc_pointer_c_methods~ in [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/_dt_routines.py][~_dt_routines.py~]].
+
+#+begin_src python
+>>> import proc_pointer_comp as p
+>>> obj = p.with_proc_ptr(id=1)
+>>> p.apply_func(obj, 3.)
+0.0
+>>> obj.func(3.)
+Traceback (most recent call last):
+    ...
+TypeError: procedure pointer component func of with_proc_ptr is not associated
+>>> p.set_func_square(obj)
+>>> obj.func(3.)
+9.0
+>>> p.set_func_double(obj)
+>>> obj.func(x=3.)
+6.0
+#+end_src
+
+I picked three for a reason[fn:twice].
+Also, the two assignments are made /in Fortran/.
+I haven't provided a way of assigning a Python callable to ~obj.func~.
+
+*** Passing the object
+
+In the above I have rather conveniently specified ~nopass~.
+Consider instead this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/proc_pointer_pass.f90][~proc_pointer_pass.f90~]].
+
+#+begin_src f90
+  type :: counter
+    integer :: n = 0
+    procedure(step_iface), pointer :: step
+    procedure(check_iface), pointer, nopass :: check => null()
+  end type counter
+
+  type, extends(counter) :: named_counter
+    integer :: id = 0
+  end type named_counter
+#+end_src
+
+The interface for ~step~ has two arguments.
+
+#+begin_src f90
+    subroutine step_iface(self, k)
+      import :: counter
+      class(counter), intent(inout) :: self
+      integer, intent(in) :: k
+    end subroutine step_iface
+#+end_src
+
+In the absence of either ~pass~ or ~nopass~ the first dummy is the passed-object
+dummy argument (F2018 7.5.4.5).
+The Fortran call is therefore ~call c%step(3)~.
+I don't need to pass ~c~ a second time from Python.
+
+Have another look at the declarations of ~step~ and ~check~.
+I have given ~check~ a default initialization and left ~step~ alone.
+Testing ~associated~ on a pointer with undefined association status is an error
+(F2018 16.9.16).
+Hence the following two lines in the generated constructor for ~named_counter~.
+
+#+begin_src f90
+allocate(obj)
+nullify(obj%step)
+#+end_src
+
+~arm~ associates both pointers.
+~add~ increments ~n~ and ~positive~ tests a flag and the sign of its second
+argument.
+
+#+begin_src f90
+  subroutine arm(c)
+    class(counter), intent(inout) :: c
+    c%step => add
+    c%check => positive
+  end subroutine arm
+#+end_src
+
+#+begin_src python
+>>> import proc_pointer_pass as pp
+>>> c = pp.named_counter(id=7)
+>>> c.step(1)
+Traceback (most recent call last):
+    ...
+TypeError: procedure pointer component step of named_counter is not associated
+>>> pp.arm(c)
+>>> c.step(3)
+>>> print(c.id, c.n, c.check(True, 1.), c.check(False, 1.))
+7 3 1 0
+#+end_src
+
+We have managed to get back to the first example as well.
+~arm~ takes a ~class(counter)~ argument and I have given it a ~named_counter~.
+
+** Two odds and ends
+
+*** Getting at a private component
+
+It is quite possible to get at the value of a private component from Python.
+Take the following type in [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/private_member.f90][~private_member.f90~]].
+
+#+begin_src f90
+  type :: with_private
+    private
+    integer :: hidden_x = 0
+    real    :: hidden_y = 0.0
+    integer, public :: visible_z = 42
+  end type with_private
+#+end_src
+
+A ~private~ statement in the type definition changes the default accessibility
+of the components (F2018 7.5.4.8).
+I can generate a getter for ~visible_z~.
+Attempting to read ~obj%hidden_x~ from a wrapper outside the module is going to
+upset the compiler.
+
+I can quite happily read and write both components from within
+~private_member_mod~ though.
+Which is precisely what the two module procedures ~get_hidden~ and ~set_hidden~
+do.
+
+#+begin_src python
+>>> import private_member as access
+>>> a = access.with_private()
+>>> access.set_hidden(a, 3, 1.5)
+>>> hasattr(a, "hidden_x"), hasattr(a, "hidden_y")
+(False, False)
+>>> a.visible_z, access.get_hidden(a)
+(42, (3, 1.5))
+#+end_src
+
+For the heck of it, make ~visible_z~ private as well.
+I would still like to be able to construct ~a~ and pass it to ~get_hidden~.
+
+*** How big is an integer?
+
+So far the largest value I have put in any of the integer components is 42.
+I could have got away with a single byte.
+From [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/iso_env_type.f90][~iso_env_type.f90~]]
+we have
+
+#+begin_src f90
+  use iso_fortran_env, only: int32, int64, real64
+  implicit none
+
+  type :: precise_point
+    integer(int32) :: id
+    real(real64) :: x, y, z
+  end type precise_point
+
+  type :: big_counter
+    integer(int64) :: count = 0
+  end type big_counter
+#+end_src
+
+Support for parsing ~iso_fortran_env~ is also in [[https://github.com/numpy/numpy/pull/28574][upstream NumPy]].
+The bit of interest to me here is the C type of the /accessor/ for the
+component.
+~real64~ names a kind with a storage size of 64 bits, when one is available
+(F2018 16.10.2.25).
+The value of the kind parameter needn't be 64.
+Or, for that matter, 8.
+
+On this machine the following declarations turn up in ~iso_env_typemodule.c~.
+
+#+begin_src c
+extern int f2py_get_precise_point_id(void *);
+extern double f2py_get_precise_point_x(void *);
+extern long long f2py_get_big_counter_count(void *);
+#+end_src
+
+For the point I have settled for a Pythagorean triple.
+For the counter I would like to get back a number which won't fit in a 32-bit
+integer.
+
+#+begin_src python
+>>> import iso_env_type as env
+>>> a, b = env.precise_point(), env.precise_point()
+>>> env.set_point(a, 1, 0., 0., 0.)
+>>> env.set_point(b, 2, 3., 4., 0.)
+>>> env.point_distance(a, b)
+5.0
+>>> env.big_counter(count=2**40).count
+1099511627776
+#+end_src
+
+** Conclusions
+
+I had set out to get the area of a circle.
+In the process I have had to keep track of three fairly different things.
+
+| Fortran expression   | What I need to know in the wrapper                           |
+|----------------------+-------------------------------------------------------------|
+| ~compute_area(c)~    | Which type of pointer to associate with the address of ~c~   |
+| ~obj%func(3.)~       | Whether the procedure pointer is associated                  |
+| ~call c%step(3)~     | Which argument the object supplies                           |
+
+As an aside, I can get the right answer to the first question and still end up
+with zero.
+All I have to do is pass ~c%shape~.
+
+[fn:dimensions] Two should suffice.
+                I have spent quite enough time trying to [[https://rgoswami.me/posts/neb-visualizations/][get things down to two dimensions]].
+[fn:standard] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]]
+              throughout.
+[fn:tags] The numbers are local to the generated code.
+          Even the two examples on this page disagree on the number for a
+          circle.
+[fn:twice] I leave it to the reader to try two.
