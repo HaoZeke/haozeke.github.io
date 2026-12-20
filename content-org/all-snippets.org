@@ -1259,31 +1259,71 @@ CLOSED: [2025-07-26 Sat 19:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-unmerged-cycle
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-To open the first unmerged file in ~emacsclient~
+During a rebase I often only want the first of the unmerged files.
+From the top of the repository, in ~bash~
+
 #+begin_src bash
-emacsclient -n $(git diff --name-only --diff-filter=U | head -n 1)
+if IFS= read -r -d '' path < <(git diff --name-only --diff-filter=U -z)
+then
+    emacsclient -n -- "$path"
+fi
 #+end_src
+
 or in ~nushell~
+
 #+begin_src nu
-git diff --name-only --diff-filter=U | lines | first | each { |it| emacsclient -n $it }
+(^git diff --name-only --diff-filter=U -z
+ | split row "\u{0}"
+ | where {|path| $path != ""}
+ | first 1
+ | each {|path| ^emacsclient -n -- $path })
 #+end_src
+
+~U~ is for [[https://git-scm.com/docs/git-diff][unmerged]]. The list changes when I stage the file. Run the
+same thing again to get the next one. With no conflicts there is nothing
+to open.
+
+The slightly long winded business with ~-z~ is for filenames containing
+spaces [fn:: Or, for that matter, a newline.].
 ** DONE Search and merge with ~git~ filtered repositories :git:cmdline:
 CLOSED: [2025-09-04 Thu 02:10]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-filter-cherry-pick
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Since the commit hashes are altered, checking old pull requests for commits to cherry pick will not work. However the new start and end hashes can be found with:
+My usual source for a commit to cherry-pick is the pull request. This is
+of limited utility once I have [[https://rgoswami.me/snippets/git-subrepo-josh-filter/][filtered the repository]], since the hash in
+the pull request belongs to the other history.
+
+Say the branch I have filtered is called ~filtered~, and I want the
+commits from /parse the input/ through /write the output/, inclusive.
+
 #+begin_src bash
-git rev-parse --short :/"header or other commit message text"
+first=$(git rev-parse --verify 'filtered^{/parse the input}')
+last=$(git rev-parse --verify 'filtered^{/write the output}')
+git log --oneline --reverse "$first^..$last"
 #+end_src
-Followed by the standard:
+
+~:/parse the input~ searches from all the refs. I happen to have /both/
+copies of the commit locally, so I want the [[https://git-scm.com/docs/gitrevisions][one reachable from]] ~filtered~.
+The search is by regular expression and picks the most recent match.
+In the example ~git log~ gives me /parse the input/, /check the values/
+and /write the output/.
+
+In this case the history is linear and the first commit has a parent.
+Having ascertained that the list is the one I want, on the branch I want
+the changes on,
+
 #+begin_src bash
-git cherry-pick $SHA_START^..$SHA_END
+git cherry-pick "$first^..$last"
 #+end_src
+
+Leaving out the caret drops the first of the commits.
 ** TODO GDB Tips
 *** Introduction
    In GDB, you can save the breakpoints to a file and then later load them back into another debugging session. This can be very useful if you have a set of breakpoints that you use frequently.
@@ -1491,30 +1531,51 @@ CLOSED: [2025-08-12 Tue 03:28]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-subrepo-josh-filter
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-To initialize (with ~single~ to get a clean history in the current repository):
+I would like to have a copy of ~eOn~ under ~subrepos/eOn~, make changes
+there and be able to send just those changes back to my fork. I have used
+~doCIdimer~ for the branch on the fork in this example. Substitute the
+branch you are working on.
+
 #+begin_src bash
-➜ git remote add hzeon git@github.com:HaoZeke/eOn
-➜ git fetch hzeon doCIdimer
-  josh-filter ':prefix=subrepos/eOn' FETCH_HEAD --single
-  git merge --allow-unrelated FILTERED_HEAD
+git remote add hzeon git@github.com:HaoZeke/eOn
+git fetch hzeon doCIdimer
+josh-filter ':prefix=subrepos/eOn' FETCH_HEAD
+git merge --allow-unrelated-histories --no-edit FILTERED_HEAD
 #+end_src
-Changes can be made within the sub-repo.
+
+The temptation here is to use ~--single~ to get a nice clean history. For
+the trip back I would quite like the history. In particular, the following
+fairly momentous change
+
 #+begin_src bash
 echo "blah" > subrepos/eOn/blah
 git add subrepos/eOn/blah
-git commit -m "blah"
+git commit -m "docs: add a file under eOn"
 #+end_src
-When changes are to be pushed back upstream / to another branch..
+
+ought to give me a commit adding the file ~blah~ at the top level of
+~eOn~.
+
 #+begin_src bash
 git fetch hzeon doCIdimer
-josh-filter ':/subrepos/eOn' HEAD --update FILTERED_HEAD
-git push hzeon FILTERED_HEAD:refs/heads/dotry
+josh-filter ':/subrepos/eOn' HEAD
+git log --oneline FETCH_HEAD..FILTERED_HEAD
+git diff --stat FETCH_HEAD FILTERED_HEAD
+git merge-base --is-ancestor FETCH_HEAD FILTERED_HEAD &&
+    git push --dry-run hzeon FILTERED_HEAD:refs/heads/dotry
 #+end_src
-Which works since ~josh-filter~ allows for inverse operations and generates
-commits reproducibly. Personally I find this easier to grok than the many
-thousands of ~bash~ which makes up ~git-subrepo~ but this is debatable.
+
+The two [[https://josh-project.dev/docs/][filters]] add and strip the prefix respectively. ~FETCH_HEAD~ refers
+to the branch I fetched, ~FILTERED_HEAD~ to the result of running
+~josh-filter~. In this example the log has one entry and the diffstat has
+one insertion in ~blah~. If the original tip is an ancestor and the change
+is the one I want on ~dotry~, I drop ~--dry-run~.
+
+Personally I find this easier to grok than the many thousands of lines of
+~bash~ which make up ~git-subrepo~ but this is debatable.
 ** DONE Caching and accelerating ~meson~ builds :cmdline:build:meson:
 CLOSED: [2025-08-06 Wed 16:30]
 :PROPERTIES:
@@ -1718,32 +1779,48 @@ CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-shebang-ghcoauth
 :EXPORT_FILE_NAME: index
+:EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Seth Larson has a nice [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on handling co-authors on Github without
+Seth Larson has a nice [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on handling co-authors on GitHub without
 public emails, basically using ~jq~ to generate the ~noreply~ email address.
 
 For systems without ~jq~ or administrative access, augmenting this with ~pixi~
-as the [[https://en.wikipedia.org/wiki/Shebang_(Unix)][shebang]] works well [fn:: now managed by ~chezmoi~ within [[https://rgoswami.me/posts/mig-dots-chezmoi/][my Dotfiles]]]:
+in the [[https://github.com/awesomebytes/pixibang][shebang]] works well [fn:: I manage ~ghcoauthby~ with ~chezmoi~ as part of
+[[https://rgoswami.me/posts/mig-dots-chezmoi/][my dotfiles]].]. I have assumed ~curl~ and ~bash~ are available.
+
 #+begin_src bash
 #!/usr/bin/env -S pixi exec --spec jq -- bash
+set -euo pipefail
 
-# From https://sethmlarson.dev/easy-github-co-authored-by
-# xref: https://github.com/awesomebytes/pixibang
-
-login="$@"
-read id display_name < <(echo $(curl -s "https://api.github.com/users/$login" | jq -r '.id, .name'))
-echo "Co-authored-by: $display_name <$id+$login@users.noreply.github.com>"
+login=${1:?Usage: ghcoauthby USERNAME}
+curl -fsSL "https://api.github.com/users/$login" |
+    jq -er '
+      select(.type == "User" and .id and .login)
+      | (.name // .login | gsub("[\\r\\n<>]"; " ")) as $name
+      | "Co-authored-by: \($name) <\(.id)+\(.login)@users.noreply.github.com>"
+    '
 #+end_src
 
-Which works as expected:
-#+begin_src bash
-ghcoauthby HaoZeke
+For example, with the above saved as ~ghcoauthby~ and made executable,
+
+#+begin_src console
+$ ghcoauthby HaoZeke
 Co-authored-by: Rohit Goswami <4336207+HaoZeke@users.noreply.github.com>
-# more practically
-git commit -m 'feat(mta): add amazing thing' \
-    --trailer '$(coauthoredby HaoZeke)'
 #+end_src
+
+or, more practically, with the changes staged,
+
+#+begin_src bash
+trailer=$(ghcoauthby HaoZeke) &&
+    git commit -m 'docs: add the trailer' --trailer "$trailer"
+#+end_src
+
+I do need the double quotes here. Single quotes around ~$(ghcoauthby HaoZeke)~
+make for a rather unhelpful co-author.
+
+Check the [[https://docs.github.com/en/account-and-profile/reference/email-addresses-reference][address]] with the co-author. Some of the older accounts have
+~USERNAME@users.noreply.github.com~ without the numeric prefix.
 ** DONE Notify on ~pdf~ compilation :tex:orgmode:cmdline:
 CLOSED: [2025-10-04 Sat 01:52]
 :PROPERTIES:
