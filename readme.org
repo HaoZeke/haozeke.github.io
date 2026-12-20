@@ -1,68 +1,122 @@
 * About
-- This is a standard landing page and blog for my miscellaneous thoughts and essentially links out to all my other work.
-- The theme is based off this [[https://themes.gohugo.io//theme/hugo-theme-hello-friend-ng/][theme]]
-- The rest of the site is configured to work well with doom-emacs, so it uses ~ox-hugo~
-* Running Locally
-This site uses modular Hugo themes so:
+- Personal site, blog, snippets, and package catalog at [[https://rgoswami.me][rgoswami.me]].
+- The theme lives in the [[file:themes/hello-friend-ng-hz/README.md][hello-friend-ng-hz]] submodule (based on [[https://themes.gohugo.io//theme/hugo-theme-hello-friend-ng/][hello-friend-ng]]).
+- Articles and snippets live as Org files under ~content-org/~ and export to ~content/~ via ~ox-hugo~ ([[file:setup/setup-ox-hugo.el][setup-ox-hugo.el]] and [[file:scripts/mkMD.sh][mkMD.sh]]).
+
+* Toolchain and setup
+Fetch the theme submodules first:
 #+begin_src bash
 git submodule update --init
 #+end_src
-After the dependencies are set up below the site can be built and served with ~rake~ tasks. [[https://gohugo.io/getting-started/installing/][Hugo]] is also expected.
+
+[[file:pixi.toml][pixi.toml]] pins the build toolchain used in [[file:.github/workflows/site_builder.yml][CI]]: Hugo (~0.148.x~), Emacs (~30.x~), Pandoc (~3.6+~), Ruby (~3.4+~), Node.js (~22.13.x~), Python (~3.13.x~), ~uv~, ~git~, ~curl~, and ~panflute~.
+Install the Node and Ruby dependencies inside the Pixi environment:
 #+begin_src bash
-$ rake --tasks
-rake clean            # Clean the generated content
-rake getPandoc        # Install pandoc
-rake hugoBuild        # Build site with Hugo
-rake hugoServe[port]  # Serve site with Hugo
-rake md               # Orgmode to markdown with Emacs
+pixi run setup
+# equivalent to:
+pixi run npm ci && pixi run bundle install
 #+end_src
-** With Nix
-Enter the shell with ~nix-shell~ and use a ~rake~ task!
-*** Updating Expressions
-This typically involves the following:
-#+begin_src conf
-# Optional, in ~/.config/nix/nix.conf or darwin-configuration.nix
-  nix.package = pkgs.nixUnstable;
-  nix.extraOptions = ''
-    experimental-features = nix-command flakes
-  '';
-#+end_src
-Updating the ruby packages:
+
+The publication workflow also expects these system tools on ~PATH~:
+- *Dart Sass* (~sass~ / ~dart-sass~) -- required by Hugo to compile ~themes/hello-friend-ng-hz/assets/scss/main.scss~ (~transpiler = "dartsass"~).
+- *Graphviz* (~dot~) and *DejaVu Sans* (~fonts-dejavu-core~) -- required by [[file:lib/article_figures.rb][lib/article_figures.rb]] during Org export (~pixi run org~) and ~pixi run test-post-pdf~ to render DOT blocks to SVGs.
+- *Chromium* (optional for preview) -- needed for per-page PDF export (~rake postPdf~) and Playwright layout checks (~scripts/check_layout.py~). PDF generation skips cleanly if Chromium is missing or ~POST_PDF_SKIP=1~ is set.
+- *Snapper* (~snapper~ 0.12.0, optional locally) -- checks semantic line breaks in tracked ~content-org/*.org~ files using [[file:.snapperrc.toml][.snapperrc.toml]].
+- *Rust* (~wasm32-unknown-unknown~ target) and *wasm-pack* (optional locally) -- builds the pinned Snapper WebAssembly formatter into ~static/snapper-wasm/~ for reading mode.
+
+* Export, preview and build
+Org sources are not tracked in ~content/~, so a fresh checkout exports them first.
+
 #+begin_src bash
-# Wit nix shell (v2.4 and up)
-nix shell nixpkgs#bundix -c bundix -l
-# Without
-nix-shell -p bundix --run "bundix -l"
+pixi run org      # bundle exec rake md: export Org files and prepare figures
+pixi run preview  # export Org files, then serve a local Hugo preview on port 1313
+pixi run serve    # serve already-exported content/ on port 1313 without re-exporting
 #+end_src
-Similarly, the ~node~ packages are to be generated with:
+
+Both ~preview~ and ~serve~ pass ~--buildDrafts --buildFuture --enableGitInfo --navigateToChanged~ so draft inspection and ~:git~ lastmod timestamps match publication (~bundle exec rake hugoServe~ runs the same preview on ~127.0.0.1:1313~ and accepts a custom port as ~rake hugoServe[1337]~).
+
+To build the pinned Snapper WebAssembly formatter (as CI does before Hugo):
 #+begin_src bash
-nix shell nixpkgs#nodePackages.node2nix -c node2nix -c node.nix
+pixi run snapper-wasm
+# bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm
 #+end_src
-With the updates done globally:
+During ~hugo server~, the browser loads ~/snapper-wasm/snapper_fmt.js~ on demand for paragraphs without precomputed offsets; without it, the reading toggle still works on paragraphs already broken one sentence per line.
+
+For a production build matching CI:
 #+begin_src bash
-npm install -g npm-check-updates
-ncu -u # Might break!
+pixi run build            # HUGO_ENVIRONMENT=production bundle exec rake hugoBuild
+pixi run prepare-reading  # node scripts/prepare-reading.mjs public (needs static/snapper-wasm)
 #+end_src
-** Without Nix
-*** Conda Environments
-Most of the dependencies can be setup via ~micromamba~ or another equivalent. The exceptions are:
-- Hugo (the [[https://github.com/gohugoio/hugo/releases][extended release]])
-- Dart Sass
-- Emacs (28.2)
-*** Ruby
-Track the ruby dependencies with ~rbenv~ and ~ruby-build~:
+~rake hugoBuild~ runs ~md~, ~postPdf~ (restoring ~post-pdfs~, exporting public write-access counts, and rendering changed light/dark PDFs), ~postPdfMintLinks~ (skipped unless ~ANTICS_API_KEY~ is set), and ~hugo --minify --enableGitInfo --gc --buildFuture --cacheDir $(pwd)/cacheDir/images~.
+Pass ~POST_PDF_SKIP=1 pixi run build~ to build ~public/~ without running Chromium.
+Per-page PDF tasks (~post-pdf~, ~post-pdf-force~, ~post-pdf-restore~, ~post-pdf-publish~) are documented in [[file:lib/post_pdf/README.md][lib/post_pdf/README.md]], and packages catalog tasks (~check-packages~, ~scan-packages~, ~refresh-packages~) in [[file:scripts/refresh_packages_catalog.md][scripts/refresh_packages_catalog.md]].
+Run ~pixi run bundle exec rake clean~ to remove ~public/~ and generated ~content/~.
+
+* Checks before publication
+Every check below mirrors [[file:.github/workflows/site_builder.yml][.github/workflows/site_builder.yml]] (plus the Chromium layout check in [[file:scripts/check_layout.py][scripts/check_layout.py]]).
+
+1. Semantic line breaks in tracked Org sources (configured in [[file:.snapperrc.toml][.snapperrc.toml]]):
+   #+begin_src bash
+   pixi run check-snapper
+   # git ls-files -z 'content-org/*.org' | xargs -0 snapper --check
+   #+end_src
+
+2. Source code links, pinned revisions, and rendered checkout panels:
+   #+begin_src bash
+   pixi run check-code
+   # uv run --no-project python -m unittest tests.test_post_code -v
+   # uv run --no-project python scripts/check_post_code.py --check-remote \
+   #   --checkout https://github.com/HaoZeke/haozeke.github.io .
+
+   pixi run check-code-site
+   # uv run --no-project python scripts/check_post_code.py --site public
+   #+end_src
+
+3. Figure export and PDF template unit tests (needs Graphviz ~dot~, no Chromium):
+   #+begin_src bash
+   pixi run test-post-pdf
+   # bundle exec rake test_post_pdf
+   #+end_src
+
+4. Packages catalog schema and registry host checks (offline):
+   #+begin_src bash
+   pixi run check-packages
+   #+end_src
+
+5. Reading-mode and site-checker unit tests, followed by paragraph offset annotation:
+   #+begin_src bash
+   pixi run test-js          # npm test (node --test tests/*.test.mjs)
+   pixi run prepare-reading  # node scripts/prepare-reading.mjs public
+   #+end_src
+
+6. Rendered HTML, links, anchors, series order, bylines, math, search index, and JSON Feed checks (no live server required):
+   #+begin_src bash
+   pixi run check-site
+   # node scripts/check-site.mjs public
+   #+end_src
+
+7. Archive typography, column alignment, code links, theme toggle, and footer hit-area measurements in Chromium (with and without JavaScript, across widths 320 to 1545):
+   #+begin_src bash
+   pixi run check-layout
+   # uv run scripts/check_layout.py --root public
+   # Optional flags: --url https://rgoswami.me | --screenshots /tmp/layout
+   #+end_src
+
+After building ~public/~, run the full Pixi-contained check suite with:
 #+begin_src bash
-git clone https://github.com/rbenv/rbenv.git ~/.rbenv
-cd ~/.rbenv && src/configure && make -C src
-echo 'export PATH="$HOME/.rbenv/bin:$PATH"' >> ~/.zshrc
+pixi run check
 #+end_src
-Then use them:
-#+begin_src bash
-rbenv install 3.2.2
-eval "$(rbenv init -)"
-gem install bundler
-bundle
-#+end_src
+This runs ~check-code~, ~check-packages~, ~test-post-pdf~, ~test-js~, ~check-code-site~, and ~check-site~ in order. Run ~pixi run check-snapper~ when ~snapper~ is installed and ~pixi run check-layout~ when Chromium is available.
+
+* Figures and classes
+Figure handling is shared between the site theme ([[file:themes/hello-friend-ng-hz/README.md][theme README]], ~_figures.scss~), Org post-processing ([[file:lib/article_figures.rb][lib/article_figures.rb]]), and per-page PDF export ([[file:lib/post_pdf/markdown.rb][lib/post_pdf/markdown.rb]]).
+
+- ~diagram~ (Graphviz DOT and theme-aware SVGs) :: Any Org source block of the form ~#+begin_src dot :file images/<name>.png :exports none~ is detected during ~rake md~. ~ArticleFigures.prepare~ normalizes ~fontname~ to ~DejaVu Sans~, renders the DOT source through ~dot -Tsvg~, injects [[file:assets/figures/diagram.css][assets/figures/diagram.css]] (which adapts strokes and fills via ~prefers-color-scheme: dark~), writes ~/ox-hugo/<name>.<hash>.svg~ under ~static/~, rewrites the figure's ~src~ to that SVG, sets ~width~ and ~height~, and assigns ~class="diagram"~. The original PNG stays at its URL for social cards. Both web CSS and PDF CSS toggle ~color-scheme: light~ / ~dark~ on ~figure.diagram img~ so the embedded SVG tracks the active theme. DOT blocks using ~:exports code~ stay as code listings, and duplicate DOT output basenames raise an error.
+- ~plot~ (data plots on white paper) :: Mark in Org with ~#+ATTR_HTML: :class plot~ (and ~:alt ...~). ~ArticleFigures.prepare~ also assigns ~class="plot"~ automatically for images under ~/islr/~ and pages whose filename starts with ~sr2-ch~. In dark mode (web and PDF), the SVG filter ~#plot-ink~ ([[file:themes/hello-friend-ng-hz/assets/figures/plot-ink.svg][plot-ink.svg]]) inverts neutral paper, axes, and grid ink while keeping coloured data series intact (disabled under ~forced-colors: active~). ~ArticleFigures.prepare~ adds ~link="<src>"~ when missing so clicking opens the original image.
+- ~drawing~ (line art, sketches, keyboard layouts on light paper) :: Mark in Org with ~#+ATTR_HTML: :class drawing~. Dark mode applies ~filter: invert(92%) hue-rotate(180deg)~ (disabled under ~forced-colors: active~), and ~ArticleFigures.prepare~ adds ~link="<src>"~ to open the unmodified image.
+- Default (no class -- photographs, screenshots, and greyscale-encoded plots) :: Leave ~:class~ off photographs, UI screenshots, and plots where grey levels carry the data so no dark-mode filter alters their values.
+
+During ~rake md~, ~ArticleFigures.prepare~ also reads intrinsic ~width~ and ~height~ for local images (~png~, ~jpg~/~jpeg~, ~gif~, ~webp~, and ~svg~) and adds ~loading="lazy"~ to every content image after the first on a page (preserving explicit ~loading~ or size attributes). Every non-decorative image needs non-empty ~alt~ text (~scripts/check-site.mjs~ fails the build otherwise).
 
 * Code for a post
 

@@ -84,9 +84,11 @@ function sameAuthors(authors, names) {
     authors.every((author, i) => author?.name === names[i]);
 }
 
+const labelable = new Set(["button", "input", "meter", "output", "progress", "select", "textarea"]);
+
 function inspect(doc, name, report, fragment = false) {
-  const ids = new Set(), refs = [], parts = [], positions = new Map(), topics = new Map();
-  const readingLists = new Map(), rows = [];
+  const ids = new Set(), byId = new Map(), refs = [], parts = [], positions = new Map(), topics = new Map();
+  const readingLists = new Map(), rows = [], checkboxes = [], labelsFor = new Set(), wrapped = new Set();
   let hasCheckout = false;
   const archive = /^\/series\/[^/]+\/$/.test(name);
   let main = 0, headings = 0, title = "";
@@ -96,7 +98,18 @@ function inspect(doc, name, report, fragment = false) {
     if (id) {
       if (ids.has(id)) report(name, "duplicate #" + id);
       ids.add(id);
+      byId.set(id, el);
     }
+    if (tag === "label" && label(el)) {
+      const target = attr(el, "for");
+      if (target) labelsFor.add(target);
+      else {
+        const control = [...elements(el)].find(node =>
+          labelable.has(node.tagName) && (node.tagName !== "input" || attr(node, "type")?.toLowerCase() !== "hidden"));
+        if (control) wrapped.add(control);
+      }
+    }
+    if (tag === "input" && attr(el, "type")?.toLowerCase() === "checkbox") checkboxes.push(el);
     if (tag === "aside" && id === "article-code" && has(el, "post-code")) hasCheckout = true;
     if (has(el, "archive-entry") || has(el, "series-entry")) rows.push(sourceRow(el, name, report));
     if (tag === "main") main++;
@@ -134,6 +147,14 @@ function inspect(doc, name, report, fragment = false) {
     if (has(el, "article-terms")) {
       for (const a of links(el)) topics.set(attr(a, "href"), label(a));
     }
+  }
+  for (const box of checkboxes) {
+    const id = attr(box, "id");
+    const labelledBy = (attr(box, "aria-labelledby") || "").trim().split(/\s+/).filter(Boolean);
+    const named = Boolean(attr(box, "aria-label")?.trim() || attr(box, "title")?.trim() ||
+      (id && labelsFor.has(id)) || wrapped.has(box) ||
+      labelledBy.some(ref => byId.has(ref) && label(byId.get(ref))));
+    if (!named) report(name, "unlabelled checkbox");
   }
   if (!fragment && (main !== 1 || headings !== 1 || !title)) report(name, "expected one main and one named h1");
   const authors = /^\/(?:posts|snippets)\/[^/]+\/$/.test(name) ? checkAuthors(doc, name, report) : [];
@@ -186,6 +207,40 @@ function checkIndex(index, articles, pages, base, report) {
   for (const path of articles) if (!seen.has(path)) report("index.json", "missing " + path);
 }
 
+function unescapeXml(text) {
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (_, entity) => {
+    if (entity === "amp") return "&";
+    if (entity === "lt") return "<";
+    if (entity === "gt") return ">";
+    if (entity === "quot") return '"';
+    if (entity === "apos") return "'";
+    if (entity.startsWith("#x")) return String.fromCodePoint(parseInt(entity.slice(2), 16));
+    return String.fromCodePoint(parseInt(entity.slice(1), 10));
+  }).trim();
+}
+
+function checkRss(xml, feedPath, articles, pages, base, report) {
+  const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)];
+  if (!items.length) {
+    report(feedPath, "empty RSS feed");
+    return;
+  }
+  for (const [, body] of items) {
+    const linkMatch = body.match(/<link>([\s\S]*?)<\/link>/);
+    if (!linkMatch) {
+      report(feedPath, "missing item link");
+      continue;
+    }
+    const url = new URL(unescapeXml(linkMatch[1]), base);
+    const path = localPath(url);
+    if (url.origin !== base.origin || !articles.has(path)) continue;
+    const creators = [...body.matchAll(/<dc:creator>([\s\S]*?)<\/dc:creator>/g)].map(m => unescapeXml(m[1]));
+    const expected = pages.get(path)?.authors || [];
+    if (!creators.length || creators.length !== expected.length || creators.some((name, i) => name !== expected[i]))
+      report(feedPath + " " + path, "wrong RSS creator");
+  }
+}
+
 export function checkSite(read, exists) {
   const errors = new Set();
   const report = (name, reason) => errors.add(name + ": " + reason);
@@ -234,6 +289,10 @@ export function checkSite(read, exists) {
     if (!sameAuthors(item.authors, pages.get(path)?.authors || [])) report(name, "wrong feed byline");
     const fragment = inspect(parseFragment(item.content_html || ""), name, report, true);
     checkLinks(path, fragment.refs, name);
+  }
+  checkRss(read("/posts/index.xml"), "/posts/index.xml", articles, pages, base, report);
+  for (const extraFeed of ["/snippets/index.xml", "/index.xml"]) {
+    if (exists(extraFeed)) checkRss(read(extraFeed), extraFeed, articles, pages, base, report);
   }
   return { pages: pages.size, articles: articles.size, feed: seen.size, errors: [...errors] };
 }

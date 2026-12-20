@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { annotate } from "../scripts/prepare-reading.mjs";
-import reader from "../themes/hello-friend-ng-hz/assets/js/sembr.js";
+import reader from "../assets/js/sembr.js";
 
 const lineBreaks = text => text.replaceAll(". ", ".\n");
 
@@ -63,4 +63,48 @@ test("the formatter sees the same prose before and after TeX is typeset", () => 
     f(y) &amp;= 2.
   \end{align*}</p></article>`;
   assert.deepEqual(annotate(display, assert.fail), { html: display, count: 0 });
+});
+
+test("footnote markers have identical offsets before and after Littlefoot replacement", () => {
+  const buildTime = {
+    nodeName: "p",
+    childNodes: [
+      { nodeName: "#text", value: "First sentence." },
+      {
+        nodeName: "sup",
+        attrs: [{ name: "id", value: "fnref:10" }],
+        childNodes: [{
+          nodeName: "a",
+          attrs: [{ name: "class", value: "footnote-ref" }],
+          childNodes: [{ nodeName: "#text", value: "10" }],
+        }],
+      },
+      { nodeName: "#text", value: " Second sentence." },
+    ],
+  };
+  const littlefootTime = {
+    nodeName: "p",
+    childNodes: [
+      { nodeName: "#text", value: "First sentence." },
+      {
+        nodeName: "span",
+        attrs: [{ name: "class", value: "littlefoot" }],
+        childNodes: [{
+          nodeName: "button",
+          attrs: [{ name: "class", value: "littlefoot__button" }],
+          childNodes: [{ nodeName: "#text", value: "10" }],
+        }],
+      },
+      { nodeName: "#text", value: " Second sentence." },
+    ],
+  };
+  const before = reader.collect(buildTime);
+  const after = reader.collect(littlefootTime);
+  assert.equal(before.text, after.text);
+  assert.equal(before.text, "First sentence.\ufffc Second sentence.");
+  const splitNote = text => text.replace(/\.(\ufffc)? /g, ".$1\n");
+  const cuts = reader.sentenceBreaks(before.text, splitNote);
+  assert.deepEqual(cuts, [before.text.indexOf(" Second")]);
+  const data = [before.text.length, ...cuts].join(",");
+  assert.deepEqual(reader.preparedBreaks(after.text, data), cuts);
 });

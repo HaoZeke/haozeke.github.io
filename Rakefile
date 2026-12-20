@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "rake"
-require "image_optim"
 
 # Variables
 ORG_FILES = Rake::FileList.new("content-org/**/*.*org") do |fl|
@@ -14,9 +13,6 @@ oxTmp = Dir.pwd + "/.tmp/ox-hugo-dev"
 oxSetup = Dir.pwd + "/setup"
 rgScripts = Dir.pwd + "/scripts"
 
-# Global
-image_optim = ImageOptim.new(skip_missing_workers: true)
-
 # Tasks
 task default: :hugoServe
 
@@ -26,15 +22,11 @@ task :clean do
   rm_rf "content"
 end
 
-desc "Install pandoc"
-task :getPandoc do
-  sh "./scripts/getPandocVersion 2.10.1"
-end
-
 desc "Serve site with Hugo"
 task :hugoServe, [:port] => [:md] do |_t, args|
-  args.with_defaults(port: "1337")
-  sh "hugo server --port #{args.port} --buildDrafts --buildFuture --navigateToChanged"
+  args.with_defaults(port: ENV.fetch("PORT", "1313"))
+  bind = ENV.fetch("HUGO_BIND", "127.0.0.1")
+  sh "hugo server --bind #{bind} --port #{args.port} --buildDrafts --buildFuture --enableGitInfo --navigateToChanged"
 end
 
 desc "Build site with Hugo"
@@ -60,6 +52,8 @@ end
 # rake optImages\[content-org\]
 desc "Optimize images"
 task :optImages, [:sources] do |_t, args|
+  require "image_optim"
+  image_optim = ImageOptim.new(skip_missing_workers: true)
   args.with_defaults(sources: "public")
   image_optim.optimize_images!(Dir.glob("#{args.sources}**/**/*.{png,jpg,jpeg,svg,gif}")) do |unoptimized, optimized|
     puts "Testing #{unoptimized}"
@@ -71,7 +65,7 @@ end
 
 $LOAD_PATH.unshift(File.expand_path("lib", __dir__))
 
-desc "Unit tests for post PDF generator (no chromium)"
+desc "Unit tests for figure export and post PDF generator (no chromium)"
 task :test_post_pdf do
   ruby "-Ilib:test", "test/post_pdf/run.rb"
 end

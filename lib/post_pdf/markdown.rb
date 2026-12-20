@@ -80,11 +80,11 @@ module PostPdf
     end
 
     def normalize_tex(tex)
-      tex.gsub(/\\([_*])/) { Regexp.last_match(1) }
+      tex.gsub(/\\([_*^])/) { Regexp.last_match(1) }
          .gsub(/\\{4}/) { "\\\\" }
          .sub(/\A\\{2}(?=[(\[])/) { "\\" }
          .sub(/\\{2}(?=[)\]]\z)/) { "\\" }
-         .gsub(/\\{2}(?=[,!;:])/) { "\\" }
+         .gsub(/\\{2}(?=[,!;:{}\|])/) { "\\" }
     end
 
     # Expand {{< figure src="..." caption="..." >}} into HTML figures.

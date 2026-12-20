@@ -5,6 +5,10 @@ require "open3"
 
 class TestOrphanBranch < Minitest::Test
   def setup
+    @orig_git_config_global = ENV["GIT_CONFIG_GLOBAL"]
+    @orig_git_config_nosystem = ENV["GIT_CONFIG_NOSYSTEM"]
+    ENV["GIT_CONFIG_GLOBAL"] = File::NULL
+    ENV["GIT_CONFIG_NOSYSTEM"] = "1"
     @bare = Dir.mktmpdir("postpdf-bare")
     @src = Dir.mktmpdir("postpdf-src")
     @restore = Dir.mktmpdir("postpdf-restore")
@@ -16,6 +20,16 @@ class TestOrphanBranch < Minitest::Test
     FileUtils.remove_entry(@bare)
     FileUtils.remove_entry(@src)
     FileUtils.remove_entry(@restore)
+    if @orig_git_config_global.nil?
+      ENV.delete("GIT_CONFIG_GLOBAL")
+    else
+      ENV["GIT_CONFIG_GLOBAL"] = @orig_git_config_global
+    end
+    if @orig_git_config_nosystem.nil?
+      ENV.delete("GIT_CONFIG_NOSYSTEM")
+    else
+      ENV["GIT_CONFIG_NOSYSTEM"] = @orig_git_config_nosystem
+    end
   end
 
   def write_artifacts(dir)

@@ -37,6 +37,9 @@ function site() {
     .map(p => "<url><loc>" + base + p + "</loc></url>").join("") + "</urlset>";
   files["/index.json"] = JSON.stringify(index);
   files["/feed.json"] = JSON.stringify({ items });
+  files["/posts/index.xml"] = '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>' +
+    '<item><title>Chapter 1</title><link>' + base + '/posts/a/</link><dc:creator>Ada</dc:creator></item>' +
+    '</channel></rss>';
   return files;
 }
 
@@ -62,6 +65,8 @@ for (const [description, path, from, to, reason] of [
   ["article type", "/posts/a/", "blogentry", "journal", "article byline"],
   ["metadata", "/posts/a/", '"name":"Ada"', '"name":"Other"', "BlogPosting author"],
   ["feed author", "/feed.json", '"name":"Ada"', '"name":"Other"', "feed byline"],
+  ["rss creator", "/posts/index.xml", "<dc:creator>Ada</dc:creator>", "<dc:creator>Other</dc:creator>", "wrong RSS creator"],
+  ["missing rss creator", "/posts/index.xml", "<dc:creator>Ada</dc:creator>", "", "wrong RSS creator"],
   ["feed image", "/feed.json", 'alt=\\"Plot\\"', "", "missing alt"],
   ["feed order", "/feed.json", "2026-04-02", "2026-01-01", "invalid entry"],
 ]) {
@@ -147,5 +152,28 @@ test("the archive and chapter lists link to the checkout of their own article", 
       assert.ok(invalid.some(e => e.includes("code link count")));
     const wrong = example(code.replace(path, "/snippets/b/"));
     assert.ok(wrong.some(e => e.includes("wrong code link")));
+  }
+});
+
+test("checkboxes require an accessible name", () => {
+  const path = "/posts/a/";
+  for (const valid of [
+    '<label><input type="checkbox"> Posts</label>',
+    '<label for="cb">Filter</label><input id="cb" type="checkbox">',
+    '<input type="checkbox" aria-label="Include snippets">',
+    '<span id="lbl">Notes</span><input type="checkbox" aria-labelledby="lbl">',
+  ]) {
+    const files = site();
+    files[path] += valid;
+    assert.deepEqual(run(files).errors, []);
+  }
+  for (const invalid of [
+    '<li><input disabled="" type="checkbox"> Item</li>',
+    '<input type="checkbox" aria-label="   ">',
+    '<input type="checkbox" aria-labelledby="missing">',
+  ]) {
+    const files = site();
+    files[path] += invalid;
+    assert.ok(run(files).errors.includes(path + ": unlabelled checkbox"));
   }
 });

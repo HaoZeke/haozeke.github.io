@@ -5,11 +5,6 @@ name = "haozeke.github.io"
 platforms = ["linux-64"]
 version = "0.1.0"
 
-[tasks]
-org = "make md"
-build = { cmd = "hugo --minify", depends-on = ["org"] }
-serve = "hugo server -D --bind 0.0.0.0 --port 1313"
-
 [dependencies]
 pandoc = ">=3.6.4,<4"
 nodejs = ">=22.13.0,<22.14"
@@ -24,6 +19,63 @@ uv = ">=0.8.13,<0.9"
 [pypi-dependencies]
 pandoc = ">=2.4, <3"
 panflute = ">=2.3.1"
+
+[tasks.setup]
+cmd = "npm ci && bundle install"
+description = "Install Node and Ruby dependencies"
+
+[tasks.org]
+cmd = "bundle exec rake md"
+description = "Export Org files to Markdown and prepare Graphviz/plot figures"
+
+[tasks.serve]
+cmd = "hugo server --buildDrafts --buildFuture --enableGitInfo --navigateToChanged --bind 0.0.0.0 --port 1313"
+description = "Serve already-exported content with Hugo"
+
+[tasks.preview]
+cmd = "hugo server --buildDrafts --buildFuture --enableGitInfo --navigateToChanged --bind 0.0.0.0 --port 1313"
+depends-on = ["org"]
+description = "Export Org files and serve a local preview with Hugo"
+
+[tasks.snapper-wasm]
+cmd = "bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm"
+description = "Build pinned Snapper WebAssembly formatter into static/snapper-wasm"
+
+[tasks.build]
+cmd = "HUGO_ENVIRONMENT=production bundle exec rake hugoBuild"
+description = "Build production site (Org export, figures, PDFs, Hugo)"
+
+[tasks.prepare-reading]
+cmd = "node scripts/prepare-reading.mjs public"
+description = "Precompute Snapper sentence-break offsets in public/"
+
+[tasks.check-snapper]
+cmd = "git ls-files -z 'content-org/*.org' | xargs -0 snapper --check"
+description = "Check semantic line breaks in tracked Org sources (needs snapper on PATH)"
+
+[tasks.check-code]
+cmd = "uv run --no-project python -m unittest tests.test_post_code -v && uv run --no-project python scripts/check_post_code.py --check-remote --checkout https://github.com/HaoZeke/haozeke.github.io ."
+description = "Run post_code tests and verify pinned refs and local checkout"
+
+[tasks.check-code-site]
+cmd = "uv run --no-project python scripts/check_post_code.py --site public"
+description = "Verify rendered source panels and checkout commands in public/"
+
+[tasks.test-js]
+cmd = "npm test"
+description = "Run Node tests for reading-mode preparation and site checks"
+
+[tasks.check-site]
+cmd = "node scripts/check-site.mjs public"
+description = "Check links, anchors, series order, bylines, math, search and feed in public/"
+
+[tasks.check-layout]
+cmd = "uv run scripts/check_layout.py"
+description = "Measure archive layout, themes and footer links in public/ (needs Chromium)"
+
+[tasks.check]
+depends-on = ["check-code", "check-packages", "test-post-pdf", "test-js", "check-code-site", "check-site"]
+description = "Run CI unit tests and rendered-site checks against public/"
 
 [tasks.check-packages]
 cmd = "python scripts/check_packages_catalog.py && python -m unittest tests.test_packages_catalog -v"
@@ -43,7 +95,7 @@ description = "Refresh package versions in data/packages.yaml from registries"
 
 [tasks.test-post-pdf]
 cmd = "bundle exec rake test_post_pdf"
-description = "Unit tests for per-page PDF generator (no chromium)"
+description = "Unit tests for figure export and per-page PDF generator (no chromium)"
 
 [tasks.post-pdf]
 cmd = "bundle exec rake postPdf"

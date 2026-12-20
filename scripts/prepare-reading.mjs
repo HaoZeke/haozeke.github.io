@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "parse5";
-import reader from "../themes/hello-friend-ng-hz/assets/js/sembr.js";
+import reader from "../assets/js/sembr.js";
 
 const skipTags = new Set(["header", "footer", "nav", "pre", "table", "figure", "script", "style"]);
 const skipClasses = new Set([

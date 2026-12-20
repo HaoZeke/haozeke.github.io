@@ -138,6 +138,14 @@ class TestMarkdown < Minitest::Test
     assert_includes html, '\[a_i+b_i\]'
   end
 
+  def test_normalize_tex_unescapes_caret_braces_and_bar
+    md = <<~'MARKDOWN'
+      \\[x\^2 \in \\{a, b\\} \\| y\\]
+    MARKDOWN
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, '\[x^2 \in \{a, b\} \| y\]'
+  end
+
   def test_code_in_a_tex_tutorial_is_literal
     md = <<~'MARKDOWN'
       Use `\(a\_i\)` in the paragraph.
