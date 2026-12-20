@@ -29,12 +29,9 @@
 {{- if .IsTranslated }}
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 {{- end }}
-{{- if or $useLittlefoot .Site.Params.Prism .Site.Params.Codefold (and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch")) }}
+{{- if or $useLittlefoot .Site.Params.Prism .Site.Params.Codefold }}
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-{{- end }}
-{{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") .Site.Params.Algolia.appID }}
-<link rel="preconnect" href="https://{{ .Site.Params.Algolia.appID | lower }}-dsn.algolia.net" crossorigin>
 {{- end }}
 {{- if .IsTranslated }}
 <link href="https://cdnjs.cloudflare.com/ajax/libs/flag-icon-css/3.2.1/css/flag-icon.min.css" rel="stylesheet"
@@ -49,6 +46,12 @@
 {{ $style := resources.Get "scss/main.scss" |  css.Sass $options | css.PostCSS (dict "config" "config/postcss.config.js") | resources.Minify | resources.Fingerprint }}
 <link rel="stylesheet" href="{{ $style.RelPermalink }}">
 
+{{- if .HasShortcode "packages-catalog" }}
+<link rel="stylesheet" href="{{ "css/packages.css" | relURL }}">
+{{- end }}
+{{- if and .IsPage (ne .Layout "search") site.Params.postPdf }}
+<link rel="stylesheet" href="{{ "css/post-pdf-ui.css" | relURL }}">
+{{- end }}
 {{ range $val := site.Params.customCSS }}
 {{ if gt (len $val) 0 }}
 <link rel="stylesheet" type="text/css" href="{{ $val }}">
@@ -64,9 +67,6 @@
     <link rel="pingback" href="{{ site.Params.Webmention.pingback }}" />
 {{ end }}
 
-{{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") }}
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@docsearch/css@3" />
-{{- end }}
 
 {{- partial "favicons.html" . }}
 

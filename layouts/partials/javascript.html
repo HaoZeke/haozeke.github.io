@@ -17,7 +17,7 @@
 <script src="https://cdn.jsdelivr.net/npm/littlefoot@4.1.2/dist/littlefoot.js" defer></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
-    littlefoot.default({
+    if (window.littlefoot) littlefoot.default({
       activateOnHover: true,
       dismissOnUnhover: true,
       hoverDelay: 250,
@@ -70,8 +70,8 @@
 <script src="{{ $codefold.RelPermalink }}"></script>
 {{- end}}
 
-{{ if (findRE "<pre" .Content 1) }}
-    <script src="{{ $copyClipboard.RelPermalink }}"></script>
+{{ if or (and .IsPage (eq .Section "posts")) (findRE "<pre" .Content 1) }}
+    <script defer src="{{ $copyClipboard.RelPermalink }}"></script>
 {{ end }}
 
 {{- if or (partial "ookcite-token.html" .) (.HasShortcode "ookcite-collection") }}
@@ -87,47 +87,12 @@
 {{- end}}
 
 {{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") .Site.Params.Algolia }}
-<script src="https://cdn.jsdelivr.net/npm/@docsearch/js@3"></script>
-<script>
-  var dsOpts = {
-    appId: '{{ .Site.Params.Algolia.appID }}',
-    indexName: '{{ .Site.Params.Algolia.indexName }}',
-    apiKey: '{{ .Site.Params.Algolia.apiKey }}',
-  };
-  if (document.getElementById('docsearch')) {
-    docsearch(Object.assign({ container: '#docsearch' }, dsOpts));
-  }
-  if (document.getElementById('docsearch-footer')) {
-    docsearch(Object.assign({ container: '#docsearch-footer' }, dsOpts));
-  }
-  // Accessibility: title injected iframes
-  setTimeout(function() {
-    document.querySelectorAll('iframe:not([title])').forEach(function(f) {
-      f.setAttribute('title', 'Search widget');
-    });
-  }, 1000);
-  document.addEventListener('keydown', function (e) {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-    var t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    var ds = document.querySelector('.DocSearch-Button');
-    var box = document.getElementById('search-query');
-    if (ds) {
-      e.preventDefault();
-      ds.click();
-    } else if (box) {
-      e.preventDefault();
-      box.focus();
-    } else {
-      e.preventDefault();
-      window.location.href = {{ "search" | relLangURL | jsonify }};
-    }
-  });
-</script>
+{{- $search := resources.Get "js/quick-search.js" | resources.Minify | resources.Fingerprint -}}
+<script defer src="{{ $search.RelPermalink }}"></script>
 {{- end }}
 
 {{ range $val := $.Site.Params.customJS }}
 	{{ if gt (len $val) 0 }}
-		<script src="{{ $val }}"></script>
+		<script defer src="{{ $val }}"></script>
 	{{ end }}
 {{ end }}
