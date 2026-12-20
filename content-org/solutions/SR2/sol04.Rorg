@@ -26,10 +26,12 @@ For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the
 * Materials
 The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
 Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
-- [X] Chapter 13
-  - [X] E{1,2,3,4,5}
-- [X] Chapter 14
-  - [X] E{1,2,3}
+
+I have worked through the following exercises.
+
+- [[Chapter XIII: Models With Memory][Chapter 13]] (13E1--13E5)
+- [[Chapter XIV: Adventures in Covariance][Chapter 14]] (14E1--14E3)
+
 ** Packages
 :PROPERTIES:
  :header-args: :R :cache no :exports both :results none
@@ -46,6 +48,9 @@ set.seed(1995)
 #+END_SRC
 * Chapter XIII: Models With Memory
 ** Easy Questions (Ch13)
+
+I will use $g(i)$ for the group to which observation $i$ belongs and
+$j$ to index the groups. This saves me a fair bit of typing below.
 *** HOLD 13E1
 Which of the following priors will produce more /shrinkage/ in the estimates? (a) $α_{\mathrm{TANK}}∼\mathrm{Normal}(0,1)$; (b) $α_{\mathrm{TANK}}∼\mathrm{Normal}(0,2)$.
 **** Solution
@@ -68,74 +73,88 @@ legend("topright",
 *** DONE 13E2
 CLOSED: [2020-06-26 Fri 12:11]
 Rewrite the following model as a multilevel model.
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Binomial}(1,pᵢ) \\
-  \mathrm{logit}(pᵢ)&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(0,1.5) \\
-  β&∼\mathrm{Normal}(0,0.5)
-\end{align*}
-#+END_EXPORT
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Binomial}(1,p_i) \\
+  \mathrm{logit}(p_i)&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(0,1.5) \\
+  \beta&\sim \mathrm{Normal}(0,0.5)
+\end{aligned}
+\]
+
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-13e2
 :END:
 The model can be expressed as:
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Binomial}(1,pᵢ) \\
-  \mathrm{logit}(pᵢ)&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(\bar{α},σ_{α}) \\
-  β&∼\mathrm{Normal}(0,0.5) \\
-  \bar{α}&∼\mathrm{Normal}(0,1.5) \\
-  σ_{α}&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
-The priors have been chosen to be essentially uninformative, as is appropriate for a situation where no further insight is present for the hyperparameters.
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Binomial}(1,p_i) \\
+  \mathrm{logit}(p_i)&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(\bar{\alpha},\sigma_{\alpha}) \\
+  \beta&\sim \mathrm{Normal}(0,0.5) \\
+  \bar{\alpha}&\sim \mathrm{Normal}(0,1.5) \\
+  \sigma_{\alpha}&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
+There is a fairly substantial assumption tucked away in the last
+line. I have put an exponential prior with mean one on the standard
+deviation of the intercepts, on the log odds scale. The extent to
+which the groups borrow information from one another depends on
+this parameter.
 *** DONE 13E3
 CLOSED: [2020-06-26 Fri 12:12]
 Rewrite the following model as a multilevel model.
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Normal}(μᵢ,σ) \\
-  μᵢ&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(0,5) \\
-  β&∼\mathrm{Normal}(0,1) \\
-  σ&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Normal}(\mu_i,\sigma) \\
+  \mu_i&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(0,5) \\
+  \beta&\sim \mathrm{Normal}(0,1) \\
+  \sigma&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-13e3
 :END:
 The model can be defined as:
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Normal}(μᵢ,σ) \\
-  μᵢ&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(\bar{α},σ_{α}) \\
-  β&∼\mathrm{Normal}(0,1) \\
-  σ&∼\mathrm{Exponential}(1) \\
-  \bar{α}&∼\mathrm{Normal}(0,5) \\
-  σ_{α}&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Normal}(\mu_i,\sigma) \\
+  \mu_i&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(\bar{\alpha},\sigma_{\alpha}) \\
+  \beta&\sim \mathrm{Normal}(0,1) \\
+  \sigma&\sim \mathrm{Exponential}(1) \\
+  \bar{\alpha}&\sim \mathrm{Normal}(0,5) \\
+  \sigma_{\alpha}&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
 *** HOLD 13E4
 Write a mathematical model formula for a Poisson regression with varying intercepts.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-13e4
 :END:
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Poisson}(λᵢ) \\
-  \log(λᵢ)&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(\bar{α},σ_{α}) \\
-  β&∼\mathrm{Normal}(0,0.5) \\
-  \bar{α}&∼\mathrm{Normal}(0,1.5) \\
-  σ_{α}&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Poisson}(\lambda_i) \\
+  \log(\lambda_i)&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(\bar{\alpha},\sigma_{\alpha}) \\
+  \beta&\sim \mathrm{Normal}(0,0.5) \\
+  \bar{\alpha}&\sim \mathrm{Normal}(0,1.5) \\
+  \sigma_{\alpha}&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
 *** DONE 13E5
 CLOSED: [2020-06-26 Fri 12:19]
 Write a mathematical model formula for a Poisson regression with two different kinds of varying intercepts, a cross-classified model.
@@ -143,77 +162,100 @@ Write a mathematical model formula for a Poisson regression with two different k
 :PROPERTIES:
 :CUSTOM_ID: solution-13e5
 :END:
-We will use the non-centered form for the cross-classified model.
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Poisson}(λᵢ) \\
-  \log(λᵢ)&=\bar{α}+α_{\mathrm{GONE[i]}}+α_{\mathrm{GTWO[i]}}+βxᵢ \\
-  α_{\mathrm{GONE}}&∼\mathrm{Normal}(0,σ_{\mathrm{GONE}}) \\
-  α_{\mathrm{GTWO}}&∼\mathrm{Normal}(0,σ_{\mathrm{GTWO}}) \\
-  β&∼\mathrm{Normal}(0,0.5) \\
-  \bar{α}&∼\mathrm{Normal}(0,1.5) \\
-  σ_{\mathrm{GONE}}&∼\mathrm{Exponential}(1) \\
-  σ_{\mathrm{GTWO}}&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
+Consider articles by several authors in several journals. Knowing
+the author $g(i)$ does not tell me the journal $h(i)$ or vice versa.
+I will use a common intercept and an offset for each author and
+journal. For a count one might use the number of citations in the
+first year.
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Poisson}(\lambda_i) \\
+  \log(\lambda_i)&=\bar{\alpha}+a_{g(i)}+b_{h(i)}+\beta x_i \\
+  a_{g}&\sim \mathrm{Normal}(0,\sigma_{g}) \\
+  b_{h}&\sim \mathrm{Normal}(0,\sigma_{h}) \\
+  \beta&\sim \mathrm{Normal}(0,0.5) \\
+  \bar{\alpha}&\sim \mathrm{Normal}(0,1.5) \\
+  \sigma_{g}&\sim \mathrm{Exponential}(1) \\
+  \sigma_{h}&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
 * Chapter XIV: Adventures in Covariance
 ** Easy Questions (Ch14)
 *** HOLD 14E1
 Add to the following model varying slopes on the predictor $x$.
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Normal}(μᵢ,σ) \\
-  μᵢ&=α_{\mathrm{GROUP[i]}}+βxᵢ \\
-  α_{\mathrm{GROUP}}&∼\mathrm{Normal}(α,σ_{α}) \\
-  α&∼\mathrm{Normal}(0,10) \\
-  β&∼\mathrm{Normal}(0,1) \\
-  σ&∼\mathrm{Exponential}(1) \\
-  σ_{α}&∼\mathrm{Exponential}(1)
-\end{align*}
-#+END_EXPORT
+
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Normal}(\mu_i,\sigma) \\
+  \mu_i&=\alpha_{g(i)}+\beta x_i \\
+  \alpha_{j}&\sim \mathrm{Normal}(\alpha,\sigma_{\alpha}) \\
+  \alpha&\sim \mathrm{Normal}(0,10) \\
+  \beta&\sim \mathrm{Normal}(0,1) \\
+  \sigma&\sim \mathrm{Exponential}(1) \\
+  \sigma_{\alpha}&\sim \mathrm{Exponential}(1)
+\end{aligned}
+\]
+
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-14e1
 :END:
-Following the convention in the physical sciences, I will use square brackets for matrices and parenthesis for vectors.
+I will use square brackets for matrices and parentheses for vectors.
+The slope also gets a subscript. The interesting bit is that I can
+draw the slope and intercept for group $j$ together.
 
-#+BEGIN_EXPORT latex
-\begin{align*}
-  y_{i} &∼ \mathrm{Normal}(μᵢ,σ) \\
-  μᵢ&=α_{\mathrm{GROUP[i]}}+β_{\mathrm{GROUP[i]}}xᵢ \\
+\[
+\begin{aligned}
+  y_{i} &\sim \mathrm{Normal}(\mu_i,\sigma) \\
+  \mu_i&=\alpha_{g(i)}+\beta_{g(i)}x_i \\
   \begin{pmatrix}
-    α_{\mathrm{GROUP}} \\
-    β_{\mathrm{GROUP}}
-  \end{pmatrix} &∼ \mathrm{MVNormal}\left( \begin{pmatrix} α \\ β \end{pmatrix}, \mathbf{K}\right) \\
-  \mathbf{K}&= \begin{bmatrix} σ_{α} & 0 \\ 0 & σ_{β} \end{bmatrix} \mathbf{R}\left(\begin{bmatrix} σ_{α} & 0 \\ 0 & σ_{β} \end{bmatrix} \right)\\
-  α&∼\mathrm{Normal}(0,10) \\
-  β&∼\mathrm{Normal}(0,1) \\
-  σ&∼\mathrm{Exponential}(1) \\
-  σ_{α}&∼\mathrm{Exponential}(1) \\
-  σ_{β}&∼\mathrm{Exponential}(1) \\
-  \mathbf{R}&∼\mathrm{LKJcorr}(1)
-\end{align*}
-#+END_EXPORT
+    \alpha_{j} \\
+    \beta_{j}
+  \end{pmatrix} &\sim \mathrm{MVNormal}\left( \begin{pmatrix} \alpha \\ \beta \end{pmatrix}, \mathbf{K}\right) \\
+  \mathbf{K}&= \begin{bmatrix} \sigma_{\alpha} & 0 \\ 0 & \sigma_{\beta} \end{bmatrix} \mathbf{R}\left(\begin{bmatrix} \sigma_{\alpha} & 0 \\ 0 & \sigma_{\beta} \end{bmatrix} \right)\\
+  \alpha&\sim \mathrm{Normal}(0,10) \\
+  \beta&\sim \mathrm{Normal}(0,1) \\
+  \sigma&\sim \mathrm{Exponential}(1) \\
+  \sigma_{\alpha}&\sim \mathrm{Exponential}(1) \\
+  \sigma_{\beta}&\sim \mathrm{Exponential}(1) \\
+  \mathbf{R}&\sim \mathrm{LKJcorr}(1)
+\end{aligned}
+\]
 
-Where we do not have any information so have used a standard weakly informative ~LKJcorr~ prior for correlation matrices which is flat for all valid correlation matrices. We also use weakly uninformative priors for the standard deviations among slopes and intercepts.
+Here $\mathbf{R}$ is the correlation matrix and $\mathbf{K}$ the
+covariance matrix. With two coefficients there is just one correlation
+to estimate. An [[https://mc-stan.org/docs/functions-reference/correlation_matrix_distributions.html][LKJ prior]] with shape parameter 1 puts a uniform prior
+on that correlation. I would be a little wary of extrapolating the
+last statement to a larger matrix.
 *** HOLD 14E2
 Think up a context in which varying intercepts will be positively correlated with varying slopes. Provide a mechanistic explanation for the correlation.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-14e2
 :END:
-We note at the onset that the concept of varying intercepts is to account for blocks or sub-groups in our problem. This means that the clusters in our data which have higher average values will show a stronger positive association with predictor variables.
-To augment the example of the tadpoles in the book, if the data is arranged as:
-- Tadpoles in tanks
-- Some tanks have larger tadpoles (different species) which grow faster
-For a repeated measurement in an interval of time, there will be a positive correlation between the initial height and the slope.
+Consider the tadpoles again. Suppose I put a different species in
+each tank and measure the lengths at regular intervals. I take time
+zero to be the day I first measure them. If the larger species also
+grow faster over the interval in question, the tanks with the larger
+intercepts will have the steeper slopes. Merely putting tadpoles in
+different tanks gives me no reason to expect this.
+
 *** HOLD 14E3
 When is it possible for a varying slopes model to have fewer effective parameters (as estimated by WAIC or PSIS) than the corresponding model with fixed (unpooled) slopes? Explain.
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-14e3
 :END:
-The varying effects essentially causes regularization or shrinkage towards the global mean to prevent overfitting to the individual data-points. Consider the example from the text, for the chimpanzee experiment.
+Suppose I have very few observations per group and the slopes are
+all much the same. Estimating a common slope and a small variance
+amongst slopes can cost considerably less, in terms of effective
+parameters, than fitting a separate slope to each group.
+
+There is a snag with my example from the chimpanzee experiment below.
+I have allowed the /intercepts/ to vary by actor. It is worth looking
+at the numbers all the same.
 
 #+BEGIN_SRC R
 data(chimpanzees)
@@ -342,7 +384,9 @@ Chain 4:                0.557968 seconds (Total)
 Chain 4:
 #+end_example
 
-Now we can extend this to a varying slopes model, where we will consider varying slopes for actors.
+Here ~a[actor]~ is a standard normal deviate. Multiplying by ~vary_id~
+and adding ~alpha~ gives me the intercept for that actor. The treatment
+effects are still the same for all the actors.
 
 #+BEGIN_SRC R
 m14ppool <- ulam(
@@ -471,11 +515,13 @@ compare(m14ppool,m14fix) %>% toOrg
 : | m14ppool  | 532.211705503729 | 19.5177343184252 |                0 |               NA | 9.12911563615787 | 0.796616007296431 |
 : | m14fix    | 534.942259470042 | 18.0912938913487 | 2.73055396631241 | 1.66292448384092 | 8.10370201332515 | 0.203383992703568 |
 
-As we can see, the model with partial pooling has only one effective additional parameter, even though the model without pooling has $n(\mathrm{actor})$ intercepts (one per actor) with a standard deviation, while the partial pooling parameter has an additional average intercept and a standard deviation parameter.
+I get a ~pWAIC~ of 9.13 with partial pooling and 8.10 without.
+So this particular example goes the other way! To look at slopes I
+would need, for example, an interaction of actor with treatment. In
+either case I can count the coefficients by looking at the formula.
+For the effective number I need the variation of the log likelihood
+over the posterior draws, as in [[https://rgoswami.me/posts/sr2-ch5-ch6-ch7/#solution-7m1][7M1]].
 
-Both the models have around the same number of effective parameters, which mean that the additional parameters do not actually cause additional overfitting. This simply implies that for Bayesian models, the raw number of model parameters does not correspond necessarily to a model with more overfitting.
-
-In general, we should keep in mind that the effective number of parameters, when the variation among clusters is *high*, is probably going to be lower than the total number of parameters, due to adaptive regularization.
 * A: Colophon
 To ensure that this document is fully reproducible at a later date, we will record the session info.
 

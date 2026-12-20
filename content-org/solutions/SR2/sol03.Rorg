@@ -24,16 +24,12 @@ For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the
 * Materials
 The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
 Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
-This submission covers the following exercise questions:
-- [X] Chapter 9
-  - [X] E{3,4,5,6}
-  - [X] M{1,2,3}
-- [X] Chapter 11
-  - [X] E{1,2,3,4}
-  - [X] M{2,3,4,5,6,8}
-- [X] Chapter 12
-  - [X] E{4}
-  - [X] H{1,2}
+
+I have worked through the following exercises.
+
+- [[Chapter IX: Markov Chain Monte Carlo][Chapter 9]] (9E3--9E6, 9M1--9M3)
+- [[Chapter XI: God Spiked The Integers][Chapter 11]] (11E1--11E4, 11M2--11M6, 11M8)
+- [[Chapter XII: Monsters and Mixtures][Chapter 12]] (12E4, 12H1--12H2)
 
 ** Packages
 :PROPERTIES:
@@ -1683,31 +1679,57 @@ What would it imply to use a logit link for the mean of a Poisson generalized li
 :END:
 We should write this out more explicitly.
 
-#+BEGIN_EXPORT latex
 \[
 \begin{aligned}
-y_i &\sim \mathrm{Poisson}(\mu) \\
-\mathrm{logit}(\mu) &= \alpha+\beta x_{i}
+y_i &\sim \mathrm{Poisson}(\mu_i) \\
+\mathrm{logit}(\mu_i) &= \alpha+\beta x_{i}
 \end{aligned}
 \]
-#+END_EXPORT
 
-This implies that the mean μ lies between zero and one. Since the Poisson distribution is defined by a single parameter, this does limit the model outputs. The premise of a Poisson regression problem is that the GLM models a count with an unknown maximum, so it does seem to be a very severe restriction.
+There is a distinction here which I missed. The /mean/ is between
+zero and one. I can quite happily observe two events. For instance,
 
-To my mind this is feasible for constrained problems, where the Poisson distribution is to be followed but only within a particular range for some reason, and when the Binomial (of which the Poisson is a special case), decreases too slowly.
+#+begin_src R
+ppois(1, lambda = 0.5, lower.tail = FALSE)
+#+end_src
 
-It was mentioned on the *class forums*, that the COVID-19 problem was modeled with a two parameter generalized link function, i.e. $\log{\frac{p}{S-p}}$ which essentially constrains the model to have Poisson dynamics but with an output mean between 0 and S.
+#+RESULTS:
+: [1] 0.09020401
+
+So even at a mean of half an event per interval I should see two or
+more in about 9 percent of the intervals.[fn:: See [[https://stat.ethz.ch/R-manual/R-devel/library/stats/html/Poisson.html][~ppois~]].]
+
+One possibility would be to count the photons recorded in a short
+exposure, given a source with a known maximum mean flux. I would have
+to choose the length of the exposure rather carefully to get the
+upper bound of one. Doubling the exposure makes a mess of this
+argument. The suggestion on the class forum of using
+$\log(\mu/(S-\mu))$ is rather more useful, since I can put the
+limiting mean for the exposure in $S$.
+
 *** HOLD 11M6
 State the constraints for which the binomial and Poisson distributions have maximum entropy. Are the constraints different at all for binomial and Poisson? Why or why not?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-11m6
 :END:
-The Binomial distribution is defined to be the maximum entropy distributions are:
-1. Discrete binary outcomes
-2. Constant probability (or expectation)
-This is defined by the number of outcomes (n) as well as the probability (p). The experiment is essentially reduced to a series of independent and identical Bernoulli trials with only two outcomes.
-The Poisson distribution is derived as a limiting form of the Binomial, where $n→∞$ and $p→0$. Since this does not change the underlying constraints, this is still a maximum entropy distribution.
+Maximum amongst what? I managed to leave out the more interesting
+part of the question.
+
+Take $n$ independent Bernoulli trials and fix the expected number of
+successes at $\lambda$. I can distribute the probabilities amongst
+the trials in a number of ways. The entropy of the /count/ is largest
+when all the probabilities are $\lambda/n$. This gives me the
+binomial. Letting $n$ increase with $\lambda$ fixed gives me the
+Poisson limit.
+
+The restriction on the class of distributions matters. If all I tell
+you is that the count takes non-negative integer values and has mean
+$\lambda$, I get the geometric distribution instead. See
+[[https://doi.org/10.1109/18.930936][Harremoës]] for the Bernoulli sums and [[https://doi.org/10.1016/j.spa.2006.10.006][Johnson]] for the result for ultra
+log-concave distributions.[fn:: [[https://kconrad.math.uconn.edu/blurbs/analysis/entropypost.pdf][Keith Conrad's notes]] have a particularly
+nice discussion of the geometric distribution.]
+
 *** HOLD 11M8
 Revisit the ~data(Kline)~ islands example. This time drop Hawaii from the sample and refit the models. What changes do you observe?
 **** Solution

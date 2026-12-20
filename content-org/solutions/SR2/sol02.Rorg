@@ -24,16 +24,12 @@ For the rest of the exercises see [[https://rgoswami.me/posts/some-sol-sr2/][the
 * Materials
 The [[https://ugla.hi.is/kennsluskra/index.php?sid=&tab=nam&chapter=namskeid&id=71055920203][summer course]][fn:whatyear] was based on [[https://xcelab.net/rm/statistical-rethinking/][the second edition of
 Statistical Rethinking]] by [[https://xcelab.net/rm/][Richard McElreath]].
-This post covers the following exercise questions:
-- [X] Chapter 5
-  - [X] E{1,2,3,4}
-  - [X] M{1,2,3,5}
-- [X] Chapter 6
-  - [X] E{1,2,3,4}
-  - [X] M{1,2,3}
-- [X] Chapter 7
-  - [X] E{1,2,3,4}
-  - [X] M{1,2,3,4,5,6}
+
+I have worked through the following exercises.
+
+- [[Chapter V: The Many Variables & The Spurious Waffles][Chapter 5]] (5E1--5E4, 5M1--5M3, 5M5)
+- [[Chapter VI: The Haunted DAG & The Causal Terror][Chapter 6]] (6E1--6E4, 6M1--6M3)
+- [[Chapter VII: Ulysses' Compass][Chapter 7]] (7E1--7E4, 7M1--7M6)
 
 ** Packages
 :PROPERTIES:
@@ -558,34 +554,47 @@ Write down and compare the definitions of AIC and WAIC. Which of these criteria 
 :PROPERTIES:
 :CUSTOM_ID: solution-7m1
 :END:
-We know that AIC or "Akaike Information Criterion" is defined as:
-#+BEGIN_EXPORT latex
-\begin{align*}
-  \mathrm{AIC} &= -2\log \Pr(\mathrm{data}|\mathrm{MAP\  estimates}) + 2k \\
-       &=D_{\mathrm{train}}+2k
-\end{align*}
-#+END_EXPORT
+It is useful to write both on the deviance scale. For the Akaike
+Information Criterion I need the maximised likelihood and a count,
+$k$, of the fitted parameters.
 
-Where $k$ is the number of parameters in the model.
+\[
+ \mathrm{AIC} = -2\log p(y\mid\hat\theta_{\mathrm{ML}}) + 2k.
+\]
 
-The WAIC or "Widely Applicable Information Criterion" is given by:
-$$\mathrm{WAIC}=-2\left(\sum_{i}\log\Pr(y_{i})-\sum_{i}V(y_{i})\right)$$
+For WAIC I need the log likelihood of /each observation/ at each draw
+from the posterior. Let $l_{is}=\log p(y_i\mid\theta_s)$ for draw $s$.
 
-WAIC is more general than the AIC. WAIC and AIC will be approximately equivalent
-when the priors are effectively flat or when there is enough data to render the
-priors redundant. This is because the WAIC makes no assumptions about the shape of the posterior, while AIC is an approximation depending on:
-- A flat prior (or one overwhelmed by the likelihood)
-- A posterior distribution which is approximately a multivariate Gaussian
-- Sample size $N$ with more parameters ($p$)
+\[
+\begin{aligned}
+ \mathrm{lppd} &= \sum_i \log\left(\frac{1}{S}\sum_{s=1}^S e^{l_{is}}\right) \\
+ p_{\mathrm{WAIC}} &= \sum_i \mathrm{Var}_s(l_{is}) \\
+ \mathrm{WAIC} &= -2(\mathrm{lppd}-p_{\mathrm{WAIC}}).
+\end{aligned}
+\]
 
-Furthermore, we note that the AIC simply estimates that the penalty term is twice the number of parameters, while the WAIC fits uses the ~lppd~ or the sum of variances of each log-likelihood.
+There is a mildly irritating detail here. In the first line I have
+averaged the likelihoods and /then/ taken logarithms. In the second
+I need the variance of the logarithms. A vector with the total log
+likelihood for each draw is quite useless for working out either of
+these quantities.
+
+In a regular model, with plenty of data relative to $k$ and a locally
+flat prior, the posterior concentrates about the maximum likelihood
+estimate and the effective number of parameters approaches $k$. I would
+expect much the same answer from the two criteria in this case. WAIC
+also makes sense when counting the parameters is a particularly poor
+estimate of the penalty, e.g. with partial pooling. See
+[[https://doi.org/10.1007/s11222-013-9416-2][Gelman, Hwang and Vehtari]] and the discussion of [[https://mc-stan.org/loo/reference/waic.html][pointwise contributions]]
+in ~loo~.
+
 *** HOLD 7M2
 Explain the difference between model /selection/ and model /comparison/. What information is lost under model selection?
 **** Solution
 :PROPERTIES:
 :CUSTOM_ID: solution-7m2
 :END:
-Model selection involves choosing one model over the others. Ideally this occurs after appropriate model comparision. However, the chapter does mention that it is common to use heuristics like "stargazing" which uses frequentist tools to estimate which variables are important, then choose a model (or causal salad)a which has the highest number of significant variables.
+Model selection involves choosing one model over the others. Ideally this occurs after appropriate model comparison. However, the chapter does mention that it is common to use heuristics like "stargazing" which uses frequentist tools to estimate which variables are important, then choose a model (or causal salad)a which has the highest number of significant variables.
 
 Model comparision in theory should be based off entropic measures for the information used. The models should be trained on the same data-set for the metrics to be meaningful.
 
