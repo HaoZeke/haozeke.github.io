@@ -54,6 +54,11 @@ jobs:
         with:
           cache: true
 
+      - name: Check source links and revisions
+        run: |
+          pixi run uv run --no-project python -m unittest tests.test_post_code -v
+          pixi run uv run --no-project python scripts/check_post_code.py --check-remote
+
       - name: Install Dependencies
         run: pixi run npm install && pixi run bundle install
 
@@ -94,6 +99,9 @@ jobs:
         env:
           ANTICS_API_KEY: ${{ secrets.ANTICS_API_KEY }}
         run: pixi run bundle exec rake hugoBuild
+
+      - name: Compare rendered checkout commands with the pinned revisions
+        run: pixi run uv run --no-project python scripts/check_post_code.py --site public
 
       - name: Publish PDFs to orphan post-pdfs branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
