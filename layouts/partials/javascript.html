@@ -79,12 +79,10 @@
 <script defer src="{{ partialCached "static-asset.html" "/js/ookcite-embed.js" "ookcite-js" }}"></script>
 {{- end }}
 
-{{- if .Site.Params.Webmention }}
-{{ if .IsPage }} {{/* Only load on content pages */}}
-  {{ $webmentionJS := resources.Get "js/webmention-pagination.js" | js.Build }}
-  <script src="{{ $webmentionJS.RelPermalink }}" defer></script>
-{{ end }}
-{{- end}}
+{{- if .Scratch.Get "webmentionsNeedsPagination" }}
+{{- $webmentionJS := resources.Get "js/webmention-pagination.js" | resources.Minify | resources.Fingerprint "sha512" }}
+<script defer src="{{ $webmentionJS.RelPermalink }}" integrity="{{ $webmentionJS.Data.Integrity }}"></script>
+{{- end }}
 
 {{- if and .Site.Params.Search.Enable (eq .Site.Params.Search.Backend "docsearch") .Site.Params.Algolia }}
 {{- $search := resources.Get "js/quick-search.js" | resources.Minify | resources.Fingerprint -}}

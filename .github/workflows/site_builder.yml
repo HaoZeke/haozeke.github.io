@@ -99,6 +99,11 @@ jobs:
       - name: Refresh package versions
         run: python3 scripts/refresh_package_versions.py --write || echo "version refresh skipped"
 
+      - name: Fetch Webmentions
+        env:
+          WEBMENTIONS_TOKEN: ${{ secrets.WEBMENTIONS_TOKEN }}
+        run: pixi run node themes/hello-friend-ng-hz/scripts/fetch-webmentions.mjs --domain rgoswami.me --out data/webmentions || echo "webmention fetch skipped"
+
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
         env:
