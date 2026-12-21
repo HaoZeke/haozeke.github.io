@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 import urllib.error
 from datetime import datetime, timezone
@@ -373,9 +374,11 @@ class TestRefreshPackageVersions(unittest.TestCase):
 
     def test_registry_endpoints_and_skips(self):
         urls: list[str] = []
+        urls_lock = threading.Lock()
 
         def fake(url, timeout=15.0):
-            urls.append(url)
+            with urls_lock:
+                urls.append(url)
             self.assertEqual(timeout, self.mod.TIMEOUT_S)
             if "aur.archlinux.org" in url:
                 return {"results": [{"Name": "bless-cli", "Version": "0.2.1-1"}]}
@@ -400,7 +403,7 @@ class TestRefreshPackageVersions(unittest.TestCase):
             mock.patch.object(self.mod.time, "sleep", sleep),
         ):
             result = self.mod.refresh_text(ENDPOINTS, today="2026-10-05")
-        self.assertEqual(
+        self.assertCountEqual(
             urls,
             [
                 "https://aur.archlinux.org/rpc/v5/info?arg[]=bless-cli",
@@ -410,8 +413,8 @@ class TestRefreshPackageVersions(unittest.TestCase):
                 "https://crandb.r-pkg.org/fastMatMR",
             ],
         )
-        self.assertEqual(sleep.call_count, len(urls) - 1)
-        self.assertTrue(all(c.args[0] == self.mod.PAUSE_S for c in sleep.call_args_list))
+        # Distinct hosts are queried concurrently without cross-host sleeps.
+        self.assertEqual(sleep.call_count, 0)
         expected = ENDPOINTS
         expected = expected.replace("version: 0.2.0-1\n", "version: 0.2.1-1\n", 1)
         expected = expected.replace("version: 0.9.0\n", "version: 0.9.1\n", 1)
@@ -430,6 +433,88 @@ class TestRefreshPackageVersions(unittest.TestCase):
                 ("ropensci", "no version source"),
             },
         )
+
+    def test_same_host_requests_are_paced(self):
+        sleep = mock.Mock()
+        with (
+            mock.patch.object(
+                self.mod, "http_json", _pypi_fake({"alpha": "1.0.0", "beta": "1.0.0"})
+            ),
+            mock.patch.object(self.mod.time, "sleep", sleep),
+        ):
+            self.mod.refresh_text(ONE, today="2026-10-05")
+        self.assertEqual(sleep.call_count, 1)
+        self.assertEqual(sleep.call_args_list[0].args[0], self.mod.PAUSE_S)
+
+    def test_404_does_not_trip_host_failure_circuit_breaker(self):
+        catalog = """\
+updated: '2026-10-05'
+title: T
+ecosystems:
+- id: pypi
+  name: PyPI
+  packages:
+  - name: miss1
+    version: 1.0.0
+  - name: miss2
+    version: 1.0.0
+  - name: miss3
+    version: 1.0.0
+  - name: miss4
+    version: 1.0.0
+  - name: alive
+    version: 1.0.0
+"""
+
+        def fake(url, timeout=15.0):
+            if url.endswith("/alive/json"):
+                return {"info": {"version": "2.0.0"}}
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+
+        result = self._refresh(catalog, fake, "2026-12-21")
+        self.assertEqual(
+            result["changes"],
+            [{"ecosystem": "pypi", "name": "alive", "old": "1.0.0", "new": "2.0.0"}],
+        )
+        self.assertEqual(len(result["failures"]), 4)
+        self.assertTrue(all("skipped:" not in row["error"] for row in result["failures"]))
+
+    def test_503_trips_host_failure_circuit_breaker(self):
+        catalog = """\
+updated: '2026-10-05'
+title: T
+ecosystems:
+- id: pypi
+  name: PyPI
+  packages:
+  - name: p1
+    version: 1.0.0
+  - name: p2
+    version: 1.0.0
+  - name: p3
+    version: 1.0.0
+  - name: p4
+    version: 1.0.0
+"""
+        calls = 0
+
+        def fake(url, timeout=15.0):
+            nonlocal calls
+            calls += 1
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+
+        result = self._refresh(catalog, fake, "2026-12-21")
+        self.assertEqual(calls, self.mod.HOST_FAILURE_LIMIT)
+        self.assertEqual(len(result["failures"]), 4)
+        self.assertIn("skipped:", result["failures"][-1]["error"])
+
+    def test_failures_sorted_deterministically_across_ecosystems(self):
+        def fake(url, timeout=15.0):
+            raise urllib.error.URLError("down")
+
+        result = self._refresh(ENDPOINTS, fake, "2026-12-21")
+        keys = [(row["ecosystem"], row["name"]) for row in result["failures"]]
+        self.assertEqual(keys, sorted(keys))
 
     def test_aur_batch_keeps_pkgrel(self):
         urls: list[str] = []

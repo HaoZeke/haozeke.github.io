@@ -21,9 +21,11 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import os
 import re
 import socket
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -398,6 +400,35 @@ def collect_targets(
     return targets, currents, skipped
 
 
+def _is_host_outage_error(exc: Exception) -> bool:
+    """Return True when an error reflects host unavailability/throttling, not 4xx."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return _retryable_status(exc.code)
+    return isinstance(exc, (urllib.error.URLError, TimeoutError))
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
+    """Atomically replace `path` via a sibling temp file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(content)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def fetch_targets(
     targets: list[tuple[str, str]],
 ) -> tuple[dict[tuple[str, str], str], list[dict[str, str]]]:
@@ -410,10 +441,8 @@ def fetch_targets(
             grouped[eco] = []
         grouped[eco].append(name)
 
-    found: dict[tuple[str, str], str] = {}
-    failures: list[dict[str, str]] = []
     paced_hosts: set[str] = set()
-    pace_lock = threading.Lock()
+    state_lock = threading.Lock()
 
     # A nightly build must not wait on one slow registry: the whole run has
     # a time budget, and a host that failed three times in a row is skipped.
@@ -422,29 +451,41 @@ def fetch_targets(
 
     def call(url: str) -> Any:
         host = urllib.parse.urlsplit(url).netloc
-        if host_failures.get(host, 0) >= HOST_FAILURE_LIMIT:
+        with state_lock:
+            tripped = host_failures.get(host, 0) >= HOST_FAILURE_LIMIT
+        if tripped:
             raise RuntimeError(f"skipped: {host} failed {HOST_FAILURE_LIMIT} times")
         if time.monotonic() > deadline:
             raise TimeoutError(f"skipped: {TOTAL_BUDGET_S}s refresh budget spent")
-        with pace_lock:
+        with state_lock:
             seen = host in paced_hosts
             paced_hosts.add(host)
         if seen:
             time.sleep(PAUSE_S)
         try:
             payload = http_json(url, timeout=TIMEOUT_S)
-        except Exception:
-            host_failures[host] = host_failures.get(host, 0) + 1
+        except Exception as exc:
+            with state_lock:
+                if _is_host_outage_error(exc):
+                    host_failures[host] = host_failures.get(host, 0) + 1
+                elif isinstance(exc, urllib.error.HTTPError):
+                    host_failures[host] = 0
             raise
-        host_failures[host] = 0
+        with state_lock:
+            host_failures[host] = 0
         return payload
 
-    def fail(eco: str, name: str, error: str) -> None:
-        failures.append(
-            {"ecosystem": eco, "name": name, "old": "", "error": error}
-        )
+    def run_ecosystem(
+        eco: str,
+    ) -> tuple[dict[tuple[str, str], str], list[dict[str, str]]]:
+        found_part: dict[tuple[str, str], str] = {}
+        failures_part: list[dict[str, str]] = []
 
-    def run_ecosystem(eco: str) -> None:
+        def fail(name: str, error: str) -> None:
+            failures_part.append(
+                {"ecosystem": eco, "name": name, "old": "", "error": error}
+            )
+
         names = _unique(grouped[eco])
         if eco == "aur":
             for batch in _chunks(names, AUR_BATCH):
@@ -453,7 +494,7 @@ def fetch_targets(
                     payload = call(url)
                 except Exception as exc:  # noqa: BLE001
                     for name in batch:
-                        fail(eco, name, f"{url}: {exc}")
+                        fail(name, f"{url}: {exc}")
                     continue
                 rows = []
                 if isinstance(payload, dict):
@@ -462,7 +503,7 @@ def fetch_targets(
                         rows = raw_rows
                     else:
                         for name in batch:
-                            fail(eco, name, "AUR info results was not a list")
+                            fail(name, "AUR info results was not a list")
                         continue
                 got: dict[str, str] = {}
                 for row in rows:
@@ -478,22 +519,29 @@ def fetch_targets(
                         got[row_name] = str(row_version).strip()
                 for name in batch:
                     if name in got:
-                        found[(eco, name)] = got[name]
+                        found_part[(eco, name)] = got[name]
                     else:
-                        fail(eco, name, "not in AUR info results")
-            return
+                        fail(name, "not in AUR info results")
+            return found_part, failures_part
+
         for name in names:
             url = registry_url(eco, name)
             try:
                 payload = call(url)
-                found[(eco, name)] = extract_version(eco, payload)
+                found_part[(eco, name)] = extract_version(eco, payload)
             except Exception as exc:  # noqa: BLE001
-                fail(eco, name, f"{url}: {exc}")
+                fail(name, f"{url}: {exc}")
+        return found_part, failures_part
 
+    found: dict[tuple[str, str], str] = {}
+    failures: list[dict[str, str]] = []
     # Registries are queried in parallel, each host still paced one request
     # at a time, so one slow registry delays only its own packages.
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(order))) as pool:
-        list(pool.map(run_ecosystem, order))
+        results = list(pool.map(run_ecosystem, order))
+    for found_part, failures_part in results:
+        found.update(found_part)
+        failures.extend(failures_part)
 
     return found, failures
 
@@ -525,6 +573,7 @@ def refresh_text(text: str, *, today: str) -> dict[str, Any]:
         key = (failure["ecosystem"], failure["name"])
         if key in currents:
             failure["old"] = currents[key]
+    failures.sort(key=lambda row: (row["ecosystem"], row["name"]))
     unchanged = len(seen - changed_keys)
     return {
         "text": new_text,
@@ -629,7 +678,7 @@ def main(argv: list[str] | None = None) -> int:
     wrote = False
     if not args.check and result["text"] != text:
         try:
-            path.write_text(result["text"], encoding="utf-8")
+            _atomic_write_text(path, result["text"])
         except OSError as exc:
             print(f"ERROR: failed to write {path}: {exc}", file=sys.stderr)
             return 2
@@ -654,11 +703,7 @@ def main(argv: list[str] | None = None) -> int:
     print_report(report)
     if args.json:
         try:
-            args.json.parent.mkdir(parents=True, exist_ok=True)
-            args.json.write_text(
-                json.dumps(report, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            _atomic_write_text(args.json, json.dumps(report, indent=2) + "\n")
         except OSError as exc:
             print(f"ERROR: failed to write {args.json}: {exc}", file=sys.stderr)
             return 2
