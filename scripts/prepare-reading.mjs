@@ -44,6 +44,10 @@ export function annotate(source, format) {
   return { html: chunks.join(""), count: insertions.length };
 }
 
+export function mayNeedReadingMode(source) {
+  return /<article[\s>]/i.test(source) || /\b(?:post-content|content|yue)\b/.test(source);
+}
+
 async function prepare(directory) {
   const base = join(directory, "snapper-wasm", "snapper_fmt");
   const api = await import(pathToFileURL(base + ".js"));
@@ -52,19 +56,27 @@ async function prepare(directory) {
   config.set_format(api.WasmFormat.Plaintext);
   const format = text => api.formatText(text, config);
   let files = 0, total = 0;
-  for (const name of readdirSync(directory, { recursive: true })) {
-    if (!name.endsWith(".html")) continue;
-    const path = join(directory, name);
-    const source = readFileSync(path, "utf8");
-    if (!source.includes("post-content") && !source.includes("<article")) continue;
-    const { html, count } = annotate(source, format);
-    if (count) {
-      writeFileSync(path, html);
-      files++;
-      total += count;
+  try {
+    for (const name of readdirSync(directory, { recursive: true })) {
+      if (!name.endsWith(".html")) continue;
+      const path = join(directory, name);
+      const source = readFileSync(path, "utf8");
+      if (!mayNeedReadingMode(source)) continue;
+      let result;
+      try {
+        result = annotate(source, format);
+      } catch (err) {
+        throw new Error(`Failed to prepare ${path}: ${err.message}`, { cause: err });
+      }
+      if (result.count) {
+        writeFileSync(path, result.html);
+        files++;
+        total += result.count;
+      }
     }
+  } finally {
+    config.free();
   }
-  config.free();
   console.log(`Snapper prepared ${total} paragraphs across ${files} pages`);
 }
 

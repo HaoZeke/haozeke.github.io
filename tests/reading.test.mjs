@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { annotate } from "../scripts/prepare-reading.mjs";
+import { annotate, mayNeedReadingMode } from "../scripts/prepare-reading.mjs";
 import reader from "../themes/hello-friend-ng-hz/assets/js/sembr.js";
 
 const lineBreaks = text => text.replaceAll(". ", ".\n");
@@ -40,6 +40,16 @@ test("keep separators across Unicode, nonbreaking spaces and physical lines", ()
 test("archives and navigation do not incur formatting work", () => {
   const source = "<main><p>A. B.<nav><p>C. D.</nav></main>";
   assert.deepEqual(annotate(source, assert.fail), { html: source, count: 0 });
+  assert.equal(mayNeedReadingMode(source), false);
+});
+
+test("pre-filter matches content and yue reading containers without article tag", () => {
+  for (const cls of ["content", "yue", "post-content"]) {
+    const source = `<main><div class="${cls}"><p>First sentence. Second sentence.</p></div></main>`;
+    assert.equal(mayNeedReadingMode(source), true);
+    const { count } = annotate(source, lineBreaks);
+    assert.equal(count, 1);
+  }
 });
 
 test("the formatter sees the same prose before and after TeX is typeset", () => {
