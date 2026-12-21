@@ -31,7 +31,12 @@ module PostPdf
       @printer = printer || Chromium.new
       @force = force
       @base_url = base_url
-      @css_path = File.join(@root, "assets/post-pdf/print.css")
+      site_css = File.join(@root, "assets/post-pdf/print.css")
+      @css_path = if File.file?(site_css)
+                    site_css
+                  else
+                    File.join(@root, "themes/hello-friend-ng-hz/assets/post-pdf/print.css")
+                  end
       @font_dir = File.join(@root, "static/fonts/atkinson")
     end
 

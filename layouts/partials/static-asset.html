@@ -1,9 +1,0 @@
-{{- /* Preserve public static URLs for external users and fingerprint the site's copies. */ -}}
-{{- $path := strings.TrimPrefix "/" . -}}
-{{- $file := printf "static/%s" $path -}}
-{{- $url := . -}}
-{{- if and (hasPrefix . "/") (fileExists $file) -}}
-  {{- $asset := resources.FromString $path (readFile $file) | resources.Minify | resources.Fingerprint -}}
-  {{- $url = $asset.RelPermalink -}}
-{{- end -}}
-{{- return $url -}}

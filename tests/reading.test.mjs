@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { annotate } from "../scripts/prepare-reading.mjs";
-import reader from "../assets/js/sembr.js";
+import reader from "../themes/hello-friend-ng-hz/assets/js/sembr.js";
 
 const lineBreaks = text => text.replaceAll(". ", ".\n");
 

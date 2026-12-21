@@ -222,7 +222,7 @@ module PostPdf
         slug: "write-access",
         title: "Write access",
         meta_line: meta_bits.join(" · "),
-        url: File.join(base_url, "packages") + "/#eco-upstream",
+        url: File.join(base_url, "packages") + "/#pkg-eco-upstream",
         body_html: body,
         banner_note: "write access"
       )
@@ -325,7 +325,11 @@ module PostPdf
     def figure_css
       return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot|drawing)"/)
 
-      @figure_css ||= File.read(File.join(__dir__, "../../assets/post-pdf/figures.css"))
+      @figure_css ||= begin
+        site_css = File.join(__dir__, "../../assets/post-pdf/figures.css")
+        path = File.file?(site_css) ? site_css : File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/post-pdf/figures.css")
+        File.read(path)
+      end
     end
 
     def render_html(theme:, css_text:)

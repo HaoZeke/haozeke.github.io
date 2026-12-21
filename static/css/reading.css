@@ -1,79 +1,86 @@
-/* Use the print face for figures, tables and long-form reading. */
+/* Site reading face: Atkinson Hyperlegible (WOFF2) with metric-matched fallback. */
+@font-face {
+  font-family: "Atkinson Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  size-adjust: 94.38%;
+  ascent-override: 100.65%;
+  descent-override: 30.73%;
+  line-gap-override: 0%;
+}
+
 @font-face {
   font-family: "Atkinson Hyperlegible";
   font-weight: 400;
   font-style: normal;
   font-display: swap;
-  src: url("/fonts/atkinson/AtkinsonHyperlegible-Regular.ttf") format("truetype");
+  src: url("/fonts/atkinson/AtkinsonHyperlegible-Regular.woff2") format("woff2");
 }
 @font-face {
   font-family: "Atkinson Hyperlegible";
   font-weight: 400;
   font-style: italic;
   font-display: swap;
-  src: url("/fonts/atkinson/AtkinsonHyperlegible-Italic.ttf") format("truetype");
+  src: url("/fonts/atkinson/AtkinsonHyperlegible-Italic.woff2") format("woff2");
 }
 @font-face {
   font-family: "Atkinson Hyperlegible";
   font-weight: 700;
   font-style: normal;
   font-display: swap;
-  src: url("/fonts/atkinson/AtkinsonHyperlegible-Bold.ttf") format("truetype");
+  src: url("/fonts/atkinson/AtkinsonHyperlegible-Bold.woff2") format("woff2");
 }
 @font-face {
   font-family: "Atkinson Hyperlegible";
   font-weight: 700;
   font-style: italic;
   font-display: swap;
-  src: url("/fonts/atkinson/AtkinsonHyperlegible-BoldItalic.ttf") format("truetype");
+  src: url("/fonts/atkinson/AtkinsonHyperlegible-BoldItalic.woff2") format("woff2");
 }
 
-body { --reading-muted: #50515a; --reading-ink: #23242b; }
-body.dark-theme { --reading-muted: #c1c3ce; --reading-ink: #edeef3; }
-main.post .post-content {
-  font: 400 1rem/1.62 "Atkinson Hyperlegible", sans-serif;
-  color: var(--reading-ink);
-  overflow-wrap: anywhere;
-}
-.post .post-content p { font: inherit; }
-.post .post-content figure { display: block; margin: 1.8em auto; max-width: 100%; }
-.post .post-content figure img { display: block; margin-inline: auto; height: auto; }
-.post .post-content figcaption {
-  margin: .7em auto 0;
-  max-width: 62ch;
-  font-size: .94em;
-  line-height: 1.45;
-  color: var(--reading-muted);
-}
-.post .post-content blockquote { color: var(--reading-ink); }
-.post .post-info { opacity: 1; white-space: normal; }
-.post .post-info p { flex-wrap: wrap; }
-.post .post-info, .post .post-info a { color: var(--reading-muted); }
-.post .highlight pre { overflow: auto; max-width: 100%; overflow-wrap: normal; }
-.post .highlight-wrapper { max-width: 100%; min-width: 0; }
-.highlight[data-folded] { max-height: 21rem; overflow: auto; }
-.code-size {
-  margin: .4rem 0 1.2rem;
-  padding: .5em .9em;
-  min-height: 40px;
-  font: inherit;
-  color: inherit;
-  border: 1px solid currentColor;
-  background: transparent;
-  cursor: pointer;
-}
-.code-size:focus-visible, .post-content a:focus-visible, #toc a:focus-visible,
-#toc summary:focus-visible {
-  outline: 3px solid currentColor;
-  outline-offset: 3px;
-}
-@media (max-width: 540px) {
-  main.post { box-sizing: border-box; max-width: 100%; min-width: 0; padding-inline: 16px; }
-  .post .post-content figure { margin-inline: 0; }
-}
+@layer components {
+  :root {
+    --reading-muted: light-dark(#50515a, #c1c3ce);
+    --reading-ink: light-dark(#23242b, #edeef3);
+  }
 
-@media print {
-  .code-size { display: none; }
-  .highlight[data-folded] { max-height: none; overflow: visible; }
-  .post .highlight pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  main.post:not(:has(.packages-catalog)) .post-content {
+    font: 400 1rem/1.62 "Atkinson Hyperlegible", "Atkinson Fallback", sans-serif;
+    color: var(--reading-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .post:not(:has(.packages-catalog)) .post-content p {
+    font: inherit;
+  }
+
+  .post .post-content figure {
+    display: block;
+    margin-block: 1.8em;
+    margin-inline: auto;
+    max-inline-size: 100%;
+  }
+
+  .post .post-content figure img {
+    display: block;
+    margin-inline: auto;
+    block-size: auto;
+  }
+
+  .post .post-content figcaption {
+    margin-block: 0.7em 0;
+    margin-inline: auto;
+    max-inline-size: 62ch;
+    font-size: 0.94em;
+    line-height: 1.45;
+    color: var(--reading-muted);
+  }
+
+  .post .post-content blockquote {
+    color: var(--reading-ink);
+  }
+
+  .post .post-info,
+  .post .post-info a {
+    color: var(--reading-muted);
+  }
 }

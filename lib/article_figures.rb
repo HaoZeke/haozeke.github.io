@@ -42,7 +42,11 @@ module ArticleFigures
       [ \t]*\)
     | <img\b(?<img_attrs>(?:"[^"]*"|'[^']*'|[^>"'])*)>
   /mix
-  STYLE = File.read(File.join(__dir__, "../assets/figures/diagram.css"))
+  STYLE_PATH = begin
+    site_css = File.join(__dir__, "../assets/figures/diagram.css")
+    File.file?(site_css) ? site_css : File.join(__dir__, "../themes/hello-friend-ng-hz/assets/figures/diagram.css")
+  end
+  STYLE = File.read(STYLE_PATH)
 
   def sources(files)
     diagrams = {}

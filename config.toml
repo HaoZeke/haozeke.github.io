@@ -1,6 +1,6 @@
 baseurl = "https://rgoswami.me/"
 languageCode = "en-us"
-theme = ["hugo-search-fuse-js", "hello-friend-ng-hz"]
+theme = "hello-friend-ng-hz"
 
 
 # rssLimit  = 10  # Maximum number of items in the RSS feed.
@@ -34,6 +34,17 @@ disableHugoGeneratorInject = false
   [caches.images]
     dir = ':cacheDir/images'
 
+[module]
+  [[module.mounts]]
+    source = "assets"
+    target = "assets"
+  [[module.mounts]]
+    source = "static"
+    target = "static"
+  [[module.mounts]]
+    source = "static/ox-hugo"
+    target = "assets/ox-hugo"
+
 [outputFormats]
 [outputFormats.TOML]
 mediaType = "application/toml"
@@ -45,6 +56,7 @@ isPlainText = true
 
 [outputs]
   home = ["HTML", "RSS", "TOML", "JSON", "JSONFeed"]
+  term = ["HTML", "RSS", "JSONFeed"]
 
 [taxonomies]
   author   = "authors"
@@ -81,11 +93,20 @@ isPlainText = true
     [markup.goldmark.renderer]
       unsafe = true
 
-# TODO: Use in theme
 [params.author]
-name = "Rohit Goswami (HaoZeke)"
-byline = "Rohit Goswami"
-page = "/about/"
+  name = "Rohit Goswami (HaoZeke)"
+  byline = "Rohit Goswami"
+  page = "/about/"
+  id = "https://research.rgoswami.me/#person"
+  orcid = "0000-0002-2393-8056"
+  researchUrl = "https://research.rgoswami.me/"
+  sameAs = [
+    "https://github.com/HaoZeke",
+    "https://orcid.org/0000-0002-2393-8056",
+    "https://mathstodon.xyz/@rgoswami",
+    "https://bsky.app/profile/rgoswami.me",
+    "https://scholar.google.com/citations?user=36gIdJMAAAAJ&hl=en",
+  ]
 
 [params]
   featuredTags = ["fortran", "f2py", "python", "orgmode", "nix", "hpc", "eon"]
@@ -95,16 +116,13 @@ page = "/about/"
   dateformNumTime = "2006-01-02 15:04 -0700"
 
   # From my fork
-  littlefoot = true
+  showLatestPost = true
+  latestPostSections = ["posts"]
   prism = false
-  # The local reading controls also handle long code blocks.
-  codefold = false
+  codefold = true
   praiseNetlify = false
   showHumanAuthorBadge = false
-
-  # Page-specific stylesheets (see static/css/)
-  customCSS = ["/css/reading.css"]
-  customJS = ["/js/reading.js"]
+  gitUrl = "https://github.com/HaoZeke/haozeke.github.io/commit/"
 
   # Per-page PDF downloads (Ruby builder: rake postPdf). Light/dark Atkinson Hyperlegible.
   postPdf = true
@@ -122,15 +140,33 @@ page = "/about/"
 
   # Directory name of your blog content (default is `content/posts`)
   contentTypeName = "posts"
+  mainSections = ["posts", "snippets"]
 
   # Default theme "light" or "dark"
   defaultTheme = "dark"
-  # Show sharing icons? (currently broken)
-  sharingIcons = true
+
+  # Page-specific reading typography (Atkinson Hyperlegible on single pages)
+  [[params.customCSS]]
+    path = "/css/reading.css"
+    scope = "single"
+
+[params.fonts]
+  preload = [
+    "/fonts/Bookerly/Bookerly-Regular.woff2",
+    "/fonts/Geomanist/Geomanist-Regular.woff2",
+  ]
+
+[params.footnotes]
+  mode = "popover"
+
+[params.sharing]
+  enabled = true
+  label = "Share"
+  networks = ["bluesky", "mastodon", "hackernews", "linkedin", "email", "copy"]
 
 [params.search]
   enable = true
-  backend = "docsearch" # can be stork, fuse, or docsearch
+  backend = "docsearch" # docsearch, pagefind, stork, or fuse
   searchableSections = ["posts", "snippets"]
 
 [params.algolia]
@@ -141,9 +177,15 @@ page = "/about/"
 [params.style]
 site_url = "rgoswami.me" # Based on baseurl
 
-[params.ttechComments]
-host = "https://comments.turtletech.us"
-siteID = "rg95ru-rgoswami.me"
+[params.comments.babbler]
+  enabled = true
+  badge = false
+  host = "https://comments.turtletech.us"
+  siteID = "rg95ru-rgoswami.me"
+  theme = "auto"
+  rss = true
+  exports = true
+  counts = true
 
 # [params.umami]
 #   dataDomain = "rgoswami.me"
@@ -151,7 +193,25 @@ siteID = "rg95ru-rgoswami.me"
 #   websiteId = "51fa82d4-6933-4071-8be8-ab49a3fbf4f6"
 
 [params.antics]
+  enabled = true
   host = "https://antics-api.turtletech.us"
+  errors = true
+  outboundLinks = true
+
+[params.ookcite]
+  enabled = true
+
+[params.meerkat]
+  enabled = true
+  dataFile = "adoption_rollup"
+  chart = "/img/adoption_rollup.svg"
+
+[params.owlrss]
+  enabled = true
+  badge = false
+
+[params.robots]
+  contentSignal = "search=yes, ai-input=yes, ai-train=yes"
 
 [params.snapper]
   enabled = true
