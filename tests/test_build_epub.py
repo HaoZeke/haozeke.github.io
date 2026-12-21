@@ -1,3 +1,5 @@
+import contextlib
+import io
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -131,6 +133,7 @@ class TestBuildEpub(unittest.TestCase):
                 self.assertIn("META-INF/container.xml", names)
                 self.assertIn("OEBPS/content.opf", names)
                 self.assertIn("OEBPS/nav.xhtml", names)
+                self.assertIn("OEBPS/toc.ncx", names)
                 self.assertIn("OEBPS/style.css", names)
                 self.assertIn("OEBPS/ch01.xhtml", names)
 
@@ -143,9 +146,38 @@ class TestBuildEpub(unittest.TestCase):
                     "META-INF/container.xml",
                     "OEBPS/content.opf",
                     "OEBPS/nav.xhtml",
+                    "OEBPS/toc.ncx",
                     "OEBPS/ch01.xhtml",
                 ):
                     ET.fromstring(zf.read(xml_name))
+
+                opf = ET.fromstring(zf.read("OEBPS/content.opf"))
+                opf_ns = {"opf": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
+                pub_id = opf.findtext(".//dc:identifier", namespaces=opf_ns)
+                self.assertTrue(pub_id)
+                ncx_item = opf.find(".//opf:manifest/opf:item[@id='ncx']", namespaces=opf_ns)
+                self.assertIsNotNone(ncx_item)
+                self.assertEqual(ncx_item.attrib["href"], "toc.ncx")
+                self.assertEqual(ncx_item.attrib["media-type"], "application/x-dtbncx+xml")
+                spine_el = opf.find(".//opf:spine", namespaces=opf_ns)
+                self.assertIsNotNone(spine_el)
+                self.assertEqual(spine_el.attrib.get("toc"), "ncx")
+
+                ncx = ET.fromstring(zf.read("OEBPS/toc.ncx"))
+                ncx_ns = {"ncx": "http://www.daisy.org/z3986/2005/ncx/"}
+                uid_meta = ncx.find(".//ncx:head/ncx:meta[@name='dtb:uid']", namespaces=ncx_ns)
+                self.assertIsNotNone(uid_meta)
+                self.assertEqual(uid_meta.attrib["content"], pub_id)
+                self.assertEqual(ncx.findtext(".//ncx:docTitle/ncx:text", namespaces=ncx_ns), "Part One: Basics")
+                nav_points = ncx.findall(".//ncx:navPoint", namespaces=ncx_ns)
+                self.assertEqual(
+                    [(np.attrib["id"], np.attrib["playOrder"]) for np in nav_points],
+                    [("navPoint-1", "1"), ("navPoint-2", "2")],
+                )
+                self.assertEqual(
+                    [np.find("ncx:content", namespaces=ncx_ns).attrib["src"] for np in nav_points],
+                    ["ch01.xhtml", "ch01.xhtml#overview"],
+                )
 
                 ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
                 self.assertIn("Part One: Basics", ch1)
@@ -190,8 +222,23 @@ class TestBuildEpub(unittest.TestCase):
                 opf = ET.fromstring(zf.read("OEBPS/content.opf"))
                 ns = {"opf": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
                 self.assertEqual(opf.findtext(".//dc:title", namespaces=ns), "Bridging Fortran & Python")
+                spine_el = opf.find(".//opf:spine", namespaces=ns)
+                self.assertIsNotNone(spine_el)
+                self.assertEqual(spine_el.attrib.get("toc"), "ncx")
                 spine = [el.attrib["idref"] for el in opf.findall(".//opf:spine/opf:itemref", namespaces=ns)]
                 self.assertEqual(spine, ["ch01", "ch02"])
+
+                self.assertIn("OEBPS/toc.ncx", names)
+                ncx = ET.fromstring(zf.read("OEBPS/toc.ncx"))
+                ncx_ns = {"ncx": "http://www.daisy.org/z3986/2005/ncx/"}
+                uid_meta = ncx.find(".//ncx:head/ncx:meta[@name='dtb:uid']", namespaces=ncx_ns)
+                self.assertIsNotNone(uid_meta)
+                self.assertEqual(uid_meta.attrib["content"], opf.findtext(".//dc:identifier", namespaces=ns))
+                top_points = ncx.findall("./ncx:navMap/ncx:navPoint", namespaces=ncx_ns)
+                self.assertEqual(
+                    [np.find("ncx:content", namespaces=ncx_ns).attrib["src"] for np in top_points],
+                    ["ch01.xhtml", "ch02.xhtml"],
+                )
 
     def test_rejects_path_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -337,12 +384,25 @@ class TestBuildEpub(unittest.TestCase):
             build_epub.build_epub(root, ["/posts/chrome-stripping/"], out)
             with zipfile.ZipFile(out, "r") as zf:
                 ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
-                ET.fromstring(ch1.encode("utf-8"))
+                ch1_root = ET.fromstring(ch1.encode("utf-8"))
+                xhtml_ns = {"x": "http://www.w3.org/1999/xhtml"}
+                epub_type_attr = "{http://www.idpf.org/2007/ops}type"
 
-                # Static Goldmark footnotes remain intact
+                # Static Goldmark footnotes remain intact with semantic epub:type attributes
+                self.assertIn('xmlns:epub="http://www.idpf.org/2007/ops"', ch1)
                 self.assertIn('id="fnref:1"', ch1)
                 self.assertIn('href="#fn:1"', ch1)
                 self.assertIn("Static Goldmark footnote body.", ch1)
+                self.assertIn('epub:type="noteref"', ch1)
+                self.assertIn('epub:type="footnote"', ch1)
+
+                fn_ref = ch1_root.find(".//x:a[@class='footnote-ref']", namespaces=xhtml_ns)
+                self.assertIsNotNone(fn_ref)
+                self.assertEqual(fn_ref.attrib.get(epub_type_attr), "noteref")
+
+                fn_item = ch1_root.find(".//x:li[@id='fn:1']", namespaces=xhtml_ns)
+                self.assertIsNotNone(fn_item)
+                self.assertEqual(fn_item.attrib.get(epub_type_attr), "footnote")
 
                 # Interactive popovers and theme chrome are stripped
                 for stripped in (
@@ -361,6 +421,202 @@ class TestBuildEpub(unittest.TestCase):
                     "Bare hidden chrome",
                 ):
                     self.assertNotIn(stripped, ch1)
+
+    def test_mathml_roundtrip_and_opf_property(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "mathml.epub"
+            post_dir = root / "posts" / "mathml-post"
+            post_dir.mkdir(parents=True)
+            (post_dir / "index.html").write_text(
+                """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>MathML Post :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/mathml-post/">
+  <meta property="article:published_time" content="2026-12-21T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">MathML Post</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <p>Energy <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></mrow></math>.</p>
+        <math display="block"><mfrac><mn>1</mn><mn>2</mn></mfrac></math>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+                encoding="utf-8",
+            )
+
+            build_epub.build_epub(root, ["/posts/mathml-post/"], out)
+            with zipfile.ZipFile(out, "r") as zf:
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ch1_root = ET.fromstring(ch1.encode("utf-8"))
+                math_ns = {"m": "http://www.w3.org/1998/Math/MathML"}
+                maths = ch1_root.findall(".//m:math", namespaces=math_ns)
+                self.assertEqual(len(maths), 2)
+                self.assertEqual(maths[0].findtext(".//m:mi", namespaces=math_ns), "E")
+                self.assertIsNotNone(maths[0].find(".//m:msup", namespaces=math_ns))
+                self.assertIsNotNone(maths[1].find(".//m:mfrac", namespaces=math_ns))
+
+                opf = ET.fromstring(zf.read("OEBPS/content.opf"))
+                opf_ns = {"opf": "http://www.idpf.org/2007/opf"}
+                ch1_item = opf.find(".//opf:manifest/opf:item[@id='ch01']", namespaces=opf_ns)
+                self.assertIsNotNone(ch1_item)
+                self.assertIn("mathml", (ch1_item.attrib.get("properties") or "").split())
+
+    def test_missing_local_image_and_escaping_symlink_omitted_safely(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "missing-images.epub"
+            outside_secret = Path(tmp) / "outside-secret.png"
+            outside_secret.write_bytes(b"TOP-SECRET-BYTES")
+
+            (root / "ox-hugo").mkdir(parents=True)
+            (root / "ox-hugo" / "escape.png").symlink_to(outside_secret)
+
+            post_dir = root / "posts" / "missing-images"
+            post_dir.mkdir(parents=True)
+            (post_dir / "index.html").write_text(
+                """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Missing Images :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/missing-images/">
+  <meta property="article:published_time" content="2026-12-21T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">Missing Images</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <p><img src="/ox-hugo/missing.png" alt="Missing figure &amp; chart"></p>
+        <p><img src="relative-missing.png" alt=""></p>
+        <p><img src="/ox-hugo/escape.png" alt="Blocked symlink"></p>
+        <p><img src="https://example.com/remote.png" alt="External diagram"></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+                encoding="utf-8",
+            )
+
+            build_epub.build_epub(root, ["/posts/missing-images/"], out)
+            with zipfile.ZipFile(out, "r") as zf:
+                names = set(zf.namelist())
+                img_entries = [n for n in names if n.startswith("OEBPS/images/")]
+                self.assertEqual(img_entries, [])
+                for name in names:
+                    self.assertNotIn(b"TOP-SECRET-BYTES", zf.read(name))
+
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ch1_root = ET.fromstring(ch1.encode("utf-8"))
+                xhtml_ns = {"x": "http://www.w3.org/1999/xhtml"}
+
+                self.assertNotIn("missing.png", ch1)
+                self.assertNotIn("relative-missing.png", ch1)
+                self.assertNotIn("escape.png", ch1)
+                self.assertNotIn("https://rgoswami.me/ox-hugo/", ch1)
+                self.assertNotIn("[]", ch1)
+                self.assertIn("[Missing figure &amp; chart]", ch1)
+                self.assertIn("[Blocked symlink]", ch1)
+
+                full_text = "".join(ch1_root.itertext())
+                self.assertIn("[Missing figure & chart]", full_text)
+                self.assertIn("[Blocked symlink]", full_text)
+
+                imgs = ch1_root.findall(".//x:img", namespaces=xhtml_ns)
+                self.assertEqual(len(imgs), 1)
+                self.assertEqual(imgs[0].attrib["src"], "https://example.com/remote.png")
+
+    def test_webp_prefers_sibling_png_and_explicit_noncore_mime_types(self) -> None:
+        self.assertEqual(build_epub.IMAGE_MIME_TYPES[".webp"], "image/webp")
+        self.assertEqual(build_epub.IMAGE_MIME_TYPES[".avif"], "image/avif")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "webp-fallback.epub"
+            (root / "ox-hugo").mkdir(parents=True)
+            (root / "ox-hugo" / "diagram.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+            (root / "ox-hugo" / "diagram.png").write_bytes(SAMPLE_PNG)
+            (root / "ox-hugo" / "solo.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBPSOLO")
+            (root / "ox-hugo" / "solo.avif").write_bytes(b"\x00\x00\x00\x1cftypavif")
+
+            post_dir = root / "posts" / "webp-images"
+            post_dir.mkdir(parents=True)
+            (post_dir / "index.html").write_text(
+                """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>WebP Fallback :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/webp-images/">
+  <meta property="article:published_time" content="2026-12-21T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">WebP Fallback</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <p><img src="/ox-hugo/diagram.webp" alt="Diagram with PNG sibling"></p>
+        <p><img src="/ox-hugo/solo.webp" alt="Solo WebP"></p>
+        <p><img src="/ox-hugo/solo.avif" alt="Solo AVIF"></p>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+                encoding="utf-8",
+            )
+
+            stderr_buf = io.StringIO()
+            with contextlib.redirect_stderr(stderr_buf):
+                build_epub.build_epub(root, ["/posts/webp-images/"], out)
+
+            stderr_out = stderr_buf.getvalue()
+            self.assertNotIn("diagram.webp", stderr_out)
+            self.assertIn("solo.webp", stderr_out)
+            self.assertIn("solo.avif", stderr_out)
+
+            with zipfile.ZipFile(out, "r") as zf:
+                names = set(zf.namelist())
+                img_entries = sorted(n for n in names if n.startswith("OEBPS/images/"))
+                self.assertEqual(len(img_entries), 3)
+
+                png_entries = [n for n in img_entries if n.startswith("OEBPS/images/diagram-") and n.endswith(".png")]
+                webp_entries = [n for n in img_entries if n.startswith("OEBPS/images/solo-") and n.endswith(".webp")]
+                avif_entries = [n for n in img_entries if n.startswith("OEBPS/images/solo-") and n.endswith(".avif")]
+                self.assertEqual(len(png_entries), 1)
+                self.assertEqual(len(webp_entries), 1)
+                self.assertEqual(len(avif_entries), 1)
+                self.assertEqual(zf.read(png_entries[0]), SAMPLE_PNG)
+
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ET.fromstring(ch1.encode("utf-8"))
+                self.assertIn('src="images/diagram-', ch1)
+                self.assertNotIn("diagram.webp", ch1)
+
+                opf = ET.fromstring(zf.read("OEBPS/content.opf"))
+                opf_ns = {"opf": "http://www.idpf.org/2007/opf"}
+                media_by_href = {
+                    el.attrib["href"]: el.attrib["media-type"]
+                    for el in opf.findall(".//opf:manifest/opf:item", namespaces=opf_ns)
+                }
+                self.assertEqual(media_by_href[png_entries[0].removeprefix("OEBPS/")], "image/png")
+                self.assertEqual(media_by_href[webp_entries[0].removeprefix("OEBPS/")], "image/webp")
+                self.assertEqual(media_by_href[avif_entries[0].removeprefix("OEBPS/")], "image/avif")
 
 
 if __name__ == "__main__":

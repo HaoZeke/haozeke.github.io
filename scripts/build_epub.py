@@ -13,7 +13,6 @@ import dataclasses
 import datetime
 import hashlib
 import mimetypes
-import os
 import posixpath
 import re
 import sys
@@ -101,8 +100,12 @@ IMAGE_MIME_TYPES = {
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
+    ".avif": "image/avif",
     ".svg": "image/svg+xml",
 }
+
+NON_CORE_IMAGE_EXTS = frozenset({".webp", ".avif"})
+CORE_RASTER_FALLBACK_EXTS = (".png", ".jpg", ".jpeg")
 
 EINK_CSS = """\
 @charset "UTF-8";
@@ -523,7 +526,7 @@ class AssetRegistry:
 
     def add_image(self, src: str, page_url_path: str) -> str | None:
         parsed = urllib.parse.urlparse(src)
-        if parsed.scheme in ("http", "https", "data"):
+        if parsed.scheme in ("http", "https", "data") or parsed.netloc:
             return None
         raw_path = parsed.path
         if not raw_path:
@@ -539,10 +542,33 @@ class AssetRegistry:
             return None
         if not fs_path.is_file():
             return None
+
+        ext = fs_path.suffix.lower()
+        if ext in NON_CORE_IMAGE_EXTS:
+            root_resolved = self.site_root.resolve()
+            for fallback_ext in CORE_RASTER_FALLBACK_EXTS:
+                sibling = fs_path.with_suffix(fallback_ext)
+                if not sibling.is_file():
+                    continue
+                try:
+                    sibling_resolved = sibling.resolve()
+                    sibling_resolved.relative_to(root_resolved)
+                except ValueError:
+                    continue
+                fs_path = sibling_resolved
+                ext = fallback_ext
+                break
+
         if fs_path in self._by_source:
             return self._by_source[fs_path].zip_path.removeprefix("OEBPS/")
 
-        ext = fs_path.suffix.lower()
+        if ext in NON_CORE_IMAGE_EXTS:
+            print(
+                f"Warning: bundling non-core EPUB image {src!r} ({ext}); "
+                "no .png/.jpg/.jpeg sibling found for e-ink fallback",
+                file=sys.stderr,
+            )
+
         media_type = IMAGE_MIME_TYPES.get(ext) or mimetypes.guess_type(fs_path.name)[0] or "application/octet-stream"
         data = fs_path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()[:10]
@@ -569,6 +595,7 @@ def _serialize_xhtml_node(
     assets: AssetRegistry,
     headings: list[tuple[str, str]],
     in_svg: bool = False,
+    in_footnotes: bool = False,
 ) -> str:
     if isinstance(node, str):
         return _xml_escape(node, is_attr=False)
@@ -582,6 +609,8 @@ def _serialize_xhtml_node(
     # Skip hidden UI chrome and native HTML Popover elements ([popover], [hidden])
     if node.has_attr("hidden") or node.has_attr("popover"):
         return ""
+
+    now_footnotes = in_footnotes or ("footnotes" in classes) or ((node.attr("role") or "").lower() == "doc-endnotes")
 
     # Unwrap <picture>: drop <source> candidates and keep the raster fallback <img>
     if tag == "picture":
@@ -600,9 +629,21 @@ def _serialize_xhtml_node(
                         assets=assets,
                         headings=headings,
                         in_svg=in_svg,
+                        in_footnotes=now_footnotes,
                     )
                 )
         return "".join(parts)
+
+    rewritten_img_src: str | None = None
+    if tag == "img":
+        raw_src = (node.attr("src") or "").strip()
+        parsed_src = urllib.parse.urlparse(raw_src)
+        is_local = (not parsed_src.scheme) and (not parsed_src.netloc)
+        if is_local:
+            rewritten_img_src = assets.add_image(raw_src, page_url_path) if raw_src else None
+            if rewritten_img_src is None:
+                alt_text = " ".join((node.attr("alt") or "").split())
+                return _xml_escape(f"[{alt_text}]", is_attr=False) if alt_text else ""
 
     now_svg = in_svg or tag == "svg"
     attrs_out: list[tuple[str, str]] = []
@@ -617,6 +658,9 @@ def _serialize_xhtml_node(
         ):
             attrs_out.append(("xmlns:xlink", "http://www.w3.org/1999/xlink"))
             seen_attrs.add("xmlns:xlink")
+    elif tag == "math" and node.attr("xmlns") is None:
+        attrs_out.append(("xmlns", "http://www.w3.org/1998/Math/MathML"))
+        seen_attrs.add("xmlns")
 
     for raw_k, raw_v in node.attrs:
         k = raw_k if now_svg else raw_k.lower()
@@ -638,11 +682,8 @@ def _serialize_xhtml_node(
         val = k if raw_v is None else raw_v
 
         if tag == "img" and k == "src":
-            rewritten = assets.add_image(val, page_url_path)
-            if rewritten is not None:
-                val = rewritten
-            elif val.startswith("/") and base_origin:
-                val = base_origin.rstrip("/") + val
+            if rewritten_img_src is not None:
+                val = rewritten_img_src
         elif tag == "a" and k == "href":
             val = _rewrite_href(val, page_url_path, base_origin, chapter_map)
 
@@ -651,6 +692,18 @@ def _serialize_xhtml_node(
 
     if tag == "img" and "alt" not in seen_attrs:
         attrs_out.append(("alt", ""))
+
+    if tag == "a" and "footnote-ref" in classes and "epub:type" not in seen_attrs:
+        attrs_out.append(("epub:type", "noteref"))
+        seen_attrs.add("epub:type")
+    elif (
+        tag == "li"
+        and in_footnotes
+        and (node.attr("id") or "").startswith("fn:")
+        and "epub:type" not in seen_attrs
+    ):
+        attrs_out.append(("epub:type", "footnote"))
+        seen_attrs.add("epub:type")
 
     # Record h2 headings with IDs for chapter navigation
     if tag == "h2":
@@ -673,6 +726,7 @@ def _serialize_xhtml_node(
             assets=assets,
             headings=headings,
             in_svg=now_svg,
+            in_footnotes=now_footnotes,
         )
         for child in node.children
     )
@@ -742,7 +796,7 @@ def _render_chapter_xhtml(
     base_origin: str,
     chapter_map: dict[str, str],
     assets: AssetRegistry,
-) -> tuple[str, list[tuple[str, str]]]:
+) -> tuple[str, list[tuple[str, str]], str]:
     headings: list[tuple[str, str]] = []
     body_inner = "".join(
         _serialize_xhtml_node(
@@ -797,10 +851,15 @@ def _render_chapter_xhtml(
         "</html>\n"
     )
     try:
-        ET.fromstring(xhtml.encode("utf-8"))
+        parsed_root = ET.fromstring(xhtml.encode("utf-8"))
     except ET.ParseError as exc:
         raise ValueError(f"Generated invalid XHTML for {chapter_filename} ({article.url_path}): {exc}") from exc
-    return xhtml, headings
+    chapter_props: list[str] = []
+    if parsed_root.find(".//{http://www.w3.org/1998/Math/MathML}math") is not None:
+        chapter_props.append("mathml")
+    if parsed_root.find(".//{http://www.w3.org/2000/svg}svg") is not None:
+        chapter_props.append("svg")
+    return xhtml, headings, " ".join(chapter_props)
 
 
 def _render_nav_xhtml(
@@ -846,6 +905,62 @@ def _render_nav_xhtml(
     return nav
 
 
+def _render_toc_ncx(
+    *,
+    book_id: str,
+    book_title: str,
+    chapters: list[tuple[str, str, list[tuple[str, str]]]],
+) -> str:
+    has_subheadings = any(headings for _, _, headings in chapters)
+    depth = 2 if has_subheadings else 1
+    play_order = 0
+    nav_points: list[str] = []
+
+    for filename, title, headings in chapters:
+        play_order += 1
+        ch_order = play_order
+        sub_points: list[str] = []
+        seen_hids: set[str] = set()
+        for hid, htitle in headings:
+            if hid in seen_hids:
+                continue
+            seen_hids.add(hid)
+            play_order += 1
+            sub_points.append(
+                f'      <navPoint id="navPoint-{play_order}" playOrder="{play_order}">\n'
+                f"        <navLabel><text>{_xml_escape(htitle)}</text></navLabel>\n"
+                f'        <content src="{_xml_escape(filename, is_attr=True)}#{_xml_escape(hid, is_attr=True)}" />\n'
+                "      </navPoint>"
+            )
+        nested = ("\n" + "\n".join(sub_points)) if sub_points else ""
+        nav_points.append(
+            f'    <navPoint id="navPoint-{ch_order}" playOrder="{ch_order}">\n'
+            f"      <navLabel><text>{_xml_escape(title)}</text></navLabel>\n"
+            f'      <content src="{_xml_escape(filename, is_attr=True)}" />{nested}\n'
+            "    </navPoint>"
+        )
+
+    ncx = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">\n'
+        "  <head>\n"
+        f'    <meta name="dtb:uid" content="{_xml_escape(book_id, is_attr=True)}" />\n'
+        f'    <meta name="dtb:depth" content="{depth}" />\n'
+        '    <meta name="dtb:totalPageCount" content="0" />\n'
+        '    <meta name="dtb:maxPageNumber" content="0" />\n'
+        "  </head>\n"
+        "  <docTitle>\n"
+        f"    <text>{_xml_escape(book_title)}</text>\n"
+        "  </docTitle>\n"
+        "  <navMap>\n"
+        + "\n".join(nav_points)
+        + "\n  </navMap>\n"
+        "</ncx>\n"
+    )
+    ET.fromstring(ncx.encode("utf-8"))
+    return ncx
+
+
 def _render_content_opf(
     *,
     book_id: str,
@@ -854,19 +969,22 @@ def _render_content_opf(
     language: str,
     description: str,
     modified_iso: str,
-    chapters: list[tuple[str, str]],
+    chapters: list[tuple[str, str, str]],
     assets: list[BundledAsset],
 ) -> str:
     creators = "\n".join(f"    <dc:creator>{_xml_escape(a)}</dc:creator>" for a in authors)
     desc_tag = f"\n    <dc:description>{_xml_escape(description)}</dc:description>" if description else ""
     manifest_items = [
         '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />',
+        '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml" />',
         '    <item id="css" href="style.css" media-type="text/css" />',
     ]
     spine_items: list[str] = []
-    for item_id, filename in chapters:
+    for item_id, filename, properties in chapters:
+        props_attr = f' properties="{_xml_escape(properties, is_attr=True)}"' if properties else ""
         manifest_items.append(
-            f'    <item id="{item_id}" href="{_xml_escape(filename, is_attr=True)}" media-type="application/xhtml+xml" />'
+            f'    <item id="{item_id}" href="{_xml_escape(filename, is_attr=True)}" '
+            f'media-type="application/xhtml+xml"{props_attr} />'
         )
         spine_items.append(f'    <itemref idref="{item_id}" />')
     for asset in assets:
@@ -889,7 +1007,7 @@ def _render_content_opf(
         "  <manifest>\n"
         + "\n".join(manifest_items)
         + "\n  </manifest>\n"
-        "  <spine>\n"
+        '  <spine toc="ncx">\n'
         + "\n".join(spine_items)
         + "\n  </spine>\n"
         "</package>\n"
@@ -940,27 +1058,25 @@ def build_epub(
 
     chapter_map = {art.url_path: f"ch{i:02d}.xhtml" for i, art in enumerate(articles, start=1)}
     assets = AssetRegistry(site_root)
-    chapter_payloads: list[tuple[str, str, str, str, list[tuple[str, str]]]] = []
+    chapter_payloads: list[tuple[str, str, str, str, list[tuple[str, str]], str]] = []
     for i, art in enumerate(articles, start=1):
         filename = chapter_map[art.url_path]
-        xhtml, headings = _render_chapter_xhtml(
+        xhtml, headings, props = _render_chapter_xhtml(
             art,
             chapter_filename=filename,
             base_origin=base_origin,
             chapter_map=chapter_map,
             assets=assets,
         )
-        chapter_payloads.append((f"ch{i:02d}", filename, art.title, xhtml, headings))
+        chapter_payloads.append((f"ch{i:02d}", filename, art.title, xhtml, headings, props))
 
     latest_mod = max((_normalize_iso_timestamp(a.modified) for a in articles), default=_normalize_iso_timestamp(""))
     book_id_seed = "|".join([base_origin, title, *(a.url_path for a in articles)])
     book_id = f"urn:sha256:{hashlib.sha256(book_id_seed.encode('utf-8')).hexdigest()[:32]}"
 
-    nav_xhtml = _render_nav_xhtml(
-        title,
-        language,
-        [(fname, ctitle, heads) for _, fname, ctitle, _, heads in chapter_payloads],
-    )
+    toc_chapters = [(fname, ctitle, heads) for _, fname, ctitle, _, heads, _ in chapter_payloads]
+    nav_xhtml = _render_nav_xhtml(title, language, toc_chapters)
+    toc_ncx = _render_toc_ncx(book_id=book_id, book_title=title, chapters=toc_chapters)
     content_opf = _render_content_opf(
         book_id=book_id,
         book_title=title,
@@ -968,7 +1084,7 @@ def build_epub(
         language=language,
         description=description,
         modified_iso=latest_mod,
-        chapters=[(cid, fname) for cid, fname, _, _, _ in chapter_payloads],
+        chapters=[(cid, fname, props) for cid, fname, _, _, _, props in chapter_payloads],
         assets=assets.assets,
     )
 
@@ -987,8 +1103,9 @@ def build_epub(
         zf.writestr(_zip_info("META-INF/container.xml", zip_dt, zipfile.ZIP_DEFLATED), CONTAINER_XML.encode("utf-8"))
         zf.writestr(_zip_info("OEBPS/content.opf", zip_dt, zipfile.ZIP_DEFLATED), content_opf.encode("utf-8"))
         zf.writestr(_zip_info("OEBPS/nav.xhtml", zip_dt, zipfile.ZIP_DEFLATED), nav_xhtml.encode("utf-8"))
+        zf.writestr(_zip_info("OEBPS/toc.ncx", zip_dt, zipfile.ZIP_DEFLATED), toc_ncx.encode("utf-8"))
         zf.writestr(_zip_info("OEBPS/style.css", zip_dt, zipfile.ZIP_DEFLATED), EINK_CSS.encode("utf-8"))
-        for _, fname, _, xhtml, _ in chapter_payloads:
+        for _, fname, _, xhtml, _, _ in chapter_payloads:
             zf.writestr(_zip_info(f"OEBPS/{fname}", zip_dt, zipfile.ZIP_DEFLATED), xhtml.encode("utf-8"))
         for asset in assets.assets:
             zf.writestr(_zip_info(asset.zip_path, zip_dt, zipfile.ZIP_DEFLATED), asset.data)
