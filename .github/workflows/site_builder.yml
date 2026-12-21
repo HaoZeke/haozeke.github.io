@@ -95,6 +95,8 @@ jobs:
           git checkout bot-metrics -- .sent_trackbacks.log .page_count || echo "Initializing metrics"
           git checkout bot-metrics -- .unverified_trackbacks.log 2>/dev/null \
             || echo "No prior unverified log; starting fresh"
+          git checkout bot-metrics -- .sent_webmentions.log 2>/dev/null \
+            || echo "No prior webmentions log; starting fresh"
 
       - name: Refresh package versions
         run: python3 scripts/refresh_package_versions.py --write || echo "version refresh skipped"
@@ -144,6 +146,14 @@ jobs:
         # uv run handles the script execution without needing a pyproject.toml sync
         run: pixi run uv run scripts/arxiv_trackbacks.py --site-url "https://rgoswami.me" --verify
 
+      - name: Send Outgoing Webmentions
+        if: github.event_name == 'push' && github.ref == 'refs/heads/src'
+        run: |
+          pixi run node themes/hello-friend-ng-hz/scripts/send-webmentions.mjs \
+            --public-dir public \
+            --site-url "https://rgoswami.me" \
+            --log .sent_webmentions.log || echo "outgoing webmentions skipped"
+
       - name: Update and Push Bot Metrics Branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
         run: |
@@ -152,12 +162,15 @@ jobs:
           mkdir -p ../temp_metrics
           cp .sent_trackbacks.log .page_count ../temp_metrics/
           [ -f .unverified_trackbacks.log ] && cp .unverified_trackbacks.log ../temp_metrics/ || true
+          [ -f .sent_webmentions.log ] && cp .sent_webmentions.log ../temp_metrics/ || true
           git checkout -f bot-metrics || git checkout --orphan bot-metrics
           git rm -rf . || true
           cp ../temp_metrics/.sent_trackbacks.log ../temp_metrics/.page_count .
           [ -f ../temp_metrics/.unverified_trackbacks.log ] && cp ../temp_metrics/.unverified_trackbacks.log . || true
+          [ -f ../temp_metrics/.sent_webmentions.log ] && cp ../temp_metrics/.sent_webmentions.log . || true
           git add .sent_trackbacks.log .page_count
           [ -f .unverified_trackbacks.log ] && git add .unverified_trackbacks.log || true
+          [ -f .sent_webmentions.log ] && git add .sent_webmentions.log || true
           git commit -m "Update metrics and trackbacks (CI)" || echo "No changes"
           git push origin bot-metrics
 
