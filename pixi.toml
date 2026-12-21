@@ -49,13 +49,21 @@ description = "Build production site (Org export, figures, PDFs, Hugo)"
 cmd = "node scripts/prepare-reading.mjs public"
 description = "Precompute Snapper sentence-break offsets in public/"
 
+[tasks.pagefind]
+cmd = "bash themes/hello-friend-ng-hz/scripts/build-pagefind.sh public --force-language en"
+description = "Build pinned Pagefind offline search index in public/pagefind"
+
+[tasks.epub]
+cmd = "uv run --no-project python themes/hello-friend-ng-hz/scripts/build_epub.py --site public --all-series --out-dir public/epub"
+description = "Build EPUB 3 books from rendered series in public/"
+
 [tasks.check-snapper]
 cmd = "git ls-files -z 'content-org/*.org' | xargs -0 snapper --check"
 description = "Check semantic line breaks in tracked Org sources (needs snapper on PATH)"
 
 [tasks.check-code]
-cmd = "uv run --no-project python -m unittest tests.test_post_code -v && uv run --no-project python scripts/check_post_code.py --check-remote --checkout https://github.com/HaoZeke/haozeke.github.io ."
-description = "Run post_code tests and verify pinned refs and local checkout"
+cmd = "uv run --no-project python -m unittest tests.test_post_code -v && uv run --no-project python -m unittest discover -s themes/hello-friend-ng-hz/scripts -p 'test_*.py' -v && uv run --no-project python scripts/check_post_code.py --check-remote --checkout https://github.com/HaoZeke/haozeke.github.io ."
+description = "Run post_code and theme Python tests and verify pinned refs and local checkout"
 
 [tasks.check-code-site]
 cmd = "uv run --no-project python scripts/check_post_code.py --site public"
@@ -70,7 +78,7 @@ cmd = "node scripts/check-site.mjs public"
 description = "Check links, anchors, series order, bylines, math, search and feed in public/"
 
 [tasks.check-layout]
-cmd = "uv run scripts/check_layout.py"
+cmd = "uv run --no-project scripts/check_layout.py"
 description = "Measure archive layout, themes and footer links in public/ (needs Chromium)"
 
 [tasks.check]
