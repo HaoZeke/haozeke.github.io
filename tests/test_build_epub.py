@@ -1,0 +1,367 @@
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+from scripts import build_epub
+
+SAMPLE_PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\x00\x00"
+    b"\x00\x02\x00\x01\xe2!\xbc3\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def _write_site(root: Path) -> None:
+    (root / "ox-hugo").mkdir(parents=True)
+    (root / "ox-hugo" / "plot.png").write_bytes(SAMPLE_PNG)
+
+    p1 = root / "posts" / "part-one"
+    p1.mkdir(parents=True)
+    (p1 / "index.html").write_text(
+        """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Part One :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/part-one/">
+  <meta name="description" content="Introductory chapter on Fortran bindings.">
+  <meta name="author" content="Rohit Goswami">
+  <meta property="article:published_time" content="2026-06-01T12:00:00Z">
+  <meta property="article:modified_time" content="2026-12-20T09:30:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name"><a href="https://rgoswami.me/posts/part-one/">Part One: Basics</a></h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <h2 id="overview">Overview <a class="heading-anchor" href="#overview">#</a></h2>
+        <p>Read <a href="/posts/part-two/#details">Part Two</a> or <a href="/about/">About</a>.</p>
+        <p>Inline math \\( E = mc^2 \\) and code <code>x &lt; y</code>.</p>
+        <pre><code class="language-fortran">subroutine f(x)
+  real :: x
+end subroutine</code></pre>
+        <button class="copy-code-button" onclick="copy()">Copy</button>
+        <script>console.log("should be stripped");</script>
+        <figure>
+          <img src="/ox-hugo/plot.png" srcset="/ox-hugo/plot.png 1x" loading="lazy" alt="Convergence plot">
+          <figcaption>Sample plot</figcaption>
+        </figure>
+        <div class="post-series-bottom"><p>Series nav chrome</p></div>
+        <div class="cite-this-page"><p>Cite box</p></div>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+        encoding="utf-8",
+    )
+
+    p2 = root / "posts" / "part-two"
+    p2.mkdir(parents=True)
+    (p2 / "index.html").write_text(
+        """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Part Two :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/part-two/">
+  <meta name="description" content="Second chapter.">
+  <meta property="article:published_time" content="2026-07-01T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">Part Two: Dispatch</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <h2 id="details">Details</h2>
+        <p>Back to <a href="/posts/part-one/">Part One</a>.</p>
+        <img src="/ox-hugo/plot.png" alt="Shared plot">
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+        encoding="utf-8",
+    )
+
+    s1 = root / "series" / "fortran-python"
+    s1.mkdir(parents=True)
+    (s1 / "index.html").write_text(
+        """<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Bridging Fortran &amp; Python</title></head>
+<body>
+  <main>
+    <h1>Bridging Fortran &amp; Python</h1>
+    <ol>
+      <li class="series-entry"><a class="series-part" href="/posts/part-one/">Part One: Basics</a></li>
+      <li class="series-entry"><a class="series-part" href="/posts/part-two/">Part Two: Dispatch</a></li>
+    </ol>
+  </main>
+</body>
+</html>
+""",
+        encoding="utf-8",
+    )
+
+
+class TestBuildEpub(unittest.TestCase):
+    def test_single_post_epub_structure_and_stripping(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "part-one.epub"
+            _write_site(root)
+
+            build_epub.build_epub(root, ["/posts/part-one/"], out)
+            self.assertTrue(out.is_file())
+
+            with zipfile.ZipFile(out, "r") as zf:
+                infos = zf.infolist()
+                self.assertEqual(infos[0].filename, "mimetype")
+                self.assertEqual(infos[0].compress_type, zipfile.ZIP_STORED)
+                self.assertEqual(zf.read("mimetype"), b"application/epub+zip")
+
+                names = set(zf.namelist())
+                self.assertIn("META-INF/container.xml", names)
+                self.assertIn("OEBPS/content.opf", names)
+                self.assertIn("OEBPS/nav.xhtml", names)
+                self.assertIn("OEBPS/style.css", names)
+                self.assertIn("OEBPS/ch01.xhtml", names)
+
+                img_entries = [n for n in names if n.startswith("OEBPS/images/")]
+                self.assertEqual(len(img_entries), 1)
+                self.assertEqual(zf.read(img_entries[0]), SAMPLE_PNG)
+
+                # All XML files parse strictly
+                for xml_name in (
+                    "META-INF/container.xml",
+                    "OEBPS/content.opf",
+                    "OEBPS/nav.xhtml",
+                    "OEBPS/ch01.xhtml",
+                ):
+                    ET.fromstring(zf.read(xml_name))
+
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                self.assertIn("Part One: Basics", ch1)
+                self.assertIn("subroutine f(x)", ch1)
+                self.assertNotIn("should be stripped", ch1)
+                self.assertNotIn("copy-code-button", ch1)
+                self.assertNotIn("Series nav chrome", ch1)
+                self.assertNotIn("Cite box", ch1)
+                self.assertNotIn("srcset=", ch1)
+                self.assertIn('href="https://rgoswami.me/about/"', ch1)
+                self.assertIn('src="images/plot-', ch1)
+
+                nav = zf.read("OEBPS/nav.xhtml").decode("utf-8")
+                self.assertIn("ch01.xhtml#overview", nav)
+                self.assertIn("Overview", nav)
+
+    def test_series_anthology_order_dedup_and_internal_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "series.epub"
+            _write_site(root)
+
+            title, parts = build_epub.discover_series(root, "fortran-python")
+            self.assertEqual(title, "Bridging Fortran & Python")
+            self.assertEqual(parts, ["/posts/part-one/", "/posts/part-two/"])
+
+            build_epub.build_epub(root, parts, out, book_title=title)
+
+            with zipfile.ZipFile(out, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("OEBPS/ch01.xhtml", names)
+                self.assertIn("OEBPS/ch02.xhtml", names)
+                # Shared plot.png must be embedded only once
+                img_entries = [n for n in names if n.startswith("OEBPS/images/")]
+                self.assertEqual(len(img_entries), 1)
+
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ch2 = zf.read("OEBPS/ch02.xhtml").decode("utf-8")
+                self.assertIn('href="ch02.xhtml#details"', ch1)
+                self.assertIn('href="ch01.xhtml"', ch2)
+
+                opf = ET.fromstring(zf.read("OEBPS/content.opf"))
+                ns = {"opf": "http://www.idpf.org/2007/opf", "dc": "http://purl.org/dc/elements/1.1/"}
+                self.assertEqual(opf.findtext(".//dc:title", namespaces=ns), "Bridging Fortran & Python")
+                spine = [el.attrib["idref"] for el in opf.findall(".//opf:spine/opf:itemref", namespaces=ns)]
+                self.assertEqual(spine, ["ch01", "ch02"])
+
+    def test_rejects_path_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            root.mkdir()
+            with self.assertRaises(ValueError):
+                build_epub.resolve_site_file(root, "/../../etc/passwd")
+
+    def test_cli_all_series(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out_dir = Path(tmp) / "epubs"
+            _write_site(root)
+            rc = build_epub.main(["--site", str(root), "--all-series", "--out-dir", str(out_dir)])
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "series-fortran-python.epub").is_file())
+
+    def test_discover_series_by_title_and_safe_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            _write_site(root)
+            title, parts = build_epub.discover_series(root, "bridging fortran & python")
+            self.assertEqual(title, "Bridging Fortran & Python")
+            self.assertEqual(parts, ["/posts/part-one/", "/posts/part-two/"])
+            self.assertEqual(build_epub._safe_filename_slug("home..."), "home")
+            self.assertEqual(build_epub._safe_filename_slug("c++-docs"), "c++-docs")
+
+    def test_picture_unwrapping_and_responsive_attr_stripping(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "responsive.epub"
+            (root / "ox-hugo").mkdir(parents=True)
+            (root / "ox-hugo" / "plot.png").write_bytes(SAMPLE_PNG)
+            (root / "ox-hugo" / "plot_hu_480.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+
+            post_dir = root / "posts" / "responsive-images"
+            post_dir.mkdir(parents=True)
+            (post_dir / "index.html").write_text(
+                """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Responsive Images :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/responsive-images/">
+  <meta property="article:published_time" content="2026-12-21T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">Responsive Images</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <figure>
+          <picture>
+            <source type="image/webp" srcset="/ox-hugo/plot_hu_480.webp 480w, /ox-hugo/plot_hu_800.webp 800w" sizes="(max-width: 768px) 100vw, 44rem">
+            <img src="/ox-hugo/plot.png" srcset="/ox-hugo/plot.png 1x, /ox-hugo/plot.png 2x" sizes="(max-width: 768px) 100vw, 44rem" alt="Responsive plot" width="800" height="600" loading="lazy" decoding="async" fetchpriority="high">
+          </picture>
+          <figcaption>Responsive WebP figure</figcaption>
+        </figure>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+                encoding="utf-8",
+            )
+
+            build_epub.build_epub(root, ["/posts/responsive-images/"], out)
+            with zipfile.ZipFile(out, "r") as zf:
+                names = set(zf.namelist())
+                img_entries = [n for n in names if n.startswith("OEBPS/images/")]
+                self.assertEqual(len(img_entries), 1)
+                self.assertTrue(img_entries[0].endswith(".png"))
+                self.assertEqual(zf.read(img_entries[0]), SAMPLE_PNG)
+
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ET.fromstring(ch1.encode("utf-8"))
+                self.assertNotIn("<picture", ch1)
+                self.assertNotIn("<source", ch1)
+                self.assertNotIn(".webp", ch1)
+                self.assertNotIn("srcset=", ch1)
+                self.assertNotIn("sizes=", ch1)
+                self.assertNotIn("loading=", ch1)
+                self.assertNotIn("decoding=", ch1)
+                self.assertNotIn("fetchpriority=", ch1)
+                self.assertIn('src="images/plot-', ch1)
+                self.assertIn('alt="Responsive plot"', ch1)
+                self.assertIn('width="800"', ch1)
+                self.assertIn('height="600"', ch1)
+                self.assertIn("Responsive WebP figure", ch1)
+
+    def test_popover_and_theme_chrome_stripping_preserves_static_footnotes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "public"
+            out = Path(tmp) / "chrome.epub"
+            post_dir = root / "posts" / "chrome-stripping"
+            post_dir.mkdir(parents=True)
+            (post_dir / "index.html").write_text(
+                """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Chrome Stripping :: Rohit Goswami</title>
+  <link rel="canonical" href="https://rgoswami.me/posts/chrome-stripping/">
+  <meta property="article:published_time" content="2026-12-21T00:00:00Z">
+</head>
+<body>
+  <main id="main-content">
+    <article class="h-entry">
+      <h1 class="post-title p-name">Chrome Stripping</h1>
+      <span class="p-author">Rohit Goswami</span>
+      <div class="post-content e-content">
+        <div class="reading-progress" aria-hidden="true"></div>
+        <aside class="post-freshness" role="note"><p>Archival notice chrome</p></aside>
+        <details id="toc" class="article-contents"><summary>Contents</summary><nav><ul><li>TOC item chrome</li></ul></nav></details>
+        <p>Main prose with footnote<sup id="fnref:1"><a href="#fn:1" class="footnote-ref" role="doc-noteref">1</a></sup>.</p>
+        <aside id="fn-popover-1" class="footnote-popover" popover="auto"><p>Auto popover chrome</p></aside>
+        <div popover><p>Bare boolean popover chrome</p></div>
+        <div class="footnote-popover"><p>Class popover chrome</p></div>
+        <div class="shortcuts-dialog"><p>Shortcuts panel chrome</p></div>
+        <div class="archive-filter"><p>Archive filter chrome</p></div>
+        <div class="lightbox-dialog"><p>Lightbox dialog chrome</p></div>
+        <div class="lightbox"><p>Lightbox viewer chrome</p></div>
+        <aside class="related-posts"><h2>Related posts chrome</h2></aside>
+        <aside class="backlinks"><h2>Backlinks chrome</h2></aside>
+        <div hidden><p>Bare hidden chrome</p></div>
+        <div class="footnotes" role="doc-endnotes">
+          <hr>
+          <ol>
+            <li id="fn:1"><p>Static Goldmark footnote body. <a href="#fnref:1" class="footnote-backref" role="doc-backlink">↩</a></p></li>
+          </ol>
+        </div>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
+""",
+                encoding="utf-8",
+            )
+
+            build_epub.build_epub(root, ["/posts/chrome-stripping/"], out)
+            with zipfile.ZipFile(out, "r") as zf:
+                ch1 = zf.read("OEBPS/ch01.xhtml").decode("utf-8")
+                ET.fromstring(ch1.encode("utf-8"))
+
+                # Static Goldmark footnotes remain intact
+                self.assertIn('id="fnref:1"', ch1)
+                self.assertIn('href="#fn:1"', ch1)
+                self.assertIn("Static Goldmark footnote body.", ch1)
+
+                # Interactive popovers and theme chrome are stripped
+                for stripped in (
+                    "reading-progress",
+                    "Archival notice chrome",
+                    "TOC item chrome",
+                    "Auto popover chrome",
+                    "Bare boolean popover chrome",
+                    "Class popover chrome",
+                    "Shortcuts panel chrome",
+                    "Archive filter chrome",
+                    "Lightbox dialog chrome",
+                    "Lightbox viewer chrome",
+                    "Related posts chrome",
+                    "Backlinks chrome",
+                    "Bare hidden chrome",
+                ):
+                    self.assertNotIn(stripped, ch1)
+
+
+if __name__ == "__main__":
+    unittest.main()
