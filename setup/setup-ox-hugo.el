@@ -19,7 +19,7 @@
 (unless package-archive-contents
   (setq package-archives
         '(("melpa" . "https://melpa.org/packages/")
-          ("gnu" . "http://elpa.gnu.org/packages/")
+          ("gnu" . "https://elpa.gnu.org/packages/")
           ("nongnu" . "https://elpa.nongnu.org/nongnu/")
           ))
   )
@@ -96,12 +96,32 @@
 (setq-default indent-tabs-mode nil)
 (setq-default make-backup-files nil)
 
-;; Toggle debug on error, including `user-error'.
+;; Enable debug on error, including `user-error'.
 (setq debug-ignored-errors (remq 'user-error debug-ignored-errors))
-(toggle-debug-on-error)
+(setq debug-on-error t)
 
 (defun org-hugo-export-all-wim-to-md ()
   (org-hugo-export-wim-to-md :all-subtrees nil nil :noerror))
+
+(defun rg-export-file (file)
+  "Export Org FILE to Hugo Markdown with Org element cache verified active."
+  (unless (and (stringp file) (not (string-empty-p file)) (file-readable-p file))
+    (error "Org source file is not readable: %S" file))
+  (setq org-element-use-cache t)
+  (let ((buf (find-file-noselect file)))
+    (unwind-protect
+        (with-current-buffer buf
+          (unless (derived-mode-p 'org-mode)
+            (org-mode))
+          (org-element-cache-reset)
+          (unless (if (fboundp 'org-element--cache-active-p)
+                      (org-element--cache-active-p)
+                    (and org-element-use-cache org-element--cache))
+            (error "Org element cache failed to initialize for %s (mode: %s)"
+                   file major-mode))
+          (org-hugo-export-all-wim-to-md))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))))
 
 ;; Allow setting few vars in Local Variables in the test files.
 (put 'org-hugo-auto-set-lastmod 'safe-local-variable 'booleanp)
@@ -122,7 +142,15 @@
   (let (ob-lang-alist)
     (add-to-list 'ob-lang-alist '(emacs-lisp . t))
     (add-to-list 'ob-lang-alist '(org . t))
+    (add-to-list 'ob-lang-alist '(R . t))
     (org-babel-do-load-languages 'org-babel-load-languages ob-lang-alist))
+
+  ;; Support `.Rorg` files with `# -*- ... Mode: POLY-ORG -*-` in batch export
+  ;; without polymode installed (prevents `fundamental-mode` fallback and Org
+  ;; 9.7+ `Cache must be active` export errors).
+  (add-to-list 'auto-mode-alist '("\\.Rorg\\'" . org-mode))
+  (unless (fboundp 'poly-org-mode)
+    (defalias 'poly-org-mode #'org-mode))
 
   (with-eval-after-load 'ob-core
     (defun ox-hugo-org-confirm-babel-evaluate-fn (lang body)
