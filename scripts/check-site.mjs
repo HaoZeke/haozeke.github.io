@@ -391,10 +391,16 @@ export function checkSite(read, exists) {
   if (!pages.has("/") || !articles.size) report("sitemap.xml", "missing home or articles");
   checkIndex(JSON.parse(read("/index.json")), articles, pages, base, report);
 
-  const { items } = JSON.parse(read("/feed.json"));
+  let items = [];
+  try {
+    ({ items } = JSON.parse(read("/feed.json")));
+    if (items.length !== Math.min(20, articles.size)) report("feed.json", "unexpected entry count");
+  } catch {
+    items = [];
+    report("feed.json", "missing or invalid feed");
+  }
   const seen = new Set();
   let last = Infinity;
-  if (items.length !== Math.min(20, articles.size)) report("feed.json", "unexpected entry count");
   for (const item of items) {
     const path = ownPath(item.url, base);
     const date = Date.parse(item.date_published);

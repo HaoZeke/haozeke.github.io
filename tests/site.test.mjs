@@ -245,6 +245,15 @@ test("a malformed feed URL is reported", () => {
     ["feed.json: invalid entry https://["]);
 });
 
+test("an unreadable feed is one error, and the rest is still checked", () => {
+  for (const feed of [undefined, "{", "null", '{"version":"1.1"}']) {
+    const files = site();
+    files["/feed.json"] = feed;
+    files["/"] = files["/"].replace("#one", "#wrong");
+    assert.deepEqual(run(files).errors, ["/: missing /posts/a#wrong", "feed.json: missing or invalid feed"]);
+  }
+});
+
 test("every candidate in a srcset is checked, and a URL may contain commas", () => {
   for (const image of [
     '<img alt="Plot" src="/chart.png" srcset="SET">',
