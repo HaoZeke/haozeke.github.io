@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "time"
 require "tmpdir"
+require_relative "../process_group"
 
 module PostPdf
   # Store generated PDFs on a single-commit orphan branch (rgCV `pdfs` pattern).
@@ -13,7 +14,6 @@ module PostPdf
 
     DEFAULT_BRANCH = "post-pdfs"
     DEFAULT_TIMEOUT_S = 120
-    KILL_GRACE_S = 2.0
     MAX_ERROR_CHARS = 2000
     GLOB = ["*.pdf", "index.json", ".manifest.json"].freeze
     PROTECTED_BRANCHES = %w[main master src gh-pages].freeze
@@ -369,33 +369,12 @@ module PostPdf
 
         remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         if remaining <= 0
-          kill_process_group(pid)
-          reap_quietly(pid)
+          ProcessGroup.stop(pid)
           safe_argv = argv.map { |a| self.class.redact(a) }
           raise Error, "command timed out after #{timeout}s: #{safe_argv.inspect}"
         end
         sleep([0.05, remaining].min)
       end
-    end
-
-    def kill_process_group(pid)
-      Process.kill("TERM", -pid)
-      grace_deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + KILL_GRACE_S
-      loop do
-        return if Process.waitpid2(pid, Process::WNOHANG)
-        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= grace_deadline
-
-        sleep(0.05)
-      end
-      Process.kill("KILL", -pid)
-    rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
-      nil
-    end
-
-    def reap_quietly(pid)
-      Process.waitpid2(pid)
-    rescue Errno::ECHILD
-      nil
     end
   end
 end

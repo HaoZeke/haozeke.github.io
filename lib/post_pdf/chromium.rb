@@ -5,6 +5,7 @@ require "open3"
 require "rbconfig"
 require "securerandom"
 require "tmpdir"
+require_relative "../process_group"
 
 module PostPdf
   # Thin wrapper around headless Chromium for HTML → PDF.
@@ -15,7 +16,6 @@ module PostPdf
     MAX_VIRTUAL_TIME_MS = 300_000
     DEFAULT_TIMEOUT_S = 120
     MAX_STDERR_CHARS = 1000
-    KILL_GRACE_S = 2.0
 
     CANDIDATES = %w[
       chromium
@@ -197,32 +197,11 @@ module PostPdf
 
         remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
         if remaining <= 0
-          kill_process_group(pid)
-          reap_quietly(pid)
+          ProcessGroup.stop(pid)
           raise Error, "chromium timed out after #{timeout_s}s"
         end
         sleep([0.05, remaining].min)
       end
-    end
-
-    def kill_process_group(pid)
-      Process.kill("TERM", -pid)
-      grace_deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + KILL_GRACE_S
-      loop do
-        return if Process.waitpid2(pid, Process::WNOHANG)
-        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= grace_deadline
-
-        sleep(0.05)
-      end
-      Process.kill("KILL", -pid)
-    rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
-      nil
-    end
-
-    def reap_quietly(pid)
-      Process.waitpid2(pid)
-    rescue Errno::ECHILD
-      nil
     end
   end
 end

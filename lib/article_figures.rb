@@ -5,6 +5,7 @@ require "digest"
 require "fileutils"
 require "image_size"
 require "securerandom"
+require_relative "process_group"
 
 # The PNGs remain available at their original URLs and in social cards.
 # The article and its PDFs use a scalable rendering of the same DOT source.
@@ -26,7 +27,6 @@ module ArticleFigures
   DEFAULT_DIAGRAM_WIDTH = 800
   DEFAULT_DIAGRAM_HEIGHT = 450
   DEFAULT_DOT_TIMEOUT_S = 60
-  KILL_GRACE_S = 2.0
   MAX_ERR_CHARS = 1000
   DEFAULT_STYLE = <<~CSS
     @media (prefers-color-scheme: dark) {
@@ -211,30 +211,11 @@ module ArticleFigures
 
       remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
       if remaining <= 0
-        kill_process_group(pid)
-        begin
-          Process.waitpid2(pid)
-        rescue Errno::ECHILD
-          nil
-        end
+        ProcessGroup.stop(pid)
         raise "Graphviz timed out after #{timeout_s}s"
       end
       sleep([0.05, remaining].min)
     end
-  end
-
-  def kill_process_group(pid)
-    Process.kill("TERM", -pid)
-    grace_deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + KILL_GRACE_S
-    loop do
-      return if Process.waitpid2(pid, Process::WNOHANG)
-      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= grace_deadline
-
-      sleep(0.05)
-    end
-    Process.kill("KILL", -pid)
-  rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
-    nil
   end
 
   def diagram(root, name, body)
