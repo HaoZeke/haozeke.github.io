@@ -46,7 +46,8 @@ ISSUE_TITLE = "packages catalog: registry scan found drift"
 ISSUE_LABEL = "packages-catalog"
 
 DEFAULT_MAX_BYTES = 16 * 1024 * 1024
-CRAN_MAX_BYTES = 64 * 1024 * 1024
+# The latest releases of all CRAN packages take about 47 MB.
+CRAN_MAX_BYTES = 128 * 1024 * 1024
 MAX_RETRIES = 3
 RETRY_BACKOFF_BASE = 1.0
 RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
@@ -270,28 +271,22 @@ def scan_pypi(catalog: set[str]) -> tuple[set[str], set[str], dict[str, str]]:
 
 
 def scan_cran() -> set[str]:
-    """Scan crandb allall for maintainer email (expensive but durable)."""
+    """Find the maintainer in the latest release of every CRAN package."""
     data = http_json(
-        "https://crandb.r-pkg.org/-/allall",
+        "https://crandb.r-pkg.org/-/latest",
         timeout=180,
         max_bytes=CRAN_MAX_BYTES,
     )
     if not isinstance(data, dict):
         raise RuntimeError(f"crandb returned non-mapping payload: {type(data).__name__}")
+    packages = {name: meta for name, meta in data.items() if isinstance(meta, dict)}
+    if not packages:
+        raise RuntimeError(f"crandb returned no packages: {str(data)[:200]}")
     needles = re.compile(r"rgoswami@ieee\.org|Rohit Goswami", re.I)
     hits: set[str] = set()
-    for name, meta in data.items():
-        if not isinstance(meta, dict):
-            continue
-        latest = meta.get("latest")
-        versions = meta.get("versions") or {}
-        ver = versions.get(latest) if (latest and isinstance(versions, dict)) else None
-        if not isinstance(ver, dict) and isinstance(versions, dict) and versions:
-            ver = versions.get(list(versions.keys())[-1])
-        record = ver if isinstance(ver, dict) else meta
-        fields = [record.get(key) for key in ("Maintainer", "Authors@R", "Author")]
-        haystack = "\n".join(str(v) for v in fields if v)
-        if haystack and needles.search(haystack):
+    for name, meta in packages.items():
+        fields = [meta.get(key) for key in ("Maintainer", "Authors@R", "Author")]
+        if needles.search("\n".join(str(v) for v in fields if v)):
             hits.add(str(name).lower())
     return hits
 

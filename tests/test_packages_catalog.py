@@ -10,14 +10,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "check_packages_catalog.py"
 CATALOG = ROOT / "data" / "packages.yaml"
 
 
-def _load_checker():
-    spec = importlib.util.spec_from_file_location("check_packages_catalog", SCRIPT)
+def _load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -27,7 +27,7 @@ def _load_checker():
 class TestPackagesCatalog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mod = _load_checker()
+        cls.mod = _load_script("check_packages_catalog")
         cls.data = cls.mod.load_catalog(CATALOG)
 
     def _fresh_data(self):
@@ -200,6 +200,32 @@ class TestPackagesCatalog(unittest.TestCase):
                 with self.assertRaises(SystemExit) as cm:
                     self.mod.main(["--help"])
             self.assertEqual(cm.exception.code, 0)
+
+
+class TestCranScan(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_script("scan_package_registries")
+
+    def _scan(self, payload):
+        with mock.patch.object(self.mod, "http_json", return_value=payload) as http_json:
+            return self.mod.scan_cran(), http_json.call_args
+
+    def test_finds_the_maintainer_in_the_latest_releases(self):
+        found, call = self._scan(
+            {
+                "fastMatMR": {"Maintainer": "Rohit Goswami <rgoswami@ieee.org>"},
+                "byAddress": {"Authors@R": 'person("R", "G", email = "rgoswami@ieee.org")'},
+                "other": {"Maintainer": "Someone Else <else@example.org>", "Author": None},
+            }
+        )
+        self.assertEqual(found, {"fastmatmr", "byaddress"})
+        # The endpoint with every version of every package is over 350 MB.
+        self.assertTrue(call.args[0].endswith("/-/latest"), call.args[0])
+
+    def test_an_error_reply_is_not_an_empty_registry(self):
+        with self.assertRaises(RuntimeError):
+            self._scan({"error": "not_found", "reason": "missing"})
 
 
 if __name__ == "__main__":
