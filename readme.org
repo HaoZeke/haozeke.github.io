@@ -9,7 +9,7 @@ Fetch the theme submodules first:
 git submodule update --init
 #+end_src
 
-[[file:pixi.toml][pixi.toml]] pins the build toolchain used in [[file:.github/workflows/site_builder.yml][CI]]: Hugo (~0.148.x~), Emacs (~30.x~), Pandoc (~3.6+~), Ruby (~3.4+~), Node.js (~22.13.x~), Python (~3.13.x~), ~uv~, ~git~, ~curl~, and ~panflute~.
+[[file:pixi.toml][pixi.toml]] pins the build toolchain used in [[file:.github/workflows/site_builder.yml][CI]]: Hugo (~0.148.x~), Emacs (~30.x~), Pandoc (~3.6+~), Ruby (~3.4+~), Node.js (~24.x~), Python (~3.13.x~), ~uv~, ~git~, ~curl~, and ~panflute~.
 Install the Node and Ruby dependencies inside the Pixi environment:
 #+begin_src bash
 pixi run setup
@@ -48,6 +48,7 @@ pixi run build            # HUGO_ENVIRONMENT=production bundle exec rake hugoBui
 pixi run prepare-reading  # node scripts/prepare-reading.mjs public (needs static/snapper-wasm)
 #+end_src
 ~rake hugoBuild~ runs ~md~, ~postPdf~ (restoring ~post-pdfs~, exporting public write-access counts, and rendering changed light/dark PDFs), ~postPdfMintLinks~ (skipped unless ~ANTICS_API_KEY~ is set), and ~hugo --minify --enableGitInfo --gc --buildFuture --cacheDir $(pwd)/cacheDir/images~.
+Afterwards it packs the search index into ~search-index.capnp.gz~ and ~search-text.capnp.gz~ ([[file:rakelib/search_index.rake][rakelib/search_index.rake]]).
 Pass ~POST_PDF_SKIP=1 pixi run build~ to build ~public/~ without running Chromium.
 Per-page PDF tasks (~post-pdf~, ~post-pdf-force~, ~post-pdf-restore~, ~post-pdf-publish~) are documented in [[file:lib/post_pdf/README.md][lib/post_pdf/README.md]], and packages catalog tasks (~check-packages~, ~scan-packages~, ~refresh-packages~) in [[file:scripts/refresh_packages_catalog.md][scripts/refresh_packages_catalog.md]].
 Run ~pixi run bundle exec rake clean~ to remove ~public/~ and generated ~content/~.
