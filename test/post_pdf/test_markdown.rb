@@ -89,6 +89,136 @@ class TestMarkdown < Minitest::Test
     assert_includes html, 'href="https://doi.org/10.1145/1408643.1408644"'
   end
 
+  def test_markdown_goes_on_in_html_blocks
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      <div class="note-alert alert">
+
+      <div class="alert-heading">
+
+      **Note**
+
+      </div>
+
+      See [the docs](https://example.org/docs/):
+
+      -   `one`
+      -   two
+
+      </div>
+
+      <details>
+      <summary>C test <code>(click)</code></summary>
+      <div class="details">
+
+      ```c
+      #include <stdio.h>
+      ```
+
+      </div>
+      </details>
+
+      ## After the block {#after}
+
+      <div class="caption">
+        Code *1*
+      </div>
+    MD
+    assert_includes html, "<strong>Note</strong>"
+    assert_includes html, 'href="https://example.org/docs/"'
+    assert_equal 2, html.scan("<li>").size
+    assert_includes html, "<details open>"
+    assert_includes html, "<summary>C test <code>(click)</code></summary>"
+    assert_includes html, "#include &lt;stdio.h&gt;"
+    assert_match(%r{</details>\s*<h2 id="after">After the block</h2>}, html)
+    assert_includes html, "Code *1*"
+  end
+
+  def test_a_line_of_a_paragraph_may_start_with_a_number_or_an_address
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      We met in
+      2013. The paper is at
+      <https://example.org/paper>, and the author at
+      <first.author@example.org>. It has parts:
+      1. One
+      2. Two
+    MD
+    assert_equal 1, html.scan("<p>").size
+    assert_includes html, "2013. The paper"
+    assert_includes html, 'href="https://example.org/paper"'
+    assert_includes html, 'href="mailto:first.author@example.org"'
+    assert_equal 2, html.scan("<li>").size
+  end
+
+  def test_heading_ids_may_start_with_a_digit
+    html = PostPdf::Markdown.to_html("## In 2022 {#2022}\n\n### 5E1 {#5e1}\n\n#### Plain #\n")
+    assert_includes html, '<h2 id="2022">In 2022</h2>'
+    assert_includes html, '<h3 id="5e1">5E1</h3>'
+    assert_includes html, '<h4 id="plain">Plain</h4>'
+  end
+
+  def test_code_blocks_may_have_attributes
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      ```nix { hl_lines=["4"] }
+      x = 1;
+      ```
+
+      ``` bash
+      ls
+      ```
+
+      ```one``` and ```two```
+    MD
+    assert_includes html, %(<pre><code class="language-nix">x = 1;\n</code></pre>)
+    assert_includes html, %(<pre><code class="language-bash">ls\n</code></pre>)
+    assert_includes html, "<p><code>one</code> and <code>two</code></p>"
+  end
+
+  def test_doubled_asterisks_are_bold_text
+    html = PostPdf::Markdown.to_html("****UPDATE:**** see ****two\nlines****, `****` and\n\n****\n")
+    assert_includes html, "<p><strong>UPDATE:</strong> see <strong>two\nlines</strong>, <code>****</code> and</p>"
+    assert_includes html, "<hr />"
+  end
+
+  def test_a_table_has_a_row_of_dashes
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      P(a|b) and P(b|a)
+
+      | a | b |
+      |---|---|
+      | 1 | 2 |
+    MD
+    assert_includes html, "<p>P(a|b) and P(b|a)</p>"
+    assert_equal 1, html.scan("<table>").size
+    assert_includes html, "<th>a</th>"
+  end
+
+  def test_links_lead_to_the_website
+    %w[posts/ghNotif.md snippets/cool-tip/index.md about.md].each do |name|
+      path = File.join(@root, "content", name)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, "")
+    end
+    html = PostPdf::Markdown.to_html(<<~'MD', root: @root, page_url: "https://rgoswami.me/posts/here/")
+      [Post]({{< relref "ghNotif#setup" >}}), [snippet]({{< relref
+      "cool-tip" >}}), [about]({{< ref "about" >}}), [below]({{< relref "#below" >}}), [gone]({{< relref "gone" >}}),
+      [slides](/revealjs/a.html), [data](data.csv), [host](//example.org/x), [mail](mailto:a@example.org),
+      [note](#note) and `{{< relref "about" >}}`.
+    MD
+    assert_equal %w[
+      https://rgoswami.me/posts/ghnotif/#setup
+      https://rgoswami.me/snippets/cool-tip/
+      https://rgoswami.me/about/
+      #below
+      https://rgoswami.me/revealjs/a.html
+      https://rgoswami.me/posts/here/data.csv
+      https://example.org/x
+      mailto:a@example.org
+      #note
+    ], html.scan(/href="([^"]*)"/).flatten
+    assert_includes html, ", gone,"
+    assert_includes html, '<code>{{&lt; relref "about" &gt;}}</code>'
+  end
+
   def test_inline_code_in_figure_caption
     html = PostPdf::Markdown.to_html('{{< figure src="/demo.svg" caption="Calling `m.compute_area(c)`." >}}')
     assert_includes html, '<figcaption>Calling <code>m.compute_area(c)</code>.</figcaption>'

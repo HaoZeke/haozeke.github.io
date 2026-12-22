@@ -83,6 +83,14 @@ Writes `static/data/write-access.json` with:
 
 PDF and site UI both consume the public file. Private names never ship.
 
+## Markdown and links
+
+Hugo reads the posts with Goldmark, the PDFs come from kramdown. `site_gfm.rb` takes the
+CommonMark rule wherever the two differ on a post, so that both say the same.
+
+Links within the site, `{{< relref >}}` included, get the full web address, since a PDF is
+read away from the site. Folded blocks (`<details>`) print open.
+
 ## Images
 
 Hugo `{{< figure src="..." >}}` shortcodes are expanded to real figures (not stripped).

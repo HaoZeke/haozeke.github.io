@@ -5,6 +5,7 @@ require "date"
 require "time"
 require_relative "markdown"
 require_relative "mathjax"
+require_relative "pages"
 require_relative "version"
 
 module PostPdf
@@ -35,7 +36,7 @@ module PostPdf
       abs_path = File.expand_path(path)
       site_root = root ? File.expand_path(root) : site_root_for(abs_path)
       slug = slug_for(abs_path)
-      section, url = section_and_url(abs_path, site_root, slug, base_url)
+      url = Pages.url(abs_path, root: site_root, base_url: base_url) || "#{base_url.to_s.chomp("/")}/posts/#{slug}/"
 
       title = meta["title"] || slug
       raw_authors = meta["author"]
@@ -48,6 +49,7 @@ module PostPdf
       tags = Array(meta["tags"]).first(6).join(" · ")
       meta_bits = [authors, date, tags].reject { |s| s.nil? || s.empty? }
       series = Array(meta["series"]).first
+      section = url.include?("/snippets/") ? "snippets" : "posts"
       banner = series ? series.to_s : section
 
       new(
@@ -60,28 +62,12 @@ module PostPdf
           body,
           root: site_root,
           base_url: base_url,
-          page_dir: File.dirname(abs_path)
+          page_dir: File.dirname(abs_path),
+          page_url: url
         ),
         banner_note: banner
       )
     end
-
-    def self.section_and_url(abs_path, site_root, slug, base_url)
-      base = base_url.to_s.chomp("/")
-      rel = if site_root && abs_path.start_with?(File.join(site_root, ""))
-              abs_path.delete_prefix(File.join(site_root, ""))
-            else
-              abs_path
-            end
-
-      if (m = rel.match(%r{\A(?:.*/)?content/snippets/(.+)\z}))
-        url_rel = m[1].sub(%r{/index\.md\z}, "").sub(/\.md\z/, "")
-        ["snippets", "#{base}/snippets/#{url_rel}/"]
-      else
-        ["posts", "#{base}/posts/#{slug}/"]
-      end
-    end
-    private_class_method :section_and_url
 
     def self.site_root_for(path)
       start_dir = File.expand_path(File.dirname(path))

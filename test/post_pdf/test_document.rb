@@ -181,6 +181,19 @@ class TestDocument < Minitest::Test
     assert_equal "snippets", doc2.banner_note
   end
 
+  # Hugo writes addresses in lower case. The PDF keeps the name of the file.
+  def test_the_address_of_a_page_is_in_lower_case
+    posts = File.join(@dir, "content/posts")
+    FileUtils.mkdir_p(posts)
+    post = File.join(posts, "ghNotif.md")
+    File.write(post, "---\ntitle: \"Bot\"\n---\n\nSee [the notes](notes.txt).\n")
+
+    doc = PostPdf::Document.from_post(post)
+    assert_equal "ghNotif", doc.slug
+    assert_equal "https://rgoswami.me/posts/ghnotif/", doc.url
+    assert_includes doc.body_html, 'href="https://rgoswami.me/posts/ghnotif/notes.txt"'
+  end
+
   def test_parent_directory_named_snippets_does_not_reclassify_posts
     site = File.join(@dir, "snippets/my-site")
     posts = File.join(site, "content/posts")

@@ -2,13 +2,9 @@
 
 require "cgi"
 require "digest"
-require "kramdown"
 require "set"
-begin
-  require "kramdown-parser-gfm"
-rescue LoadError
-  # GFM parser optional
-end
+require_relative "pages"
+require_relative "site_gfm"
 
 module PostPdf
   module Markdown
@@ -28,6 +24,10 @@ module PostPdf
 
     FIGURE_RE = /\{\{[<%]\s*figure\s+(.*?)\s*[>%]\}\}/m
     FIGURE_OR_CODE_RE = /#{CODE_PAT}|(?<figure>\{\{[<%]\s*figure\s+(?<fig_attrs>.*?)\s*[>%]\}\})/mx
+    PAGE_REF_OR_CODE_RE = /
+      #{CODE_PAT}
+      | \{\{[<%]\s*(?:rel)?ref\s+"(?<page>[\w.\/-]*)(?<anchor>\#[^"\s]*)?"\s*[>%]\}\}
+    /mx
     SHORTCODE_OR_CODE_RE = /#{CODE_PAT}|(?<shortcode>\{\{[<%].*?[>%]\}\})/mx
     EMBED_OR_CODE_RE = /
       #{CODE_PAT}
@@ -42,7 +42,8 @@ module PostPdf
 
     # Convert Markdown (+ Hugo figure shortcodes) to HTML for PDF printing.
     # +root+ is the site root so /ox-hugo/... resolves to static/public files.
-    def to_html(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
+    # +page_url+ is the address of the page, where its relative links start.
+    def to_html(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil, page_url: "#{base_url}/")
       allowed_file_uris = Set.new
       body = expand_figures(
         text.to_s,
@@ -52,6 +53,7 @@ module PostPdf
         allowed_file_uris: allowed_file_uris
       )
       body = link_embeds(body)
+      body = resolve_page_refs(body, root: root, base_url: base_url)
       body = scrub_remaining_shortcodes(body)
       body = rewrite_markdown_images(
         body,
@@ -61,13 +63,10 @@ module PostPdf
         allowed_file_uris: allowed_file_uris
       )
       body, math_slots = prepare_markdown(body)
-      opts = {
-        hard_wrap: false,
-        syntax_highlighter: nil
-      }
-      opts[:input] = "GFM" if defined?(Kramdown::Parser::GFM)
-      html = Kramdown::Document.new(body, opts).to_html
+      html = Kramdown::Document.new(body, input: "SiteGfm", hard_wrap: false, syntax_highlighter: nil).to_html
       html = restore_math(html, math_slots)
+      html = unfold_details(html)
+      html = absolute_links(html, base_url: base_url, page_url: page_url)
       rewrite_html_img_srcs(
         html,
         root: root,
@@ -88,12 +87,12 @@ module PostPdf
       | \$\$.+?\$\$
       | (?<definition>^\[\^fn:[\w-]+\]:)
       | (?<note>\[\^fn:[\w-]+\])
-      | (?<refs>^<div\b[^>]*\bclass="(?:references\b[^"]*|csl-entry)"[^>]*>)
+      | (?<bold>(?<![*\\])\*{4}(?=[^\s*])|(?<=[^\s*])\*{4}(?!\*))
     /mx
 
     # Kramdown footnote names accept letters, digits, underscores and hyphens.
-    # Convert the Org prefix on both references and definitions. Pandoc wraps
-    # bibliography entries in HTML but leaves the journal and DOI in Markdown.
+    # Convert the Org prefix on both references and definitions.
+    # Org writes doubled asterisks as ****word****, which is bold text on the site.
     def prepare_markdown(text)
       # The mark stays in the id of a heading, so the same text always gets the same mark.
       nonce = Digest::SHA256.hexdigest(text)[0, 16]
@@ -105,7 +104,7 @@ module PostPdf
         # A definition following an indented line needs a paragraph break.
         next "\n" + token.sub("[^fn:", "[^org-fn-") if match[:definition]
         next token.sub("[^fn:", "[^org-fn-") if match[:note]
-        next token.sub(/>\z/, ' markdown="block">') if match[:refs]
+        next "**" if match[:bold]
 
         placeholder = math_token(slots.size, nonce)
         slots << [placeholder, normalize_tex(token)]
@@ -173,6 +172,34 @@ module PostPdf
         url = url.sub(YOUTUBE_EMBED_RE, 'https://www.youtube.com/watch?v=\1')
         title = attrs ? CGI.unescapeHTML(attr_value(attrs, "title") || url) : "Video on YouTube"
         %(<p><a href="#{CGI.escapeHTML(url)}">#{CGI.escapeHTML(title)}</a></p>\n\n)
+      end
+    end
+
+    # Replace {{< relref "name" >}} by the address of that page.
+    def resolve_page_refs(text, root:, base_url:)
+      text.gsub(PAGE_REF_OR_CODE_RE) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+        next match[:anchor].to_s if match[:page].empty?
+
+        url = Pages.find(match[:page], root: root, base_url: base_url)
+        url ? "#{url}#{match[:anchor]}" : token
+      end
+    end
+
+    # A closed block prints without its content.
+    def unfold_details(html)
+      html.gsub(/<details\b(?![^>]*\sopen\b)/i, "<details open")
+    end
+
+    # A PDF is read away from the site, so links within the site need its address.
+    # A link without an address leads nowhere and becomes text.
+    def absolute_links(html, base_url:, page_url:)
+      html.gsub(%r{<a\b[^>]*?\shref=""[^>]*>(.*?)</a>}mi, '\1')
+          .gsub(%r{(<a\b[^>]*?\shref=")(?![a-z][a-z0-9+.-]*:|#)(//?)?}i) do
+        before, slashes = Regexp.last_match.captures
+        start = { "//" => "https://", "/" => "#{base_url.to_s.chomp("/")}/" }.fetch(slashes, page_url)
+        "#{before}#{CGI.escapeHTML(start)}"
       end
     end
 
