@@ -191,13 +191,13 @@ task :postPdfMintLinks do
   manifest.save! unless manifest.slugs.empty?
   dest = File.expand_path(ENV.fetch("POST_PDF_LINKS", "data/pdf_links.json"), Dir.pwd)
   FileUtils.mkdir_p(File.dirname(dest))
-  minter.write_result_json!(dest, result)
+  minter.write_result_json!(dest, result, entries)
   puts "postPdfMintLinks: created=#{result.created} replayed=#{result.replayed} errors=#{result.errors.size} → #{dest}"
   result.errors.each { |e| warn "  ! #{e["slug"]}/#{e["theme"]}: #{e["error"]}" }
   blocking = PostPdf::AnticsLinks.blocking_link_errors(result.errors)
   abort "postPdfMintLinks: #{blocking.size} error(s)" unless blocking.empty?
   unless result.errors.empty?
-    warn "postPdfMintLinks: active-link quota reached; remaining short links were not minted"
+    warn "postPdfMintLinks: the link service is down or its quota is used up; the remaining links were not minted"
   end
 end
 

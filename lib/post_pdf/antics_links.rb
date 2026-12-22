@@ -24,9 +24,15 @@ module PostPdf
     class Error < StandardError
       attr_reader :status
 
-      def initialize(message, status: nil)
+      def initialize(message, status: nil, unavailable: false)
         super(message)
         @status = status
+        @unavailable = unavailable || status.to_i == 429 || status.to_i >= 500
+      end
+
+      # The service is down or its quota is used up, so the next request would fail as well.
+      def unavailable?
+        @unavailable
       end
     end
 
@@ -62,12 +68,10 @@ module PostPdf
       slug.is_a?(String) && slug.match?(SLUG_RE)
     end
 
-    # A 429 is the active-link quota. Minting stops there. It does not
-    # fail the site build; the PDF button stays on the same-origin file.
+    # Minting stops when the service is unavailable. That does not fail the
+    # site build; the PDF button stays on the same-origin file.
     def self.blocking_link_errors(errors)
-      errors.reject do |err|
-        err["status"] == 429 || err["error"].to_s.include?(" 429:")
-      end
+      errors.reject { |err| err["unavailable"] }
     end
 
     def self.load_json(path)
@@ -278,13 +282,19 @@ module PostPdf
       nil
     end
 
+    # What the last mint of a page asked for, with the links it got.
+    def self.short_link(meta)
+      link = meta["short_link"] if meta.is_a?(Hash)
+      link.is_a?(Hash) ? link : {}
+    end
+
     # +entries+ is { slug => { "title" => ..., "year" => "2024", "files" => { ... } } }
     def mint(entries)
       table = {}
       created = 0
       replayed = 0
       errors = []
-      rate_limited = false
+      unavailable = false
 
       entries.each do |slug, meta|
         slug_str = slug.to_s
@@ -297,7 +307,7 @@ module PostPdf
           next
         end
 
-        link = meta["short_link"].is_a?(Hash) ? meta["short_link"] : {}
+        link = self.class.short_link(meta)
         title = (link["title"] || meta["title"] || slug_str).to_s
         year = self.class.year_for(link) || self.class.year_for(meta)
         files = meta["files"].is_a?(Hash) ? meta["files"] : {}
@@ -313,18 +323,18 @@ module PostPdf
             created += 1 if status == 201
             replayed += 1 if status == 200
           rescue Error => e
-            errors << { "slug" => slug_str, "theme" => theme, "status" => e.status, "error" => e.message }
-            if e.status == 429 || e.message.include?(" 429:")
-              rate_limited = true
-              break
-            end
+            unavailable = e.unavailable?
+            errors << {
+              "slug" => slug_str, "theme" => theme, "status" => e.status, "error" => e.message, "unavailable" => unavailable
+            }
+            break if unavailable
           end
         end
         unless row.empty?
           table[slug_str] = row
-          meta["short_link"] = { "title" => title, "year" => year }
+          meta["short_link"] = { "title" => title, "year" => year, "urls" => (link["urls"] || {}).merge(row) }
         end
-        break if rate_limited
+        break if unavailable
       end
 
       Result.new(table: table, created: created, replayed: replayed, errors: errors)
@@ -342,12 +352,14 @@ module PostPdf
       raise
     end
 
-    # Never wipe existing short links when mid-batch 429 or network/blocking errors occur.
-    def write_result_json!(path, result)
+    # After an error, the known links stay. The file lists those of its last commit,
+    # and +entries+ remember the later ones.
+    def write_result_json!(path, result, entries = {})
       return write_json!(path, result.table) if result.errors.empty?
-      return path if result.table.empty?
 
-      write_json!(path, self.class.merge_tables(self.class.load_json(path), result.table))
+      minted = entries.transform_values { |meta| self.class.short_link(meta)["urls"] }
+      table = [minted, result.table].inject(self.class.load_json(path)) { |known, more| self.class.merge_tables(known, more) }
+      table.empty? ? path : write_json!(path, table)
     end
 
     def mint_one(slug, theme, title, year)
@@ -426,7 +438,7 @@ module PostPdf
             sleep(@retry_delay) if @retry_delay.positive?
             next
           end
-          raise Error.new("network error: #{e.class}: #{truncate_text(e.message)}", status: nil)
+          raise Error.new("network error: #{e.class}: #{truncate_text(e.message)}", unavailable: true)
         end
       end
     end

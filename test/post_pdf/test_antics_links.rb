@@ -237,24 +237,44 @@ class TestAnticsLinks < Minitest::Test
     assert_equal 1, res2.replayed
   end
 
-  def test_records_persistent_network_errors_and_truncates_large_error_bodies
-    big_body = "x" * 1000
-    poster = lambda do |_u, _h, body|
-      raise Timeout::Error, "read timed out" if body["source_id"].include?(":a-")
-
-      [500, { "raw" => big_body }]
+  def test_an_outage_stops_the_minting_but_not_the_build
+    {
+      "network error: Timeout::Error: read timed out" => -> { raise Timeout::Error, "read timed out" },
+      "POST /api/links 503: " => -> { [503, { "raw" => "x" * 1000 }] }
+    }.each do |message, answer|
+      calls = 0
+      poster = lambda do |_u, _h, _b|
+        calls += 1
+        answer.call
+      end
+      result = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0).mint(
+        "a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a", "light" => "b" } },
+        "b" => { "title" => "B", "year" => "2024", "files" => { "dark" => "c" } }
+      )
+      assert_equal 2, calls, "one request and its retry"
+      assert_equal 1, result.errors.size
+      assert_includes result.errors[0]["error"], message
+      assert_operator result.errors[0]["error"].length, :<, 300
+      assert_empty PostPdf::AnticsLinks.blocking_link_errors(result.errors)
     end
-    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
-    res = minter.mint(
-      "a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } },
-      "b" => { "title" => "B", "year" => "2024", "files" => { "dark" => "b" } }
-    )
-    assert_equal 2, res.errors.size
-    assert_match(/network error: Timeout::Error/, res.errors[0]["error"])
-    assert_equal 500, res.errors[1]["status"]
-    assert_includes res.errors[1]["error"], "... (truncated)"
-    assert res.errors[1]["error"].length < 300
-    assert_equal 2, PostPdf::AnticsLinks.blocking_link_errors(res.errors).size
+  end
+
+  def test_a_refused_key_fails_the_build
+    @status = 401
+    result = @minter.mint("a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } })
+    assert_equal 401, result.errors[0]["status"]
+    assert_equal result.errors, PostPdf::AnticsLinks.blocking_link_errors(result.errors)
+  end
+
+  def test_links_of_earlier_builds_survive_an_outage
+    entries = { "a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } } }
+    @minter.mint(entries)
+    @status = 503
+    Dir.mktmpdir("antics-outage") do |dir|
+      path = File.join(dir, "pdf_links.json")
+      @minter.write_result_json!(path, @minter.mint(entries), entries)
+      assert_equal({ "a" => { "dark" => @public } }, JSON.parse(File.read(path)))
+    end
   end
 
   def test_write_result_json_preserves_existing_links_on_429_and_errors

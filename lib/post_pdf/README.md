@@ -47,6 +47,9 @@ Env knobs:
 | `ANTICS_API_KEY` | unset | Account key for `rake postPdfMintLinks`. Unset skips mint; buttons stay same-origin. |
 | `POST_PDF_LINKS` | `data/pdf_links.json` | Written table of `slug -> {light,dark}` short URLs. |
 
+If the link service is down or its quota is used up, the build goes on with the
+links it knows. A page without a short link offers the PDF itself.
+
 ## Page kinds
 
 | Kind | Source | UI |
