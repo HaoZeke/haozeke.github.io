@@ -87,3 +87,5 @@ Relative `src` values resolve next to the page bundle (`index.md`), then
 `content-org/`, `static/`, and `public/`.
 Site-relative paths resolve to `static/` / `public/` as `file://` when present; otherwise
 `https://rgoswami.me/...` so CI can still embed images that already ship on the site.
+
+Embedded videos and slides (`{{< youtube >}}` and `<iframe>`) become links to them.

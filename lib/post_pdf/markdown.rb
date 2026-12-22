@@ -28,6 +28,12 @@ module PostPdf
     FIGURE_RE = /\{\{[<%]\s*figure\s+(.*?)\s*[>%]\}\}/m
     FIGURE_OR_CODE_RE = /#{CODE_PAT}|(?<figure>\{\{[<%]\s*figure\s+(?<fig_attrs>.*?)\s*[>%]\}\})/mx
     SHORTCODE_OR_CODE_RE = /#{CODE_PAT}|(?<shortcode>\{\{[<%].*?[>%]\}\})/mx
+    EMBED_OR_CODE_RE = /
+      #{CODE_PAT}
+      | \{\{[<%]\s*youtube\s+(?:id=)?"?(?<video>[\w-]+)"?.*?[>%]\}\}
+      | (?i:<iframe\b(?<frame>(?:"[^"]*"|'[^']*'|[^>"'])*)>.*?<\/iframe>)
+    /mx
+    YOUTUBE_EMBED_RE = %r{\Ahttps?://www\.youtube(?:-nocookie)?\.com/embed/(?!videoseries\b|live_stream\b)([\w-]+).*\z}m
     COLLAPSE_NL_OR_CODE_RE = /#{CODE_PAT}|\r?\n(?:\r?\n){2,}/mx
     MD_IMG_OR_CODE_RE = /#{CODE_PAT}|!\[(?<img_alt>[^\]]*)\]\((?<img_src>[^)\s]+)(?:[ \t]+"(?<img_title>[^"]*)")?\)/mx
     IMG_TAG_RE = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/im
@@ -44,6 +50,7 @@ module PostPdf
         page_dir: page_dir,
         allowed_file_uris: allowed_file_uris
       )
+      body = link_embeds(body)
       body = scrub_remaining_shortcodes(body)
       body = rewrite_markdown_images(
         body,
@@ -147,6 +154,23 @@ module PostPdf
         kind = attr_value(attrs, "class")
         classes = %w[diagram plot drawing].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
         %(<figure class="#{classes}"><img src="#{CGI.escapeHTML(href)}" alt="#{CGI.escapeHTML(alt)}" />#{cap_html}</figure>\n\n)
+      end
+    end
+
+    # Paper plays no videos, and a frame prints as an empty box. Link to what they show.
+    def link_embeds(text)
+      text.gsub(EMBED_OR_CODE_RE) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+
+        attrs = match[:frame]
+        url = attrs ? CGI.unescapeHTML(attr_value(attrs, "src").to_s) : "https://www.youtube.com/embed/#{match[:video]}"
+        url = "https:#{url}" if url.start_with?("//")
+        next "" unless url.match?(%r{\Ahttps?://}i)
+
+        url = url.sub(YOUTUBE_EMBED_RE, 'https://www.youtube.com/watch?v=\1')
+        title = attrs ? CGI.unescapeHTML(attr_value(attrs, "title") || url) : "Video on YouTube"
+        %(<p><a href="#{CGI.escapeHTML(url)}">#{CGI.escapeHTML(title)}</a></p>\n\n)
       end
     end
 

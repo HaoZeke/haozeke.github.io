@@ -103,6 +103,30 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "after"
   end
 
+  def test_embeds_become_links
+    html = PostPdf::Markdown.to_html(<<~'MD', root: @root)
+      {{< youtube H58LOUDPpaU >}}
+
+      <iframe src="https://speakerdeck.com/player/ea09?a=1&amp;b=2" title="Slides, Q&amp;A" loading="lazy" allowfullscreen></iframe>
+
+      <iframe width="560" src="//www.youtube.com/embed/EnrvU6kFp8Q?start=3" title="YouTube video player"></iframe>
+
+      <iframe src="https://www.youtube.com/embed/videoseries?list=PL1" title="Playlist"></iframe>
+
+      <iframe src="javascript:alert(1)" title="Script"></iframe>
+
+      Write `{{< youtube H58LOUDPpaU >}}` for a video.
+    MD
+    assert_equal [
+      ["https://www.youtube.com/watch?v=H58LOUDPpaU", "Video on YouTube"],
+      ["https://speakerdeck.com/player/ea09?a=1&amp;b=2", "Slides, Q&amp;A"],
+      ["https://www.youtube.com/watch?v=EnrvU6kFp8Q", "YouTube video player"],
+      ["https://www.youtube.com/embed/videoseries?list=PL1", "Playlist"]
+    ], html.scan(%r{<a href="([^"]*)">([^<]*)</a>})
+    refute_match(/<iframe|javascript:/, html)
+    assert_includes html, "<code>{{&lt; youtube H58LOUDPpaU &gt;}}</code>"
+  end
+
   def test_markdown_image_resolved
     text = "![alt text](/ox-hugo/sample.png)"
     html = PostPdf::Markdown.to_html(text, root: @root)
