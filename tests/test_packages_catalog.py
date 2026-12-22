@@ -161,6 +161,13 @@ class TestPackagesCatalog(unittest.TestCase):
                         errors,
                     )
 
+    def test_notables_must_be_in_the_public_export(self):
+        named = self.data["upstream"]["notables"]
+        self.assertEqual(self.mod.check_notables(self.data, {"notables": named}), [])
+        errors = self.mod.check_notables(self.data, {"notables": named[1:]})
+        self.assertEqual(len(errors), 1)
+        self.assertIn(named[0]["name"], errors[0])
+
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

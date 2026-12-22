@@ -3,6 +3,7 @@
 require "fileutils"
 require "json"
 require "securerandom"
+require "set"
 require "time"
 
 module PostPdf
@@ -62,7 +63,7 @@ module PostPdf
         "private_total" => 0,
         "org_count" => 0,
         "forge_count" => 0,
-        "notables" => public_notables(Array(full["notables"])),
+        "notables" => public_notables(Array(full["notables"]), private_repo_ids(full)),
         "forges" => []
       }
 
@@ -82,10 +83,32 @@ module PostPdf
       out
     end
 
-    def public_notables(notables)
+    # The inventory marks repository rows as private, but not its notables, so
+    # a notable is also checked against the rows.
+    def public_notables(notables, hidden)
       notables
-        .reject { |n| private_repo?(n) }
+        .reject { |n| private_repo?(n) || repo_ids(n).any? { |id| hidden.include?(id) } }
         .map { |n| n.slice(*NOTABLE_PUBLIC_KEYS) }
+    end
+
+    def private_repo_ids(full)
+      ids = Set.new
+      Array(full["forges"]).each do |forge|
+        Array(forge["orgs"]).each do |org|
+          Array(org["repos"]).each do |repo|
+            next unless repo.is_a?(Hash) && private_repo?(repo)
+
+            ids.merge(repo_ids(repo, forge: forge["id"], org: org["org"]))
+          end
+        end
+      end
+      ids
+    end
+
+    # The names of one repository: its address, and its full name on a forge.
+    def repo_ids(repo, forge: repo["forge"], org: nil)
+      full_name = repo["full_name"] || [org, repo["name"]].compact.join("/")
+      [repo["url"], "#{forge}:#{full_name}"].compact.map { |id| id.strip.downcase.delete_suffix("/") }
     end
 
     def public_forge(forge)

@@ -71,6 +71,22 @@ class TestWriteAccess < Minitest::Test
     assert_equal ["numpy/numpy"], notable_names
   end
 
+  def test_notables_follow_the_visibility_of_their_repository
+    full = full_sample
+    full["notables"] = [
+      { "name" => "HaoZeke/anneal", "forge" => "github", "url" => "https://github.com/HaoZeke/anneal" },
+      { "name" => "haozeke/st_secret", "forge" => "github" },
+      { "name" => "HaoZeke/moved", "forge" => "github", "url" => "https://github.com/HaoZeke/Hidden/" },
+      { "name" => "HaoZeke/ST_secret", "forge" => "gitlab", "url" => "https://gitlab.com/HaoZeke/ST_secret" }
+    ]
+    full["forges"][0]["orgs"][0]["repos"] << {
+      "name" => "hidden", "full_name" => "HaoZeke/hidden", "private" => true, "url" => "https://github.com/HaoZeke/hidden"
+    }
+
+    notables = PostPdf::WriteAccess.public_payload(full)["notables"]
+    assert_equal [%w[github HaoZeke/anneal], %w[gitlab HaoZeke/ST_secret]], notables.map { |n| [n["forge"], n["name"]] }
+  end
+
   def test_assert_public_checks_notables_and_does_not_leak_private_names
     leaked_repo = {
       "notables" => [],

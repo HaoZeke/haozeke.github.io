@@ -3,11 +3,14 @@
 
 Offline-friendly: no network. Asserts each ecosystem key is present and every
 package has name + registry_url with a host matching the ecosystem registry.
+Notable repositories must also be in static/data/write-access.json, the export
+that leaves out private ones.
 Exit 0 on success; non-zero with messages on failure.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -293,6 +296,16 @@ def validate(data: dict) -> list[str]:
     return errors
 
 
+def check_notables(data: dict, export: dict) -> list[str]:
+    """Report catalog notables that the public export does not name."""
+    public = {repo.get("url") for repo in export.get("notables") or []}
+    return [
+        f"upstream.notables: {repo.get('name')} is not in the public export"
+        for repo in (data.get("upstream") or {}).get("notables") or []
+        if repo.get("url") not in public
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     default_catalog = root / "data" / "packages.yaml"
@@ -315,6 +328,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: failed to load {path}: {exc}", file=sys.stderr)
         return 2
     errors = validate(data)
+    export = path.resolve().parents[1] / "static" / "data" / "write-access.json"
+    if not errors and export.is_file():
+        try:
+            errors = check_notables(data, json.loads(export.read_text(encoding="utf-8")))
+        except (OSError, ValueError) as exc:
+            errors = [f"failed to load {export}: {exc}"]
     if errors:
         print(f"FAIL: {path} ({len(errors)} issue(s))", file=sys.stderr)
         for e in errors:
