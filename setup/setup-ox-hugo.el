@@ -91,6 +91,24 @@
     (add-to-list 'load-path vendor-ookcite)
     (require 'oc-ookcite)
     (oc-ookcite-setup-ox-hugo-pandoc)))
+;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
+;; pipe tables are the only ones that it may write.  It also escapes the brackets
+;; of links to other posts, and ox-hugo only finds those that are on one line.
+(defun rg-unescape-wrapped-links (args)
+  "Unescape links to posts in the Pandoc output, the first of ARGS.
+Pandoc may have broken the text of such a link over several lines."
+  (cons (replace-regexp-in-string
+         "\\\\\\[\\([^][]+\\)\\\\\\]({{" "[\\1]({{" (car args) t)
+        (cdr args)))
+(with-eval-after-load 'ox-hugo-pandoc-cite
+  (setq org-hugo-pandoc-cite-pandoc-args-list
+        (mapcar (lambda (arg)
+                  (if (string-prefix-p "markdown-" arg)
+                      (concat arg "-multiline_tables-grid_tables")
+                    arg))
+                org-hugo-pandoc-cite-pandoc-args-list))
+  (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output
+              :filter-args #'rg-unescape-wrapped-links))
 ;; Some sane settings
 (setq-default require-final-newline t)
 (setq-default indent-tabs-mode nil)
