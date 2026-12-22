@@ -165,6 +165,38 @@
 
   (with-eval-after-load 'ox
     (setq org-export-headline-levels 4))) ;default is 3
+
+;; Talks keep the embed code that Speaker Deck hands out.  It is a script, which
+;; the Content-Security-Policy in static/_headers blocks, and all it does is add
+;; a frame with the player.  Export that frame instead.
+(defun rg-speakerdeck-frames (tree _backend info)
+  "Replace each Speaker Deck script in TREE with the frame that it adds.
+The headings above the script and the title in INFO name the frame."
+  (org-element-map tree 'export-block
+    (lambda (block)
+      (let ((code (org-element-property :value block)))
+        (when (string-match
+               (concat "data-id=\"\\([0-9a-f]+\\)\" data-ratio=\"\\([0-9.]+\\)\""
+                       " src=\"//speakerdeck\\.com/assets/embed\\.js\"")
+               code)
+          (let ((id (match-string 1 code))
+                (ratio (match-string 2 code))
+                (names (append (delq nil (mapcar (lambda (parent)
+                                                   (org-element-property :raw-value parent))
+                                                 (org-element-lineage block)))
+                               (list (org-element-interpret-data (plist-get info :title))))))
+            (org-element-put-property
+             block :value
+             (format (concat "<iframe src=\"https://speakerdeck.com/player/%s\" title=\"%s\""
+                             " style=\"width: 100%%; aspect-ratio: %s; border: 0\""
+                             " loading=\"lazy\" allowfullscreen></iframe>\n")
+                     id
+                     (string-replace "\"" "&quot;"
+                                     (org-html-encode-plain-text (string-join names ", ")))
+                     ratio)))))))
+  tree)
+(add-to-list 'org-export-filter-parse-tree-functions #'rg-speakerdeck-frames)
+
 (unless (fboundp 'org-hugo-auto-export-mode)
   (defun org-hugo-auto-export-mode () nil))
 (provide 'setup-ox-hugo)
