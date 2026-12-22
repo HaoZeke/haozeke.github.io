@@ -1,7 +1,14 @@
 # frozen_string_literal: true
 
+require "date"
+require "fileutils"
 require "json"
 require "net/http"
+require "openssl"
+require "securerandom"
+require "socket"
+require "time"
+require "timeout"
 require "uri"
 
 module PostPdf
@@ -14,68 +21,138 @@ module PostPdf
   #
   # Stores public_url as https://sh.turtletech.us/{antics-slug}.
   class AnticsLinks
-    class Error < StandardError; end
+    class Error < StandardError
+      attr_reader :status
+
+      def initialize(message, status: nil)
+        super(message)
+        @status = status
+      end
+    end
 
     DEFAULT_API = "https://antics-api.turtletech.us/api/links"
     DEFAULT_SITE = "https://rgoswami.me"
     SOURCE_PREFIX = "rgoswami-me-pdf"
     FOLDER_PREFIX = "Blog/pdf"
+    SLUG_RE = /\A[A-Za-z0-9_-]+\z/
+    OPEN_TIMEOUT_S = 10
+    READ_TIMEOUT_S = 30
+    WRITE_TIMEOUT_S = 30
+    MAX_ERROR_BODY_CHARS = 200
+    DEFAULT_RETRY_DELAY_S = 0.5
+    NETWORK_ERRORS = [
+      Timeout::Error,
+      SocketError,
+      IOError,
+      EOFError,
+      OpenSSL::SSL::SSLError,
+      Net::HTTPError,
+      Net::ProtocolError,
+      Errno::ECONNRESET,
+      Errno::ECONNREFUSED,
+      Errno::EHOSTUNREACH,
+      Errno::ENETUNREACH,
+      Errno::ETIMEDOUT,
+      Errno::EPIPE
+    ].freeze
 
     Result = Struct.new(:table, :created, :replayed, :errors, keyword_init: true)
+
+    def self.valid_slug?(slug)
+      slug.is_a?(String) && slug.match?(SLUG_RE)
+    end
 
     # A 429 is the active-link quota. Minting stops there. It does not
     # fail the site build; the PDF button stays on the same-origin file.
     def self.blocking_link_errors(errors)
-      errors.reject { |err| err["error"].to_s.include?(" 429:") }
+      errors.reject do |err|
+        err["status"] == 429 || err["error"].to_s.include?(" 429:")
+      end
     end
 
-    def initialize(api_url: DEFAULT_API, token:, site: DEFAULT_SITE, post: nil)
+    def self.load_json(path)
+      return {} unless File.file?(path)
+
+      data = JSON.parse(File.read(path, encoding: "UTF-8"))
+      data.is_a?(Hash) ? data : {}
+    rescue JSON::ParserError
+      {}
+    end
+
+    def self.merge_tables(existing, updated)
+      merged = {}
+      if existing.is_a?(Hash)
+        existing.each do |slug, themes|
+          next unless themes.is_a?(Hash)
+
+          merged[slug.to_s] = themes.dup
+        end
+      end
+      if updated.is_a?(Hash)
+        updated.each do |slug, themes|
+          next unless themes.is_a?(Hash)
+
+          merged[slug.to_s] = (merged[slug.to_s] || {}).merge(themes)
+        end
+      end
+      merged
+    end
+
+    def initialize(api_url: DEFAULT_API, token:, site: DEFAULT_SITE, post: nil, retry_delay: DEFAULT_RETRY_DELAY_S)
       @api_url = api_url.to_s.chomp("/")
-      @token = token.to_s
+      @token = token.to_s.strip
+      raise ArgumentError, "ANTICS API token must not be empty" if @token.empty?
+
       @site = site.to_s.chomp("/")
       @post = post || method(:http_post)
+      @retry_delay = retry_delay.to_f
     end
 
     def self.enrich_years!(entries, root:)
       entries.each do |slug, meta|
+        slug_str = slug.to_s
+        next unless valid_slug?(slug_str)
         next unless meta.is_a?(Hash)
         next if year_for(meta)
 
-        year = year_from_content(root, slug.to_s, meta)
+        year = year_from_content(root, slug_str, meta)
         meta["year"] = year if year
       end
       entries
     end
 
-    TOML_FRONT_MATTER_RE = /\A\+\+\+\s*\n(.*?)\n\+\+\+\s*\n/m
+    TOML_FRONT_MATTER_RE = /\A\+\+\+[ \t]*\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n|\z)/m
 
     def self.year_from_content(root, slug, meta = {})
+      slug_str = slug.to_s
+      return nil unless valid_slug?(slug_str)
+
       kind = meta["kind"].to_s
-      if kind == "catalog" || slug == "packages"
-        return year_for(yaml_updated(File.join(root, "data/packages.yaml")))
-      end
-      if slug == "write-access"
+      if slug_str == "write-access"
         return year_for(json_generated(File.join(root, "static/data/write-access.json")))
+      end
+      if kind == "catalog" || slug_str == "packages"
+        return year_for(yaml_updated(File.join(root, "data/packages.yaml")))
       end
 
       candidates = [
-        File.join(root, "content/posts/#{slug}.md"),
-        File.join(root, "content/posts/#{slug}/index.md"),
-        File.join(root, "content/snippets/#{slug}.md"),
-        File.join(root, "content/snippets/#{slug}/index.md")
+        File.join(root, "content/posts/#{slug_str}.md"),
+        File.join(root, "content/posts/#{slug_str}/index.md"),
+        File.join(root, "content/snippets/#{slug_str}.md"),
+        File.join(root, "content/snippets/#{slug_str}/index.md")
       ]
-      Dir.glob(File.join(root, "content/snippets/**/#{slug}/index.md")).each do |path|
+      Dir.glob(File.join(root, "content/snippets/**/#{slug_str}/index.md")).each do |path|
         candidates << path
       end
 
       candidates.each do |path|
         next unless File.file?(path)
 
-        year = year_from_markup(File.read(path))
+        year = year_from_markup(File.read(path, encoding: "UTF-8"))
         return year if year
       end
 
-      year_from_org(root, slug)
+      year_from_org(root, slug_str)
     end
 
     def self.year_from_markup(text)
@@ -94,19 +171,54 @@ module PostPdf
       nil
     end
 
-    def self.year_from_org(root, slug)
-      pattern = /
-        CLOSED:\s*\[(\d{4}-\d{2}-\d{2})[^\]]*\]\s*
-        :PROPERTIES:\s*
-        :EXPORT_FILE_NAME:\s*#{Regexp.escape(slug)}\b
-      /mx
-      Dir.glob(File.join(root, "content-org/**/*.org")).each do |path|
-        text = File.read(path)
-        match = pattern.match(text)
-        next unless match
+    ORG_DRAWER_RE = /
+      (?:^[ \t]*CLOSED:[ \t]*\[(?<closed>[^\]]+)\][ \t]*\r?\n)?
+      ^[ \t]*:PROPERTIES:[ \t]*\r?\n
+      (?<props>.*?)
+      ^[ \t]*:END:[ \t]*\r?$
+    /mx
 
-        year = year_for(match[1])
-        return year if year
+    def self.year_from_org(root, slug)
+      return nil unless valid_slug?(slug.to_s)
+
+      org_root = File.join(File.expand_path(root), "content-org")
+      org_prefix = File.join(org_root, "")
+      escaped = Regexp.escape(slug.to_s)
+      file_slug_re = /^#\+export_file_name:[ \t]*#{escaped}[ \t]*\r?$/i
+      prop_slug_re = /^[ \t]*:(?:EXPORT_FILE_NAME|EXPORT_HUGO_BUNDLE):[ \t]*#{escaped}[ \t]*\r?$/
+
+      Dir.glob(File.join(org_root, "**", "*.*org")).sort.each do |path|
+        next unless File.file?(path)
+
+        rel = File.expand_path(path).delete_prefix(org_prefix)
+        next if rel.split("/").include?("tmp")
+
+        text = File.read(path, encoding: "UTF-8")
+        if text.match?(file_slug_re)
+          if (m = text.match(/^#\+date:[ \t]*(.+?)[ \t]*\r?$/i))
+            year = year_for(m[1])
+            return year if year
+          end
+        end
+
+        text.scan(ORG_DRAWER_RE) do
+          match = Regexp.last_match
+          props = match[:props]
+          next unless props.match?(prop_slug_re)
+
+          if (dm = props.match(/^[ \t]*:EXPORT_DATE:[ \t]*(.+?)[ \t]*\r?$/))
+            year = year_for(dm[1])
+            return year if year
+          end
+          if match[:closed] && (cm = match[:closed].match(/(\d{4}-\d{2}-\d{2})/))
+            year = year_for(cm[1])
+            return year if year
+          end
+          if (lm = props.match(/^[ \t]*:EXPORT_HUGO_LASTMOD:[ \t]*(.+?)[ \t]*\r?$/))
+            year = year_for(lm[1])
+            return year if year
+          end
+        end
       end
       nil
     end
@@ -116,16 +228,24 @@ module PostPdf
       return nil unless File.file?(path)
 
       require "yaml"
-      data = YAML.safe_load(File.read(path), permitted_classes: [Date, Time, DateTime]) || {}
+      data = YAML.safe_load(File.read(path, encoding: "UTF-8"), permitted_classes: [Date, Time, DateTime])
+      return nil unless data.is_a?(Hash)
+
       data["updated"] || data["date"]
+    rescue Psych::Exception
+      nil
     end
     private_class_method :yaml_updated
 
     def self.json_generated(path)
       return nil unless File.file?(path)
 
-      data = JSON.parse(File.read(path))
+      data = JSON.parse(File.read(path, encoding: "UTF-8"))
+      return nil unless data.is_a?(Hash)
+
       data["generated"] || data["updated"] || data["date"]
+    rescue JSON::ParserError
+      nil
     end
     private_class_method :json_generated
 
@@ -164,40 +284,70 @@ module PostPdf
       created = 0
       replayed = 0
       errors = []
+      rate_limited = false
 
       entries.each do |slug, meta|
-        link = meta.fetch("short_link", {})
-        title = (link["title"] || meta["title"] || slug).to_s
+        slug_str = slug.to_s
+        unless self.class.valid_slug?(slug_str)
+          errors << { "slug" => slug_str, "theme" => "", "status" => nil, "error" => "invalid slug #{slug_str.inspect}" }
+          next
+        end
+        unless meta.is_a?(Hash)
+          errors << { "slug" => slug_str, "theme" => "", "status" => nil, "error" => "invalid metadata for #{slug_str}" }
+          next
+        end
+
+        link = meta["short_link"].is_a?(Hash) ? meta["short_link"] : {}
+        title = (link["title"] || meta["title"] || slug_str).to_s
         year = self.class.year_for(link) || self.class.year_for(meta)
-        files = meta["files"] || {}
+        files = meta["files"].is_a?(Hash) ? meta["files"] : {}
         row = {}
         files.each_key do |theme|
           theme = theme.to_s
           begin
-            raise Error, "missing publish year for #{slug}" if year.nil?
+            raise Error, "invalid theme #{theme.inspect}" unless self.class.valid_slug?(theme)
+            raise Error, "missing publish year for #{slug_str}" if year.nil?
 
-            url, status = mint_one(slug, theme, title, year)
+            url, status = mint_one(slug_str, theme, title, year)
             row[theme] = url
             created += 1 if status == 201
             replayed += 1 if status == 200
           rescue Error => e
-            errors << { "slug" => slug, "theme" => theme, "error" => e.message }
-            break if e.message.include?(" 429:")
+            errors << { "slug" => slug_str, "theme" => theme, "status" => e.status, "error" => e.message }
+            if e.status == 429 || e.message.include?(" 429:")
+              rate_limited = true
+              break
+            end
           end
         end
         unless row.empty?
-          table[slug] = row
+          table[slug_str] = row
           meta["short_link"] = { "title" => title, "year" => year }
         end
-        break if errors.any? { |err| err["error"].include?(" 429:") }
+        break if rate_limited
       end
 
       Result.new(table: table, created: created, replayed: replayed, errors: errors)
     end
 
     def write_json!(path, table)
-      File.write(path, JSON.pretty_generate(table) + "\n")
+      dir = File.dirname(path)
+      FileUtils.mkdir_p(dir)
+      tmp = File.join(dir, ".#{File.basename(path)}.tmp.#{Process.pid}.#{SecureRandom.hex(6)}")
+      File.write(tmp, JSON.pretty_generate(table) + "\n")
+      File.rename(tmp, path)
       path
+    rescue StandardError
+      FileUtils.rm_f(tmp) if tmp && File.exist?(tmp)
+      raise
+    end
+
+    # Never wipe existing short links when mid-batch 429 or network/blocking errors occur.
+    def write_result_json!(path, result)
+      return write_json!(path, result.table) if result.errors.empty?
+      return path if result.table.empty?
+
+      write_json!(path, self.class.merge_tables(self.class.load_json(path), result.table))
     end
 
     def mint_one(slug, theme, title, year)
@@ -212,15 +362,15 @@ module PostPdf
         "folder_path" => self.class.folder_path(year),
         "tags" => ["blog", "pdf", theme]
       }
-      status, payload = @post.call(@api_url, headers(source_id), body)
+      status, payload = post_with_retry(@api_url, headers(source_id), body)
       unless [200, 201].include?(status)
-        raise Error, "POST /api/links #{status}: #{payload}"
+        raise Error.new("POST /api/links #{status}: #{truncate_text(payload)}", status: status)
       end
 
       url = payload.is_a?(Hash) ? payload["public_url"].to_s.strip : ""
-      raise Error, "missing public_url in #{payload.inspect}" if url.empty?
+      raise Error.new("missing public_url in #{truncate_text(payload)}", status: status) if url.empty?
       unless url.start_with?("https://sh.turtletech.us/")
-        raise Error, "unexpected public_url #{url}"
+        raise Error.new("unexpected public_url #{url}", status: status)
       end
 
       [url, status]
@@ -240,15 +390,52 @@ module PostPdf
       req = Net::HTTP::Post.new(uri)
       headers.each { |k, v| req[k] = v }
       req.body = JSON.generate(body)
-      res = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https") do |http|
+      res = Net::HTTP.start(
+        uri.host,
+        uri.port,
+        use_ssl: uri.scheme == "https",
+        open_timeout: OPEN_TIMEOUT_S,
+        read_timeout: READ_TIMEOUT_S,
+        write_timeout: WRITE_TIMEOUT_S
+      ) do |http|
         http.request(req)
       end
       parsed = begin
         JSON.parse(res.body)
       rescue JSON::ParserError
-        { "raw" => res.body.to_s }
+        { "raw" => truncate_text(res.body.to_s) }
       end
       [res.code.to_i, parsed]
+    end
+
+    private
+
+    def post_with_retry(url, hdrs, body)
+      attempts = 0
+      loop do
+        attempts += 1
+        begin
+          status, payload = @post.call(url, hdrs, body)
+          if status.is_a?(Integer) && status >= 500 && status <= 599 && attempts < 2
+            sleep(@retry_delay) if @retry_delay.positive?
+            next
+          end
+          return [status, payload]
+        rescue *NETWORK_ERRORS => e
+          if attempts < 2
+            sleep(@retry_delay) if @retry_delay.positive?
+            next
+          end
+          raise Error.new("network error: #{e.class}: #{truncate_text(e.message)}", status: nil)
+        end
+      end
+    end
+
+    def truncate_text(obj, limit: MAX_ERROR_BODY_CHARS)
+      str = obj.is_a?(String) ? obj : obj.inspect
+      return str if str.length <= limit
+
+      "#{str[0, limit]}... (truncated)"
     end
   end
 end

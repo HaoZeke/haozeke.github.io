@@ -9,9 +9,9 @@ end
 
 # Debug
 Rake.application.options.trace_rules = true
-oxTmp = Dir.pwd + "/.tmp/ox-hugo-dev"
-oxSetup = Dir.pwd + "/setup"
-rgScripts = Dir.pwd + "/scripts"
+oxTmp = File.join(Dir.pwd, ".tmp/ox-hugo-dev")
+oxSetup = File.join(Dir.pwd, "setup")
+rgScripts = File.join(Dir.pwd, "scripts")
 
 # Tasks
 task default: :hugoServe
@@ -26,13 +26,17 @@ desc "Serve site with Hugo"
 task :hugoServe, [:port] => [:md] do |_t, args|
   args.with_defaults(port: ENV.fetch("PORT", "1313"))
   bind = ENV.fetch("HUGO_BIND", "127.0.0.1")
-  sh "hugo server --bind #{bind} --port #{args.port} --buildDrafts --buildFuture --enableGitInfo --navigateToChanged"
+  sh "hugo", "server",
+     "--bind", bind.to_s,
+     "--port", args.port.to_s,
+     "--buildDrafts", "--buildFuture", "--enableGitInfo", "--navigateToChanged"
 end
 
 desc "Build site with Hugo"
 task :hugoBuild, [:cachedir] => %i[md postPdf postPdfMintLinks] do |_t, args|
-  args.with_defaults(cachedir: "$(pwd)/cacheDir/images")
-  sh "hugo --minify --enableGitInfo --gc --buildFuture --cacheDir #{args.cachedir}"
+  args.with_defaults(cachedir: File.expand_path("cacheDir/images", Dir.pwd))
+  sh "hugo", "--minify", "--enableGitInfo", "--gc", "--buildFuture",
+     "--cacheDir", File.expand_path(args.cachedir.to_s, Dir.pwd)
 end
 
 desc "Orgmode to markdown with Emacs"
@@ -55,7 +59,8 @@ task :optImages, [:sources] do |_t, args|
   require "image_optim"
   image_optim = ImageOptim.new(skip_missing_workers: true)
   args.with_defaults(sources: "public")
-  image_optim.optimize_images!(Dir.glob("#{args.sources}**/**/*.{png,jpg,jpeg,svg,gif}")) do |unoptimized, optimized|
+  pattern = File.join(args.sources.to_s, "**", "*.{png,jpg,jpeg,svg,gif}")
+  image_optim.optimize_images!(Dir.glob(pattern)) do |unoptimized, optimized|
     puts "Testing #{unoptimized}"
     puts "==> Optimized inplace" if optimized
   end
@@ -92,7 +97,8 @@ task :postPdfRestore do
   orphan = PostPdf::OrphanBranch.new(
     source_dir: out,
     branch: branch,
-    remote_url: ENV["POST_PDF_REMOTE_URL"]
+    remote_url: ENV["POST_PDF_REMOTE_URL"],
+    repo_dir: Dir.pwd
   )
   result = orphan.restore!
   if result[:skipped]
@@ -154,6 +160,11 @@ task :postPdfMintLinks do
   require "post_pdf"
   require "json"
 
+  if ENV["POST_PDF_SKIP"] == "1"
+    puts "postPdfMintLinks: skipped (POST_PDF_SKIP=1)"
+    next
+  end
+
   token = ENV["ANTICS_API_KEY"].to_s.strip
   if token.empty?
     puts "postPdfMintLinks: skipped (ANTICS_API_KEY unset)"
@@ -166,7 +177,7 @@ task :postPdfMintLinks do
     next
   end
 
-  index = JSON.parse(File.read(index_path))
+  index = JSON.parse(File.read(index_path, encoding: "UTF-8"))
   entries = index["entries"] || {}
   PostPdf::AnticsLinks.enrich_years!(entries, root: Dir.pwd)
   minter = PostPdf::AnticsLinks.new(token: token)
@@ -174,12 +185,13 @@ task :postPdfMintLinks do
   manifest = PostPdf::Manifest.new(File.join(post_pdf_out_dir, ".manifest.json"))
   result.table.each_key do |slug|
     entry = manifest[slug]
-    entry["short_link"] = entries.fetch(slug).fetch("short_link") if entry
+    short_link = entries.dig(slug, "short_link")
+    entry["short_link"] = short_link if entry && short_link
   end
   manifest.save! unless manifest.slugs.empty?
   dest = File.expand_path(ENV.fetch("POST_PDF_LINKS", "data/pdf_links.json"), Dir.pwd)
   FileUtils.mkdir_p(File.dirname(dest))
-  minter.write_json!(dest, result.table)
+  minter.write_result_json!(dest, result)
   puts "postPdfMintLinks: created=#{result.created} replayed=#{result.replayed} errors=#{result.errors.size} → #{dest}"
   result.errors.each { |e| warn "  ! #{e["slug"]}/#{e["theme"]}: #{e["error"]}" }
   blocking = PostPdf::AnticsLinks.blocking_link_errors(result.errors)
@@ -199,7 +211,7 @@ task :postPdfPublish do
   end
 
   out = post_pdf_out_dir
-  pdf_count = Dir.glob(File.join(out, "*.pdf")).size
+  pdf_count = Dir.glob(File.join(out, "*.pdf")).count { |p| !File.symlink?(p) && File.file?(p) }
   if pdf_count.zero?
     warn "postPdfPublish: no PDFs in #{out} — nothing to publish"
     next
@@ -209,7 +221,8 @@ task :postPdfPublish do
   orphan = PostPdf::OrphanBranch.new(
     source_dir: out,
     branch: branch,
-    remote_url: ENV["POST_PDF_REMOTE_URL"]
+    remote_url: ENV["POST_PDF_REMOTE_URL"],
+    repo_dir: Dir.pwd
   )
   result = orphan.publish!
   puts "postPdfPublish: force-pushed #{result[:pdfs]} PDFs → #{result[:branch]} (#{result[:message]})"

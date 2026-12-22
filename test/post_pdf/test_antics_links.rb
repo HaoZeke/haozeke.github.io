@@ -11,7 +11,12 @@ class TestAnticsLinks < Minitest::Test
       @calls << { url: url, headers: headers, body: body }
       [@status, { "id" => "link-1", "public_url" => @public }]
     end
-    @minter = PostPdf::AnticsLinks.new(token: "test-key", post: poster)
+    @minter = PostPdf::AnticsLinks.new(token: "test-key", post: poster, retry_delay: 0)
+  end
+
+  def test_rejects_empty_api_token
+    assert_raises(ArgumentError) { PostPdf::AnticsLinks.new(token: "") }
+    assert_raises(ArgumentError) { PostPdf::AnticsLinks.new(token: "   ") }
   end
 
   def test_source_id_and_target
@@ -75,6 +80,26 @@ class TestAnticsLinks < Minitest::Test
     assert_match(/missing publish year/, result.errors[0]["error"])
   end
 
+  def test_rejects_invalid_slugs_in_mint_and_enrichment
+    dir = Dir.mktmpdir("antics-slug")
+    begin
+      assert_nil PostPdf::AnticsLinks.year_from_content(dir, "../secret")
+      assert_nil PostPdf::AnticsLinks.year_from_content(dir, "a/b")
+
+      entries = {
+        "../evil" => { "title" => "Evil", "year" => "2024", "files" => { "dark" => "x" } },
+        "good-post" => { "title" => "Good", "year" => "2024", "files" => { "dark" => "good-dark.pdf" } }
+      }
+      result = @minter.mint(entries)
+      assert_equal 1, result.errors.size
+      assert_match(/invalid slug/, result.errors[0]["error"])
+      assert_equal "https://sh.turtletech.us/Abc123", result.table.dig("good-post", "dark")
+      refute result.table.key?("../evil")
+    ensure
+      FileUtils.remove_entry(dir)
+    end
+  end
+
   def test_replay_is_200
     @status = 200
     entries = { "rm2-ss" => { "title" => "x", "year" => "2024", "files" => { "light" => "x" } } }
@@ -85,13 +110,13 @@ class TestAnticsLinks < Minitest::Test
 
   def test_rejects_non_short_host
     poster = lambda { |_u, _h, _b| [201, { "public_url" => "https://example.com/nope" }] }
-    minter = PostPdf::AnticsLinks.new(token: "k", post: poster)
+    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
     result = minter.mint("a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a-dark.pdf" } })
     assert_equal 1, result.errors.size
     assert_match(/unexpected public_url/, result.errors[0]["error"])
   end
 
-  def test_enrich_years_from_front_matter
+  def test_enrich_years_from_front_matter_and_org_variants
     dir = Dir.mktmpdir("antics-year")
     FileUtils.mkdir_p(File.join(dir, "content/posts"))
     File.write(
@@ -106,22 +131,64 @@ class TestAnticsLinks < Minitest::Test
       File.join(dir, "content/posts/snippets-index.md"),
       "---\ntitle: Snippets\nlastmod: 2026-06-12T21:07:48-05:00\n---\n\nbody\n"
     )
-    FileUtils.mkdir_p(File.join(dir, "content-org"))
+    FileUtils.mkdir_p(File.join(dir, "content-org/solutions/SR2"))
     File.write(
       File.join(dir, "content-org/all-posts.org"),
-      "* DONE Finalizers\nCLOSED: [2026-08-10 Mon 20:14]\n:PROPERTIES:\n:EXPORT_FILE_NAME: f2py-finalizers-generics\n:END:\n"
+      <<~ORG
+        * DONE Finalizers
+        CLOSED: [2026-08-10 Mon 20:14]
+        :PROPERTIES:
+        :EXPORT_HUGO_SECTION: /posts
+        :EXPORT_FILE_NAME: f2py-finalizers-generics
+        :END:
+        * DONE Prefix Trap
+        CLOSED: [2019-01-01 Tue 00:00]
+        :PROPERTIES:
+        :EXPORT_FILE_NAME: foo-bar
+        :END:
+        * DONE Exact Foo
+        :PROPERTIES:
+        :EXPORT_FILE_NAME: foo
+        :EXPORT_DATE: 2023-05-01 10:00
+        :END:
+      ORG
+    )
+    File.write(
+      File.join(dir, "content-org/all-snippets.org"),
+      <<~ORG
+        ** DONE Nix Attrs
+        CLOSED: [2021-05-16 Sun 03:47]
+        :PROPERTIES:
+        :EXPORT_HUGO_BUNDLE: nix-overwrite-attrs
+        :EXPORT_FILE_NAME: index
+        :END:
+      ORG
+    )
+    File.write(
+      File.join(dir, "content-org/solutions/SR2/sol01.Rorg"),
+      <<~ORG
+        #+title: SR2
+        #+date: 2020-06-07
+        #+export_file_name: sr2-ch2-ch3-ch4
+      ORG
     )
     entries = {
       "rm2-ss" => { "title" => "x", "files" => { "dark" => "x" } },
       "islr-ch2-ch3" => { "title" => "ISLR", "files" => { "dark" => "x" } },
       "snippets-index" => { "title" => "Snippets", "files" => { "dark" => "x" } },
-      "f2py-finalizers-generics" => { "title" => "Finalizers", "files" => { "dark" => "x" } }
+      "f2py-finalizers-generics" => { "title" => "Finalizers", "files" => { "dark" => "x" } },
+      "foo" => { "title" => "Foo", "files" => { "dark" => "x" } },
+      "nix-overwrite-attrs" => { "title" => "Nix", "files" => { "dark" => "x" } },
+      "sr2-ch2-ch3-ch4" => { "title" => "SR2", "files" => { "dark" => "x" } }
     }
     PostPdf::AnticsLinks.enrich_years!(entries, root: dir)
     assert_equal "2021", entries["rm2-ss"]["year"]
     assert_equal "2020", entries["islr-ch2-ch3"]["year"]
     assert_equal "2026", entries["snippets-index"]["year"]
     assert_equal "2026", entries["f2py-finalizers-generics"]["year"]
+    assert_equal "2023", entries["foo"]["year"]
+    assert_equal "2021", entries["nix-overwrite-attrs"]["year"]
+    assert_equal "2020", entries["sr2-ch2-ch3-ch4"]["year"]
   ensure
     FileUtils.remove_entry(dir)
   end
@@ -130,15 +197,106 @@ class TestAnticsLinks < Minitest::Test
     poster = lambda do |_u, _h, _b|
       [429, { "error" => "rate_limited" }]
     end
-    minter = PostPdf::AnticsLinks.new(token: "k", post: poster)
+    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
     result = minter.mint(
       "a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a", "light" => "b" } },
       "b" => { "title" => "B", "year" => "2024", "files" => { "dark" => "c" } }
     )
     assert_equal 1, result.errors.size
+    assert_equal 429, result.errors[0]["status"]
     assert_match(/429/, result.errors[0]["error"])
     assert_empty result.table
     assert_empty PostPdf::AnticsLinks.blocking_link_errors(result.errors)
+  end
+
+  def test_retries_once_on_transient_5xx_and_network_errors
+    attempts = 0
+    poster = lambda do |_u, _h, _b|
+      attempts += 1
+      raise SocketError, "temporary dns failure" if attempts == 1
+
+      [201, { "public_url" => "https://sh.turtletech.us/Recovered1" }]
+    end
+    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
+    res = minter.mint("a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } })
+    assert_equal 2, attempts
+    assert_empty res.errors
+    assert_equal "https://sh.turtletech.us/Recovered1", res.table.dig("a", "dark")
+
+    attempts5xx = 0
+    poster5xx = lambda do |_u, _h, _b|
+      attempts5xx += 1
+      return [502, { "error" => "bad gateway" }] if attempts5xx == 1
+
+      [200, { "public_url" => "https://sh.turtletech.us/Recovered2" }]
+    end
+    minter5xx = PostPdf::AnticsLinks.new(token: "k", post: poster5xx, retry_delay: 0)
+    res2 = minter5xx.mint("a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } })
+    assert_equal 2, attempts5xx
+    assert_empty res2.errors
+    assert_equal 1, res2.replayed
+  end
+
+  def test_records_persistent_network_errors_and_truncates_large_error_bodies
+    big_body = "x" * 1000
+    poster = lambda do |_u, _h, body|
+      raise Timeout::Error, "read timed out" if body["source_id"].include?(":a-")
+
+      [500, { "raw" => big_body }]
+    end
+    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
+    res = minter.mint(
+      "a" => { "title" => "A", "year" => "2024", "files" => { "dark" => "a" } },
+      "b" => { "title" => "B", "year" => "2024", "files" => { "dark" => "b" } }
+    )
+    assert_equal 2, res.errors.size
+    assert_match(/network error: Timeout::Error/, res.errors[0]["error"])
+    assert_equal 500, res.errors[1]["status"]
+    assert_includes res.errors[1]["error"], "... (truncated)"
+    assert res.errors[1]["error"].length < 300
+    assert_equal 2, PostPdf::AnticsLinks.blocking_link_errors(res.errors).size
+  end
+
+  def test_write_result_json_preserves_existing_links_on_429_and_errors
+    dir = Dir.mktmpdir("antics-preserve")
+    path = File.join(dir, "pdf_links.json")
+    File.write(
+      path,
+      JSON.pretty_generate(
+        "alpha" => { "light" => "https://sh.turtletech.us/OldA1", "dark" => "https://sh.turtletech.us/OldA2" },
+        "beta" => { "light" => "https://sh.turtletech.us/OldB1", "dark" => "https://sh.turtletech.us/OldB2" }
+      )
+    )
+
+    # Mid-batch 429: alpha/light updated, beta never reached
+    partial_calls = 0
+    poster = lambda do |_u, _h, _b|
+      partial_calls += 1
+      return [201, { "public_url" => "https://sh.turtletech.us/NewA1" }] if partial_calls == 1
+
+      [429, { "error" => "rate_limited" }]
+    end
+    minter = PostPdf::AnticsLinks.new(token: "k", post: poster, retry_delay: 0)
+    res = minter.mint(
+      "alpha" => { "title" => "Alpha", "year" => "2024", "files" => { "light" => "a1", "dark" => "a2" } },
+      "beta" => { "title" => "Beta", "year" => "2024", "files" => { "light" => "b1", "dark" => "b2" } }
+    )
+    minter.write_result_json!(path, res)
+    saved = JSON.parse(File.read(path))
+    assert_equal "https://sh.turtletech.us/NewA1", saved.dig("alpha", "light")
+    assert_equal "https://sh.turtletech.us/OldA2", saved.dig("alpha", "dark")
+    assert_equal "https://sh.turtletech.us/OldB1", saved.dig("beta", "light")
+    assert_equal "https://sh.turtletech.us/OldB2", saved.dig("beta", "dark")
+
+    # Immediate 429 with empty result table must leave file intact
+    fail_poster = lambda { |_u, _h, _b| [429, { "error" => "rate_limited" }] }
+    fail_minter = PostPdf::AnticsLinks.new(token: "k", post: fail_poster, retry_delay: 0)
+    fail_res = fail_minter.mint("alpha" => { "title" => "Alpha", "year" => "2024", "files" => { "light" => "a1" } })
+    fail_minter.write_result_json!(path, fail_res)
+    after_total_fail = JSON.parse(File.read(path))
+    assert_equal saved, after_total_fail
+  ensure
+    FileUtils.remove_entry(dir)
   end
 
   def test_write_json
