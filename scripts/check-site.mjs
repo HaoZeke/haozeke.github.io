@@ -307,6 +307,48 @@ function checkRss(xml, feedPath, articles, pages, base, report) {
   }
 }
 
+// Sources by directive, from the Content-Security-Policy that _headers sends with every page.
+function sitePolicy(headers) {
+  const [, everyPage = ""] = headers.match(/^\/\*[ \t]*\n((?:[ \t]+\S.*\n?)+)/m) ?? [];
+  const [, policy = ""] = everyPage.match(/^[ \t]+Content-Security-Policy:(.*)$/im) ?? [];
+  return new Map(policy.split(";").map(part => part.trim().split(/\s+/))
+    .map(([directive, ...sources]) => [directive.toLowerCase(), sources]));
+}
+
+function matchesSource(source, url, base) {
+  if (source === "'self'") return url.origin === base.origin;
+  if (source.endsWith(":")) return url.protocol === source;
+  const [, scheme, host] = source.match(/^(?:([a-z]+:)\/\/)?([^/']+)/) ?? [];
+  if (!host || (scheme && scheme !== url.protocol)) return false;
+  return host === "*" || (host.startsWith("*.") ? url.host.endsWith(host.slice(1)) : url.host === host);
+}
+
+const governed = {
+  audio: ["media-src", "src"], embed: ["object-src", "src"], form: ["form-action", "action"],
+  iframe: ["frame-src", "src"], img: ["img-src", "src"], object: ["object-src", "data"],
+  script: ["script-src", "src"], source: ["media-src", "src"], video: ["media-src", "src"],
+};
+
+// A browser drops what the policy leaves out, and the page itself shows no error.
+function checkPolicy(doc, name, policy, base, report) {
+  const blocks = (directive, permits) => {
+    const sources = policy.get(directive) ?? (directive === "form-action" ? undefined : policy.get("default-src"));
+    return sources !== undefined && !sources.some(permits);
+  };
+  for (const el of elements(doc)) {
+    const isStyle = el.tagName === "link" && /(?:^|\s)stylesheet(?:\s|$)/i.test(attr(el, "rel"));
+    const [directive, key] = isStyle ? ["style-src", "href"] : governed[el.tagName] ?? [];
+    const address = directive && attr(el, key);
+    const url = address && URL.parse(address, base);
+    if (url && /^(?:https?|data|blob):$/.test(url.protocol) &&
+        blocks(directive, source => matchesSource(source, url, base))) report(name, directive + " blocks " + address);
+    const runs = el.tagName === "script" && !address &&
+      /^(?:|module|importmap|.*\/(?:java|ecma)script)$/i.test(attr(el, "type") ?? "");
+    if ((runs || el.attrs.some(a => a.name.startsWith("on"))) &&
+        blocks("script-src", source => source === "'unsafe-inline'")) report(name, "script-src blocks inline code");
+  }
+}
+
 export function checkSite(read, exists) {
   const errors = new Set();
   const report = (name, reason) => errors.add(name + ": " + reason);
@@ -314,12 +356,17 @@ export function checkSite(read, exists) {
   const urls = [...elements(parseFragment(read("/sitemap.xml")))].filter(el => el.tagName === "loc");
   if (!urls.length) throw Error("No URLs in sitemap.xml");
   const base = new URL("/", label(urls[0]));
+  const policy = exists("/_headers") ? sitePolicy(read("/_headers")) : new Map();
 
   for (const el of urls) {
     const path = ownPath(label(el), base);
     if (!path || pages.has(path)) report("sitemap.xml", "invalid entry " + label(el));
     else if (!exists(path)) report("sitemap.xml", "missing " + path);
-    else pages.set(path, inspect(parse(read(path)), path, base, report));
+    else {
+      const doc = parse(read(path));
+      pages.set(path, inspect(doc, path, base, report));
+      checkPolicy(doc, path, policy, base, report);
+    }
   }
 
   function checkLinks(from, refs, name) {

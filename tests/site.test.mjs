@@ -341,6 +341,35 @@ test("the web manifest names the site and its icons", () => {
   assert.deepEqual(example("{"), [path + ": invalid manifest"]);
 });
 
+test("a page only loads what the policy in _headers permits", () => {
+  const policy = "default-src 'self'; script-src 'self' https://*.example.net; " +
+    "img-src 'self' data: https:; frame-src https://video.example";
+  const headers = "/css/*\n  Cache-Control: public\n\n/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: " +
+    policy + "\n\n/slides/*\n  Content-Security-Policy: default-src *\n";
+  const example = (html, rules = headers) => {
+    const files = { ...site(), "/_headers": rules };
+    files["/posts/a/"] += html;
+    return run(files).errors;
+  };
+  for (const permitted of [
+    '<script src="/app.js"></script><script src="https://cdn.example.net/app.js"></script>',
+    '<iframe src="https://video.example/1"></iframe><iframe src="about:blank"></iframe>',
+    '<img alt="Dot" src="data:image/png;base64,AA=="><img alt="Map" src="https://tiles.example/1.png">',
+    '<script type="application/json">{}</script>',
+    '<form action="https://elsewhere.example/send"></form>',
+  ]) assert.deepEqual(example(permitted), []);
+  for (const [html, reason] of [
+    ['<iframe src="https://talks.example/1"></iframe>', "frame-src blocks https://talks.example/1"],
+    ['<script src="https://example.net/app.js"></script>', "script-src blocks https://example.net/app.js"],
+    ['<link rel="stylesheet" href="https://fonts.example/a.css">', "style-src blocks https://fonts.example/a.css"],
+    ["<script>start()</script>", "script-src blocks inline code"],
+    ['<button onclick="start()">Go</button>', "script-src blocks inline code"],
+  ]) {
+    assert.deepEqual(example(html), ["/posts/a/: " + reason]);
+    assert.deepEqual(example(html, "/*\n  X-Frame-Options: DENY\n"), []);
+  }
+});
+
 test("the command also runs through a symbolic link", () => {
   const dir = mkdtempSync(join(tmpdir(), "check-site-"));
   try {
