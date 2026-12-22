@@ -16,7 +16,7 @@ module PostPdf
     DEFAULT_TIMEOUT_S = 120
     MAX_ERROR_CHARS = 2000
     GLOB = ["*.pdf", "index.json", ".manifest.json"].freeze
-    PROTECTED_BRANCHES = %w[main master src gh-pages].freeze
+    PROTECTED_BRANCHES = %w[main master src gh-pages bot-metrics pages-redirect].freeze
     BRANCH_RE = /\A[A-Za-z0-9][A-Za-z0-9._\/-]*\z/
     REMOTE_RE = /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
     CREDENTIAL_RE = %r{(://)[^/@\s]+@}
@@ -290,11 +290,8 @@ module PostPdf
         raise Error, "failed to query remote for #{@branch}: #{truncate_error(self.class.redact(out))}"
       end
 
-      line = out.lines.first
-      return nil unless line
-
-      oid = line.split(/\s+/, 2).first
-      oid&.match?(/\A[0-9a-f]{40,64}\z/) ? oid : nil
+      # Warnings of ssh come in the same output, before the answer.
+      out[/^([0-9a-f]{40,64})\trefs\/heads\/#{Regexp.escape(@branch)}$/, 1]
     end
 
     def parse_timeout(timeout)

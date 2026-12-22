@@ -79,6 +79,15 @@ class TestOrphanBranch < Minitest::Test
     assert_equal "branch missing", r[:reason]
   end
 
+  def test_the_tip_is_found_behind_a_warning_of_ssh
+    tip = "0123456789" * 4
+    answer = "Warning: Permanently added 'example.org' to the list of known hosts.\n#{tip}\trefs/heads/post-pdfs\n"
+    success = Struct.new(:success?).new(true)
+    pub = PostPdf::OrphanBranch.new(source_dir: @src, remote_url: @bare)
+    pub.define_singleton_method(:run_command) { |*_argv, **_options| [answer, success] }
+    assert_equal tip, pub.send(:remote_branch_tip, @src)
+  end
+
   def test_restore_raises_on_unreachable_remote
     missing_remote = File.join(@restore, "no-such-remote.git")
     restorer = PostPdf::OrphanBranch.new(
@@ -112,7 +121,7 @@ class TestOrphanBranch < Minitest::Test
   end
 
   def test_rejects_invalid_and_protected_branches
-    %w[main master src gh-pages -bad a..b foo.lock a/b.lock a//b .hidden].each do |bad|
+    %w[main master src gh-pages bot-metrics pages-redirect -bad a..b foo.lock a/b.lock a//b .hidden].each do |bad|
       assert_raises(PostPdf::OrphanBranch::Error, "expected rejection for branch #{bad.inspect}") do
         PostPdf::OrphanBranch.new(source_dir: @src, branch: bad, remote_url: @bare)
       end
