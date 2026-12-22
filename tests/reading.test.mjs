@@ -43,6 +43,11 @@ test("archives and navigation do not incur formatting work", () => {
   assert.equal(mayNeedReadingMode(source), false);
 });
 
+test("pre-filter ignores meta content attributes and main-content ids", () => {
+  const source = '<html><head><meta name="description" content="Summary text"></head><body><main id="main-content"><p>A. B.</p></main></body></html>';
+  assert.equal(mayNeedReadingMode(source), false);
+});
+
 test("pre-filter matches content and yue reading containers without article tag", () => {
   for (const cls of ["content", "yue", "post-content"]) {
     const source = `<main><div class="${cls}"><p>First sentence. Second sentence.</p></div></main>`;

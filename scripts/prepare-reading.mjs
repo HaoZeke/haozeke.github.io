@@ -45,7 +45,8 @@ export function annotate(source, format) {
 }
 
 export function mayNeedReadingMode(source) {
-  return /<article[\s>]/i.test(source) || /\b(?:post-content|content|yue)\b/.test(source);
+  return /<article[\s>]/i.test(source) ||
+    /\bclass\s*=\s*(?:"(?:[^"]*\s)?(?:post-content|content|yue)(?=[\s"])|'(?:[^']*\s)?(?:post-content|content|yue)(?=[\s'])|(?:post-content|content|yue)(?=[\s/>]))/i.test(source);
 }
 
 async function prepare(directory) {
