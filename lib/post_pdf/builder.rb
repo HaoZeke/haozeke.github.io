@@ -58,9 +58,10 @@ module PostPdf
 
       built = []
       skipped = []
-      errors = []
+      errors = sources.errors.dup
 
-      active_slugs = []
+      # The PDFs of a page that cannot be read stay as they are.
+      active_slugs = errors.map { |e| e["slug"] }
       seen_slugs = {}
 
       docs.each do |doc|

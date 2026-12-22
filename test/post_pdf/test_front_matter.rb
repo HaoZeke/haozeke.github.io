@@ -104,28 +104,23 @@ class TestFrontMatter < Minitest::Test
     assert_equal "Body text\n", body2
   end
 
-  def test_malformed_and_disallowed_yaml_is_guarded
-    bad_syntax = "---\ntitle: [unclosed\n---\nBody\n"
-    meta, body = PostPdf::FrontMatter.parse(bad_syntax)
-    assert_equal({}, meta)
-    assert_equal bad_syntax, body
-
-    disallowed = "---\nobj: !ruby/object:Object {}\n---\nBody\n"
-    meta2, body2 = PostPdf::FrontMatter.parse(disallowed)
-    assert_equal({}, meta2)
-    assert_equal disallowed, body2
-
-    bad_alias = "---\na: *missing\n---\nBody\n"
-    meta3, body3 = PostPdf::FrontMatter.parse(bad_alias)
-    assert_equal({}, meta3)
-    assert_equal bad_alias, body3
+  def test_unreadable_front_matter_is_an_error
+    [
+      "---\ntitle: [unclosed\n---\nBody\n",
+      "---\nobj: !ruby/object:Object {}\n---\nBody\n",
+      "---\na: *missing\n---\nBody\n",
+      "+++\ntitle = \"unterminated\n+++\nBody\n"
+    ].each do |text|
+      error = assert_raises(PostPdf::FrontMatter::ParseError, text) { PostPdf::FrontMatter.parse(text) }
+      assert_match(/\Aunreadable front matter: \S/, error.message)
+    end
   end
 
-  def test_malformed_toml_returns_empty_meta
-    bad = "+++\ntitle = \"unterminated\n+++\nBody\n"
-    meta, body = PostPdf::FrontMatter.parse(bad)
-    assert_equal({}, meta)
-    assert_equal bad, body
+  def test_yaml_aliases_keep_the_draft_flag
+    text = "---\ntags: &topics [a, b]\nkeywords: *topics\ndraft: true\n---\nBody\n"
+    meta, = PostPdf::FrontMatter.parse(text)
+    assert_equal %w[a b], meta["keywords"]
+    assert_equal true, meta["draft"]
   end
 
   def test_missing_front_matter

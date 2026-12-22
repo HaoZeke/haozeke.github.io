@@ -172,6 +172,19 @@ class TestBuilder < Minitest::Test
     assert File.exist?(File.join(@out, "alpha-light.pdf"))
   end
 
+  def test_an_unreadable_page_is_reported_and_keeps_its_pdf
+    builder.run
+    File.write(File.join(@root, "content/posts/alpha.md"), "---\ntitle: [Alpha\ndraft: true\n---\n\nBody.\n")
+    File.binwrite(File.join(@root, "content/posts/beta.md"), "---\ntitle: Beta\n---\n\n\xFF\n")
+    r = builder.run
+    assert_equal %w[alpha beta], r.errors.map { |e| e["slug"] }
+    assert_match %r{\Acontent/posts/alpha\.md: unreadable front matter: }, r.errors[0]["error"]
+    assert_match %r{\Acontent/posts/beta\.md: \S}, r.errors[1]["error"]
+    assert_equal %w[packages write-access], r.skipped
+    assert_empty r.removed
+    assert File.exist?(File.join(@out, "alpha-light.pdf"))
+  end
+
   def test_prune_rejects_path_traversal_and_symlinks
     builder.run
     victim = File.join(@root, "Rakefile")

@@ -8,6 +8,9 @@ require "yaml"
 module PostPdf
   # Front-matter parser for Hugo/ox-hugo markdown (supports YAML `---` and TOML `+++`).
   module FrontMatter
+    # Without its front matter, a draft would pass for a finished page.
+    class ParseError < StandardError; end
+
     module_function
 
     YAML_FRONT_MATTER_RE = /\A\uFEFF?---[ \t]*\r?\n(?:(.*?)\r?\n)?---[ \t]*(?:\r?\n(.*)|\z)/m
@@ -17,34 +20,34 @@ module PostPdf
     def parse(text)
       str = text.to_s
       if (match = YAML_FRONT_MATTER_RE.match(str))
-        parse_yaml(match[1], match[2].to_s, str)
+        parse_yaml(match[1], match[2].to_s)
       elsif (match = TOML_FRONT_MATTER_RE.match(str))
-        parse_toml(match[1], match[2].to_s, str)
+        parse_toml(match[1], match[2].to_s)
       else
         [{}, str]
       end
     end
 
-    def parse_yaml(raw, body, original)
+    def parse_yaml(raw, body)
       return [{}, body] if raw.nil? || raw.strip.empty?
 
-      meta = YAML.safe_load(raw, permitted_classes: [Date, Time, DateTime])
+      meta = YAML.safe_load(raw, permitted_classes: [Date, Time, DateTime], aliases: true)
       return [{}, body] unless meta.is_a?(Hash)
 
       [stringify_keys(meta), body]
-    rescue Psych::Exception
-      [{}, original]
+    rescue Psych::Exception => e
+      raise ParseError, "unreadable front matter: #{e.message}"
     end
 
-    def parse_toml(raw, body, original)
+    def parse_toml(raw, body)
       return [{}, body] if raw.nil? || raw.strip.empty?
 
       meta = TomlParser.new(raw).parse
       return [{}, body] unless meta.is_a?(Hash)
 
       [stringify_keys(meta), body]
-    rescue TomlParser::ParseError
-      [{}, original]
+    rescue TomlParser::ParseError => e
+      raise ParseError, "unreadable front matter: #{e.message}"
     end
 
     def stringify_keys(obj)

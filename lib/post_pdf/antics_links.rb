@@ -125,8 +125,6 @@ module PostPdf
       entries
     end
 
-    TOML_FRONT_MATTER_RE = /\A\+\+\+[ \t]*\r?\n(.*?)\r?\n\+\+\+[ \t]*(?:\r?\n|\z)/m
-
     def self.year_from_content(root, slug, meta = {})
       slug_str = slug.to_s
       return nil unless valid_slug?(slug_str)
@@ -162,16 +160,8 @@ module PostPdf
     def self.year_from_markup(text)
       require_relative "front_matter"
       fm, = FrontMatter.parse(text)
-      year = year_for(fm["year"] || fm["date"] || fm["lastmod"])
-      return year if year
-
-      header = TOML_FRONT_MATTER_RE.match(text)&.[](1)
-      return nil unless header
-
-      if header =~ /^(?:date|lastmod)\s*=\s*["']?(\S+)/
-        return year_for(Regexp.last_match(1))
-      end
-
+      year_for(fm["year"] || fm["date"] || fm["lastmod"])
+    rescue FrontMatter::ParseError
       nil
     end
 
