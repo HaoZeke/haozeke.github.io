@@ -8,7 +8,8 @@ class TestWriteAccess < Minitest::Test
       "generated" => "2026-07-09",
       "notables" => [
         { "name" => "numpy/numpy", "forge" => "github", "access" => "write", "private" => false },
-        { "name" => "HaoZeke/secret", "forge" => "github", "access" => "admin", "private" => true }
+        { "name" => "HaoZeke/secret", "forge" => "github", "access" => "admin", "private" => true },
+        { "name" => "corp/internal-tool", "forge" => "gitlab", "access" => "write", "private" => false, "visibility" => "internal" }
       ],
       "forges" => [
         {
@@ -22,7 +23,9 @@ class TestWriteAccess < Minitest::Test
               "repos" => [
                 { "name" => "anneal", "access" => "admin", "private" => false, "url" => "https://github.com/HaoZeke/anneal" },
                 { "name" => "ST_secret", "access" => "admin", "private" => true },
-                { "name" => ".password-store", "access" => "admin", "private" => true }
+                { "name" => ".password-store", "access" => "admin", "private" => true },
+                { "name" => "corp_internal", "access" => "write", "private" => false, "visibility" => "internal" },
+                { "name" => "vis_private", "access" => "write", "visibility" => "private" }
               ]
             },
             {
@@ -39,9 +42,9 @@ class TestWriteAccess < Minitest::Test
 
   def test_public_payload_keeps_aggregate_private_counts
     pub = PostPdf::WriteAccess.public_payload(full_sample)
-    assert_equal 4, pub["total"]
+    assert_equal 6, pub["total"]
     assert_equal 1, pub["public_total"]
-    assert_equal 3, pub["private_total"]
+    assert_equal 5, pub["private_total"]
     assert_equal 2, pub["org_count"]
     assert_equal 1, pub["forge_count"]
 
@@ -49,12 +52,14 @@ class TestWriteAccess < Minitest::Test
     assert_equal ["anneal"], names
     refute_includes names, "ST_secret"
     refute_includes names, ".password-store"
+    refute_includes names, "corp_internal"
+    refute_includes names, "vis_private"
     refute_includes names, "hidden"
 
     hz = pub["forges"][0]["orgs"].find { |o| o["org"] == "HaoZeke" }
-    assert_equal 3, hz["count"]
+    assert_equal 5, hz["count"]
     assert_equal 1, hz["public_count"]
-    assert_equal 2, hz["private_count"]
+    assert_equal 4, hz["private_count"]
 
     only = pub["forges"][0]["orgs"].find { |o| o["org"] == "only-private" }
     assert_equal 1, only["count"]
@@ -64,6 +69,84 @@ class TestWriteAccess < Minitest::Test
 
     notable_names = pub["notables"].map { |n| n["name"] }
     assert_equal ["numpy/numpy"], notable_names
+  end
+
+  def test_assert_public_checks_notables_and_does_not_leak_private_names
+    leaked_repo = {
+      "notables" => [],
+      "forges" => [
+        {
+          "id" => "github",
+          "orgs" => [
+            {
+              "org" => "SecretOrg",
+              "repos" => [{ "name" => "UltraSecretRepo", "private" => true }]
+            }
+          ]
+        }
+      ]
+    }
+    err1 = assert_raises(RuntimeError) { PostPdf::WriteAccess.assert_public!(leaked_repo) }
+    refute_includes err1.message, "SecretOrg"
+    refute_includes err1.message, "UltraSecretRepo"
+    assert_match(/1 non-public entry/, err1.message)
+
+    leaked_notable = {
+      "notables" => [{ "name" => "SecretOrg/InternalNotable", "visibility" => "internal" }],
+      "forges" => []
+    }
+    err2 = assert_raises(RuntimeError) { PostPdf::WriteAccess.assert_public!(leaked_notable) }
+    refute_includes err2.message, "SecretOrg"
+    refute_includes err2.message, "InternalNotable"
+    assert_match(/1 notable/, err2.message)
+  end
+
+  def test_sync_packages_yaml_does_not_cross_forge_boundaries
+    dir = Dir.mktmpdir("wa-yaml")
+    begin
+      yaml_path = File.join(dir, "packages.yaml")
+      File.write(yaml_path, <<~YAML)
+        upstream:
+          title: Write access
+          total: 10
+          org_count: 2
+          forge_count: 2
+          forge_summary:
+          - id: github
+            name: GitHub
+            host: github.com
+          - id: gitlab
+            name: GitLab
+            host: gitlab.com
+            total: 99
+            org_count: 7
+        retired:
+          title: Retired
+      YAML
+
+      payload = {
+        "total" => 25,
+        "org_count" => 5,
+        "forge_count" => 2,
+        "forges" => [
+          { "id" => "github", "total" => 15, "org_count" => 3 },
+          { "id" => "gitlab", "total" => 10, "org_count" => 2 }
+        ]
+      }
+
+      matched = PostPdf::WriteAccess.sync_packages_yaml!(yaml_path, payload)
+      refute matched, "should report false when github entry lacks total/org_count"
+
+      updated = File.read(yaml_path)
+      assert_match(/^  total: 25$/, updated)
+      # gitlab must receive gitlab's own counts (10, 2), never github's (15, 3)
+      gitlab_section = updated[/  - id: gitlab.*?(?=^retired:)/m]
+      assert_match(/    total: 10$/, gitlab_section)
+      assert_match(/    org_count: 2$/, gitlab_section)
+      refute_match(/    total: 15$/, gitlab_section)
+    ensure
+      FileUtils.remove_entry(dir)
+    end
   end
 
   def test_export_writes_public_json
@@ -91,19 +174,21 @@ class TestWriteAccess < Minitest::Test
 
       result = PostPdf::WriteAccess.export!(root: root)
       refute result[:skipped]
-      assert_equal 4, result[:total]
+      assert_equal 6, result[:total]
       assert_equal 1, result[:public_total]
-      assert_equal 3, result[:private_total]
+      assert_equal 5, result[:private_total]
 
       pub = JSON.parse(File.read(File.join(root, "static/data/write-access.json")))
-      assert_equal 4, pub["total"]
+      assert_equal 6, pub["total"]
       assert_equal 1, pub["public_total"]
       text = File.read(File.join(root, "static/data/write-access.json"))
       refute_includes text, "ST_secret"
       refute_includes text, "password-store"
+      refute_includes text, "corp_internal"
+      refute_includes text, "internal-tool"
 
       yaml = File.read(File.join(root, "data/packages.yaml"))
-      assert_match(/total: 4/, yaml)
+      assert_match(/total: 6/, yaml)
     ensure
       FileUtils.remove_entry(root)
     end

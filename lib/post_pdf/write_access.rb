@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-require "json"
 require "fileutils"
+require "json"
+require "securerandom"
 require "time"
 
 module PostPdf
@@ -22,12 +23,17 @@ module PostPdf
     PACKAGES_YAML = "data/packages.yaml"
 
     REPO_PUBLIC_KEYS = %w[name full_name access url].freeze
+    NOTABLE_PUBLIC_KEYS = %w[name full_name access url forge].freeze
+    PRIVATE_VISIBILITIES = %w[private internal].freeze
 
     def private_repo?(repo)
-      return true if repo.nil?
+      return true if repo.nil? || !repo.is_a?(Hash)
 
       val = repo["private"]
-      val == true || val.to_s.strip.downcase == "true"
+      return true if val == true || val.to_s.strip.downcase == "true"
+
+      vis = repo["visibility"].to_s.strip.downcase
+      PRIVATE_VISIBILITIES.include?(vis)
     end
 
     def find_full_path(root)
@@ -79,8 +85,7 @@ module PostPdf
     def public_notables(notables)
       notables
         .reject { |n| private_repo?(n) }
-        .map { |n| n.select { |k, _| REPO_PUBLIC_KEYS.include?(k) || %w[forge name full_name access url].include?(k) } }
-        .map { |n| n.slice(*%w[name full_name access url forge]) }
+        .map { |n| n.slice(*NOTABLE_PUBLIC_KEYS) }
     end
 
     def public_forge(forge)
@@ -140,17 +145,24 @@ module PostPdf
       out
     end
 
-    # Raise if any private name or private:true slipped into the public payload.
+    # Raise if any private or internal entry slipped into the public payload.
+    # Never includes private repository or org names in the error message.
     def assert_public!(payload)
+      leaked_repos = 0
       Array(payload["forges"]).each do |forge|
         Array(forge["orgs"]).each do |org|
           Array(org["repos"]).each do |repo|
-            if private_repo?(repo)
-              raise "public write-access payload still has private:true (#{org["org"]}/#{repo["name"]})"
-            end
+            leaked_repos += 1 if private_repo?(repo)
           end
         end
       end
+      leaked_notables = Array(payload["notables"]).count { |n| private_repo?(n) }
+      total_leaked = leaked_repos + leaked_notables
+      if total_leaked.positive?
+        raise "public write-access payload still contains #{total_leaked} non-public " \
+              "entr#{total_leaked == 1 ? 'y' : 'ies'} (#{leaked_repos} repo, #{leaked_notables} notable)"
+      end
+
       true
     end
 
@@ -161,11 +173,10 @@ module PostPdf
       return { skipped: true, reason: "no full inventory (looked for #{FULL_RELATIVE.join(", ")})" } unless full_path
 
       public_path ||= default_public_path(root)
-      full = JSON.parse(File.read(full_path))
+      full = JSON.parse(File.read(full_path, encoding: "UTF-8"))
       payload = public_payload(full)
 
-      FileUtils.mkdir_p(File.dirname(public_path))
-      File.write(public_path, JSON.pretty_generate(payload) + "\n")
+      atomic_write(public_path, JSON.pretty_generate(payload) + "\n")
 
       yaml_path = File.join(root, PACKAGES_YAML)
       sync_packages_yaml!(yaml_path, payload) if sync_yaml && File.file?(yaml_path)
@@ -183,32 +194,64 @@ module PostPdf
     end
 
     # Update only the numeric upstream totals in packages.yaml (no full rewrite).
+    # Anchors tightly per `- id:` entry so replacements cannot cross into sibling forges.
     def sync_packages_yaml!(yaml_path, payload)
-      text = File.read(yaml_path)
-      # upstream: block until retired:
-      unless text =~ /^upstream:\n/m
-        return false
-      end
+      text = File.read(yaml_path, encoding: "UTF-8")
+      return false unless text.match?(/^upstream:[ \t]*\r?\n/m)
 
-      text2 = text.sub(/(^upstream:\n)(.*?)(?=^retired:|\z)/m) do
+      all_matched = true
+      text2 = text.sub(/(^upstream:[ \t]*\r?\n)(.*?)(?=^retired:|\z)/m) do
         head = Regexp.last_match(1)
         block = Regexp.last_match(2)
-        block = block.sub(/^(  total: )\d+/) { "#{Regexp.last_match(1)}#{payload["total"]}" }
-        block = block.sub(/^(  org_count: )\d+/) { "#{Regexp.last_match(1)}#{payload["org_count"]}" }
-        block = block.sub(/^(  forge_count: )\d+/) { "#{Regexp.last_match(1)}#{payload["forge_count"]}" }
+
+        %w[total org_count forge_count].each do |field|
+          replaced = false
+          block = block.sub(/^(  #{field}:[ \t]*)\d+/) do
+            replaced = true
+            "#{Regexp.last_match(1)}#{payload[field]}"
+          end
+          all_matched = false unless replaced
+        end
+
         Array(payload["forges"]).each do |forge|
           fid = Regexp.escape(forge["id"].to_s)
-          block = block.sub(
-            /(- id: #{fid}\n(?:.*\n)*?    total: )\d+/
-          ) { "#{Regexp.last_match(1)}#{forge["total"]}" }
-          block = block.sub(
-            /(- id: #{fid}\n(?:.*\n)*?    org_count: )\d+/
-          ) { "#{Regexp.last_match(1)}#{forge["org_count"]}" }
+          entry_re = /^(([ ]*)- id:[ \t]*#{fid}[ \t]*\r?\n)((?:\2[ ]{2,}\S[^\n]*(?:\r?\n|\z)|[ \t]*\r?\n)*)/
+          entry_matched = false
+          block = block.sub(entry_re) do
+            entry_matched = true
+            entry_header = Regexp.last_match(1)
+            entry_body = Regexp.last_match(3)
+
+            %w[total org_count].each do |field|
+              field_matched = false
+              entry_body = entry_body.sub(/^([ ]+#{field}:[ \t]*)\d+/) do
+                field_matched = true
+                "#{Regexp.last_match(1)}#{forge[field]}"
+              end
+              all_matched = false unless field_matched
+            end
+
+            entry_header + entry_body
+          end
+          all_matched = false unless entry_matched
         end
+
         head + block
       end
-      File.write(yaml_path, text2) if text2 != text
-      true
+
+      atomic_write(yaml_path, text2) if text2 != text
+      all_matched
+    end
+
+    def atomic_write(path, content)
+      dir = File.dirname(path)
+      FileUtils.mkdir_p(dir)
+      tmp = File.join(dir, ".#{File.basename(path)}.tmp.#{Process.pid}.#{SecureRandom.hex(6)}")
+      File.write(tmp, content)
+      File.rename(tmp, path)
+    rescue StandardError
+      FileUtils.rm_f(tmp) if tmp && File.exist?(tmp)
+      raise
     end
   end
 end
