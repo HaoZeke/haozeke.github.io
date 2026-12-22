@@ -146,7 +146,7 @@ jobs:
       - name: Fetch Webmentions
         env:
           WEBMENTIONS_TOKEN: ${{ secrets.WEBMENTIONS_TOKEN }}
-        run: pixi run node themes/hello-friend-ng-hz/scripts/fetch-webmentions.mjs --domain rgoswami.me --out data/webmentions || echo "webmention fetch skipped"
+        run: pixi run node themes/hello-friend-ng-hz/scripts/fetch-webmentions.ts --domain rgoswami.me --out data/webmentions || echo "webmention fetch skipped"
 
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
@@ -214,7 +214,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: |
-          pixi run node themes/hello-friend-ng-hz/scripts/send-webmentions.mjs \
+          pixi run node themes/hello-friend-ng-hz/scripts/send-webmentions.ts \
             --public-dir public \
             --site-url "https://rgoswami.me" \
             --log .sent_webmentions.log
