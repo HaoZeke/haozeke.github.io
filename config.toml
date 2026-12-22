@@ -43,15 +43,21 @@ disableHugoGeneratorInject = false
     target = "assets/ox-hugo"
 
 [mediaTypes]
-  [mediaTypes."text/x-opml"]
-    suffixes = ["opml"]
+[mediaTypes."application/feed+json"]
+suffixes = ["json"]
+[mediaTypes."text/x-opml"]
+suffixes = ["opml"]
+[mediaTypes."application/opensearchdescription+xml"]
+suffixes = ["xml"]
 
 [outputFormats]
 [outputFormats.TOML]
 mediaType = "application/toml"
+isPlainText = true
+notAlternative = true
 
 [outputFormats.JSONFeed]
-mediaType = "application/json"
+mediaType = "application/feed+json"
 baseName = "feed"
 isPlainText = true
 
@@ -59,9 +65,22 @@ isPlainText = true
 mediaType = "text/x-opml"
 baseName = "blogroll"
 isPlainText = true
+notAlternative = true
+
+[outputFormats.OpenSearch]
+mediaType = "application/opensearchdescription+xml"
+baseName = "opensearch"
+isPlainText = true
+notAlternative = true
+
+[outputFormats.LLMsTxt]
+mediaType = "text/plain"
+baseName = "llms"
+isPlainText = true
+notAlternative = true
 
 [outputs]
-  home = ["HTML", "RSS", "TOML", "JSON", "JSONFeed", "OPML"]
+  home = ["HTML", "RSS", "TOML", "JSON", "JSONFeed", "OPML", "OpenSearch", "LLMsTxt"]
   section = ["HTML", "RSS", "JSONFeed"]
   term = ["HTML", "RSS", "JSONFeed"]
 
@@ -193,6 +212,7 @@ isPlainText = true
 [params.search]
   enable = true
   backend = "docsearch" # docsearch, pagefind, stork, or fuse
+  fallback = "pagefind"
   searchableSections = ["posts", "snippets"]
 
 [params.algolia]
@@ -231,6 +251,11 @@ site_url = "rgoswami.me" # Based on baseurl
   enabled = true
   dataFile = "adoption_rollup"
   chart = "/img/adoption_rollup.svg"
+  statsPage = "/stats/"
+
+[params.epub]
+  enabled = true
+  dir = "/epub"
 
 [params.owlrss]
   enabled = true

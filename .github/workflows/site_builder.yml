@@ -55,9 +55,10 @@ jobs:
         with:
           cache: true
 
-      - name: Check source links and revisions
+      - name: Check source links, EPUB exporter, and revisions
         run: |
           pixi run uv run --no-project python -m unittest tests.test_post_code -v
+          pixi run uv run --no-project python -m unittest discover -s themes/hello-friend-ng-hz/scripts -p 'test_*.py' -v
           pixi run uv run --no-project python scripts/check_post_code.py --check-remote \
             --checkout https://github.com/HaoZeke/haozeke.github.io .
 
@@ -118,11 +119,13 @@ jobs:
               fi
               sleep $((attempt * 2))
             done
-            git checkout refs/remotes/origin/bot-metrics -- .sent_trackbacks.log .page_count || echo "Initializing metrics"
-            git checkout refs/remotes/origin/bot-metrics -- .unverified_trackbacks.log 2>/dev/null \
-              || echo "No prior unverified log; starting fresh"
-            git checkout refs/remotes/origin/bot-metrics -- .sent_webmentions.log 2>/dev/null \
-              || echo "No prior webmentions log; starting fresh"
+            for f in .sent_trackbacks.log .page_count .unverified_trackbacks.log .sent_webmentions.log; do
+              if git cat-file -e "refs/remotes/origin/bot-metrics:${f}" 2>/dev/null; then
+                git show "refs/remotes/origin/bot-metrics:${f}" > "${f}"
+              else
+                echo "No ${f} on bot-metrics; keeping the one in the checkout, if any"
+              fi
+            done
           else
             echo "No remote bot-metrics branch yet; initializing metrics"
           fi
@@ -130,7 +133,7 @@ jobs:
       - name: Refresh package versions
         run: |
           rc=0
-          pixi run python scripts/refresh_package_versions.py --write || rc=$?
+          pixi run refresh-packages || rc=$?
           if [ "${rc}" -eq 2 ]; then
             exit 2
           elif [ "${rc}" -ne 0 ]; then
@@ -153,6 +156,13 @@ jobs:
           pixi run npm test
           pixi run node scripts/prepare-reading.mjs public
 
+      - name: Build Pagefind offline search index
+        # Uses the theme's pinned, SHA-256-verified Pagefind runner.
+        run: bash themes/hello-friend-ng-hz/scripts/build-pagefind.sh public --force-language en
+
+      - name: Build EPUB 3 series books
+        run: pixi run epub
+
       - name: Compare rendered checkout commands with the pinned revisions
         run: pixi run uv run --no-project python scripts/check_post_code.py --site public
 
@@ -167,7 +177,7 @@ jobs:
           NEW_COUNT=$(find public -name "*.html" | wc -l)
           echo "Previous count: $OLD_COUNT | Current count: $NEW_COUNT"
 
-          if [ "$NEW_COUNT" -lt $((OLD_COUNT * 90 / 100)) ]; then
+          if [ "$NEW_COUNT" -lt $((10#$OLD_COUNT * 90 / 100)) ]; then
             echo "::error::Significant page drop! Found $NEW_COUNT, expected ~$OLD_COUNT."
             exit 1
           fi
@@ -199,7 +209,7 @@ jobs:
       - name: Send Outgoing Webmentions
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           pixi run node themes/hello-friend-ng-hz/scripts/send-webmentions.mjs \
             --public-dir public \
@@ -268,10 +278,10 @@ jobs:
               cp "${METRICS_SRC}/.unverified_trackbacks.log" "${WT_DIR}/.unverified_trackbacks.log"
             fi
 
-            git -C "${WT_DIR}" add .page_count
+            git -C "${WT_DIR}" add -f .page_count
             for f in .sent_trackbacks.log .unverified_trackbacks.log .sent_webmentions.log; do
               if [ -f "${WT_DIR}/$f" ]; then
-                git -C "${WT_DIR}" add "$f"
+                git -C "${WT_DIR}" add -f "$f"
               fi
             done
 
