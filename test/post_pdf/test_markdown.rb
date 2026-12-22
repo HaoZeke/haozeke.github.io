@@ -186,6 +186,29 @@ class TestMarkdown < Minitest::Test
     assert_includes html, 'y\_i &amp;= 1'
   end
 
+  def test_code_in_a_list_item_stays_literal
+    html = PostPdf::Markdown.to_html(<<~'MD', root: @root)
+      1.  Write the formula, then the figure:
+
+          ```tex
+          \(a\_i\)
+          ```
+
+          ~~~markdown
+          {{< figure src="/ox-hugo/sample.png" >}}
+          ~~~
+    MD
+    assert_includes html, "\\(a\\_i\\)"
+    assert_includes html, "{{&lt; figure src="
+    refute_includes html, "<img"
+  end
+
+  # Kramdown takes the id of a heading from its text, and the digest of a page covers its HTML.
+  def test_the_same_text_gives_the_same_html
+    md = "## Energy \\(E = mc^2\\)\n"
+    assert_equal PostPdf::Markdown.to_html(md), PostPdf::Markdown.to_html(md)
+  end
+
   def test_missing_asset_falls_back_to_site_url
     text = '{{< figure src="/ox-hugo/missing.png" >}}'
     html = PostPdf::Markdown.to_html(text, root: @root, base_url: "https://rgoswami.me")

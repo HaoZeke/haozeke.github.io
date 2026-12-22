@@ -296,6 +296,17 @@ class TestArticleFigures < Minitest::Test
     assert_equal md, File.read(page, encoding: "UTF-8")
   end
 
+  def test_code_in_a_list_item_is_left_alone
+    write_png(File.join(@root, "static/ox-hugo/a.png"), 320, 240)
+    page = File.join(@root, "content/posts/list.md")
+    ["```", "~~~"].each do |fence|
+      sample = "1.  Write:\n\n    #{fence}markdown\n    ![Plot](/ox-hugo/a.png)\n    #{fence}\n"
+      File.write(page, sample)
+      ArticleFigures.prepare(@root, [])
+      assert_equal sample, File.read(page)
+    end
+  end
+
   private
 
   def write_png(path, width, height)

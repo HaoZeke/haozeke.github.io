@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 require "cgi"
+require "digest"
 require "kramdown"
-require "securerandom"
 require "set"
 begin
   require "kramdown-parser-gfm"
@@ -16,10 +16,11 @@ module PostPdf
 
     ALLOWED_IMAGE_EXTS = %w[.png .jpg .jpeg .gif .webp .svg .avif].freeze
 
+    # A fence in a list item is indented as far as the text of the item.
     CODE_PAT = <<~'RE'.freeze
       (?<code>
-        ^[ ]{0,3}(?<bt_fence>\x60{3,})[^\n\x60]*\r?\n.*?^[ ]{0,3}\k<bt_fence>\x60*[ \t]*\r?$
-        | ^[ ]{0,3}(?<tl_fence>~{3,})[^\n]*\r?\n.*?^[ ]{0,3}\k<tl_fence>~*[ \t]*\r?$
+        ^(?<bt_indent>[ \t]*)(?<bt_fence>\x60{3,})[^\n\x60]*\r?\n.*?^(?:\k<bt_indent>)?[ ]{0,3}\k<bt_fence>\x60*[ \t]*\r?$
+        | ^(?<tl_indent>[ \t]*)(?<tl_fence>~{3,})[^\n]*\r?\n.*?^(?:\k<tl_indent>)?[ ]{0,3}\k<tl_fence>~*[ \t]*\r?$
         | (?<ticks>\x60+)[^\n]*?\k<ticks>
         | (?i:<(?<ctag>pre|code)\b[^>]*>.*?<\/\k<ctag>>)
       )
@@ -94,8 +95,9 @@ module PostPdf
     # Convert the Org prefix on both references and definitions. Pandoc wraps
     # bibliography entries in HTML but leaves the journal and DOI in Markdown.
     def prepare_markdown(text)
-      nonce = SecureRandom.hex(8)
-      nonce = SecureRandom.hex(8) while text.include?(nonce)
+      # The mark stays in the id of a heading, so the same text always gets the same mark.
+      nonce = Digest::SHA256.hexdigest(text)[0, 16]
+      nonce = Digest::SHA256.hexdigest(nonce)[0, 16] while text.include?(nonce)
       slots = []
       body = text.gsub(TOKENS) do |token|
         match = Regexp.last_match

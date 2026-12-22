@@ -38,8 +38,8 @@ module ArticleFigures
     (?<skip>
       \A---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|\z)
       | \A\+\+\+[ \t]*\r?\n(?:.*?\r?\n)?\+\+\+[ \t]*(?:\r?\n|\z)
-      | ^[ ]{0,3}(?<bt_fence>\x60{3,})[^\n\x60]*\n.*?^[ ]{0,3}\k<bt_fence>[ \t]*\r?$
-      | ^[ ]{0,3}(?<tl_fence>~{3,})[^\n]*\n.*?^[ ]{0,3}\k<tl_fence>[ \t]*\r?$
+      | ^(?<bt_indent>[ \t]*)(?<bt_fence>\x60{3,})[^\n\x60]*\n.*?^(?:\k<bt_indent>)?[ ]{0,3}\k<bt_fence>\x60*[ \t]*\r?$
+      | ^(?<tl_indent>[ \t]*)(?<tl_fence>~{3,})[^\n]*\n.*?^(?:\k<tl_indent>)?[ ]{0,3}\k<tl_fence>~*[ \t]*\r?$
       | (?<ticks>\x60+)[^\n]*?\k<ticks>
       | <pre\b[^>]*>.*?<\/pre>
       | <code\b[^>]*>.*?<\/code>
