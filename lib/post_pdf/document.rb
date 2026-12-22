@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "cgi"
+require "date"
 require "time"
 require_relative "markdown"
 require_relative "mathjax"
@@ -25,59 +26,88 @@ module PostPdf
 
     def self.from_post(path, base_url: "https://rgoswami.me", root: nil)
       require_relative "front_matter"
-      raw = File.read(path)
+      raw = File.read(path, encoding: "UTF-8")
       meta, body = FrontMatter.parse(raw)
       return nil if truthy?(meta["draft"])
       return nil if meta.key?("pdf") && !truthy?(meta["pdf"])
+      return nil if meta["params"].is_a?(Hash) && meta["params"].key?("postPdf") && !truthy?(meta["params"]["postPdf"])
 
-      slug = slug_for(path)
-      section = path.include?("/snippets/") ? "snippets" : "posts"
+      abs_path = File.expand_path(path)
+      site_root = root ? File.expand_path(root) : site_root_for(abs_path)
+      slug = slug_for(abs_path)
+      section, url = section_and_url(abs_path, site_root, slug, base_url)
+
       title = meta["title"] || slug
-      authors = Array(meta["author"]).join(", ")
+      raw_authors = meta["author"]
+      if raw_authors.nil? || (raw_authors.respond_to?(:empty?) && raw_authors.empty?)
+        raw_authors = meta["authors"]
+      end
+      authors = Array(raw_authors).map(&:to_s).map(&:strip).reject(&:empty?).join(", ")
       authors = "Rohit Goswami" if authors.empty?
       date = format_date(meta["date"])
       tags = Array(meta["tags"]).first(6).join(" · ")
       meta_bits = [authors, date, tags].reject { |s| s.nil? || s.empty? }
       series = Array(meta["series"]).first
       banner = series ? series.to_s : section
-      site_root = root || site_root_for(path)
 
       new(
         kind: "post",
         slug: slug,
         title: title,
         meta_line: meta_bits.join(" · "),
-        url: File.join(base_url, section, slug) + "/",
+        url: url,
         body_html: Markdown.to_html(
           body,
           root: site_root,
           base_url: base_url,
-          page_dir: File.dirname(File.expand_path(path))
+          page_dir: File.dirname(abs_path)
         ),
         banner_note: banner
       )
     end
 
+    def self.section_and_url(abs_path, site_root, slug, base_url)
+      base = base_url.to_s.chomp("/")
+      rel = if site_root && abs_path.start_with?(File.join(site_root, ""))
+              abs_path.delete_prefix(File.join(site_root, ""))
+            else
+              abs_path
+            end
+
+      if (m = rel.match(%r{\A(?:.*/)?content/snippets/(.+)\z}))
+        url_rel = m[1].sub(%r{/index\.md\z}, "").sub(/\.md\z/, "")
+        ["snippets", "#{base}/snippets/#{url_rel}/"]
+      else
+        ["posts", "#{base}/posts/#{slug}/"]
+      end
+    end
+    private_class_method :section_and_url
+
     def self.site_root_for(path)
-      dir = File.expand_path(File.dirname(path))
+      start_dir = File.expand_path(File.dirname(path))
+      dir = start_dir
       # content/posts/foo.md → site root
       6.times do
         return dir if File.file?(File.join(dir, "hugo.toml")) ||
                       File.file?(File.join(dir, "config.toml")) ||
-                      File.directory?(File.join(dir, "static"))
+                      File.directory?(File.join(dir, "static")) ||
+                      File.directory?(File.join(dir, "content"))
+
         parent = File.dirname(dir)
         break if parent == dir
+
         dir = parent
       end
-      File.expand_path("../..", path)
+      start_dir
     end
     private_class_method :site_root_for
 
     def self.from_packages(yaml_path, base_url: "https://rgoswami.me")
       require "yaml"
-      data = YAML.safe_load(File.read(yaml_path), permitted_classes: [Date, Time, DateTime]) || {}
+      loaded = YAML.safe_load(File.read(yaml_path, encoding: "UTF-8"), permitted_classes: [Date, Time, DateTime])
+      data = loaded.is_a?(Hash) ? loaded : {}
       ecosystems = Array(data["ecosystems"])
-      retired = data["retired"] || {}
+      retired = data["retired"].is_a?(Hash) ? data["retired"] : {}
       total = ecosystems.sum { |e| Array(e["packages"]).size }
       retired_n = Array(retired["registries"]).sum { |r| Array(r["packages"]).size }
 
@@ -119,7 +149,7 @@ module PostPdf
           "#{ecosystems.size} ecosystem#{'s' unless ecosystems.size == 1}",
           (retired_n.positive? ? "#{retired_n} retired" : nil)
         ].compact.join(" · "),
-        url: File.join(base_url, "packages") + "/",
+        url: "#{base_url.to_s.chomp("/")}/packages/",
         body_html: body,
         banner_note: "packages"
       )
@@ -154,15 +184,15 @@ module PostPdf
 
     # Write-access ledger PDF. Reads the *public* artifact from
     # PostPdf::WriteAccess (aggregates may include private counts; listed
-    # names are public only). Defense-in-depth: still strip private:true.
+    # names are public only). Defense-in-depth: still strip private/internal.
     def self.from_write_access(json_path, base_url: "https://rgoswami.me")
       require "json"
-      data = JSON.parse(File.read(json_path))
+      data = JSON.parse(File.read(json_path, encoding: "UTF-8"))
       # If someone fed a full inventory by mistake, scrub first.
       data = WriteAccess.public_payload(data) if write_access_needs_scrub?(data)
 
       forges = Array(data["forges"])
-      notables = Array(data["notables"])
+      notables = Array(data["notables"]).reject { |n| WriteAccess.private_repo?(n) }
       generated = data["generated"]
       total = data["total"] || forges.sum { |f| f["total"] || 0 }
       public_total = data["public_total"] || forges.sum { |f| f["public_total"] || 0 }
@@ -222,13 +252,15 @@ module PostPdf
         slug: "write-access",
         title: "Write access",
         meta_line: meta_bits.join(" · "),
-        url: File.join(base_url, "packages") + "/#pkg-eco-upstream",
+        url: "#{base_url.to_s.chomp("/")}/packages/#pkg-eco-upstream",
         body_html: body,
         banner_note: "write access"
       )
     end
 
     def self.write_access_needs_scrub?(data)
+      return true if Array(data["notables"]).any? { |n| WriteAccess.private_repo?(n) }
+
       Array(data["forges"]).any? do |f|
         Array(f["orgs"]).any? do |o|
           Array(o["repos"]).any? { |r| WriteAccess.private_repo?(r) }
@@ -238,6 +270,7 @@ module PostPdf
     private_class_method :write_access_needs_scrub?
 
     def self.notables_table(notables)
+      notables = Array(notables).reject { |n| WriteAccess.private_repo?(n) }
       rows = notables.map do |n|
         name = h(n["name"] || n["full_name"])
         forge = h(n["forge"] || "—")
@@ -262,8 +295,8 @@ module PostPdf
     end
 
     def self.repos_table(repos)
-      # Callers must already exclude private; drop any that slipped through.
-      repos = Array(repos).reject { |r| r["private"] }
+      # Callers must already exclude private/internal; drop any that slipped through.
+      repos = Array(repos).reject { |r| WriteAccess.private_repo?(r) }
       return %(<p class="catalog-note">(empty)</p>) if repos.empty?
 
       rows = repos.map do |r|
@@ -302,6 +335,7 @@ module PostPdf
 
     def self.format_date(val)
       return "" if val.nil? || val.to_s.empty?
+
       t = val.is_a?(Time) || val.is_a?(Date) ? val : Time.parse(val.to_s)
       t.strftime("%Y-%m-%d")
     rescue ArgumentError
@@ -319,7 +353,8 @@ module PostPdf
     def plot_filter
       return "" unless body_html.match?(/<figure class="(?:pdf-figure )?plot"/)
 
-      @plot_filter ||= File.read(File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/figures/plot-ink.svg"))
+      path = File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/figures/plot-ink.svg")
+      @plot_filter ||= File.read(path, encoding: "UTF-8")
     end
 
     def figure_css
@@ -328,7 +363,7 @@ module PostPdf
       @figure_css ||= begin
         site_css = File.join(__dir__, "../../assets/post-pdf/figures.css")
         path = File.file?(site_css) ? site_css : File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/post-pdf/figures.css")
-        File.read(path)
+        File.read(path, encoding: "UTF-8")
       end
     end
 
@@ -337,7 +372,11 @@ module PostPdf
 
       theme = theme.to_s
       note = [banner_note, theme, "Atkinson Hyperlegible"].compact.join(" · ")
-      math = (kind == "post" && MathJax.needed?(body_html)) ? MathJax.head_tags : ""
+      math = if kind == "post" && MathJax.needed?(body_html)
+               MathJax.head_tags(inline_dollar: MathJax.inline_dollar?(body_html))
+             else
+               ""
+             end
       <<~HTML
         <!DOCTYPE html>
         <html lang="en">

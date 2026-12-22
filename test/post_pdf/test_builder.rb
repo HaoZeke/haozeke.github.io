@@ -24,13 +24,22 @@ end
 class TestBuilder < Minitest::Test
   def setup
     @root = Dir.mktmpdir("postpdf-builder")
-    # minimal tree
-    FileUtils.mkdir_p(File.join(@root, "content/posts"))
-    FileUtils.mkdir_p(File.join(@root, "data"))
-    FileUtils.mkdir_p(File.join(@root, "assets/post-pdf"))
-    FileUtils.mkdir_p(File.join(@root, "static/fonts/atkinson"))
-    File.write(File.join(@root, "assets/post-pdf/print.css"), "body { color: red; } /* FONTDIR */")
-    File.write(File.join(@root, "content/posts/alpha.md"), <<~MD)
+    setup_site(@root)
+    @printer = FakePrinter.new
+    @out = File.join(@root, "static/pdf")
+  end
+
+  def teardown
+    FileUtils.remove_entry(@root)
+  end
+
+  def setup_site(root)
+    FileUtils.mkdir_p(File.join(root, "content/posts"))
+    FileUtils.mkdir_p(File.join(root, "data"))
+    FileUtils.mkdir_p(File.join(root, "assets/post-pdf"))
+    FileUtils.mkdir_p(File.join(root, "static/fonts/atkinson"))
+    File.write(File.join(root, "assets/post-pdf/print.css"), "body { color: red; } /* FONTDIR */")
+    File.write(File.join(root, "content/posts/alpha.md"), <<~MD)
       ---
       title: "Alpha"
       date: "2021-01-01"
@@ -39,7 +48,7 @@ class TestBuilder < Minitest::Test
 
       Alpha body.
     MD
-    File.write(File.join(@root, "content/posts/beta.md"), <<~MD)
+    File.write(File.join(root, "content/posts/beta.md"), <<~MD)
       ---
       title: "Beta"
       date: "2021-02-01"
@@ -48,7 +57,7 @@ class TestBuilder < Minitest::Test
 
       Beta body.
     MD
-    File.write(File.join(@root, "data/packages.yaml"), <<~YAML)
+    File.write(File.join(root, "data/packages.yaml"), <<~YAML)
       updated: "2026-01-01"
       title: Packages
       intro: Intro.
@@ -60,8 +69,8 @@ class TestBuilder < Minitest::Test
               version: "1"
               summary: s
     YAML
-    FileUtils.mkdir_p(File.join(@root, "static/data"))
-    File.write(File.join(@root, "static/data/write-access.json"), <<~JSON)
+    FileUtils.mkdir_p(File.join(root, "static/data"))
+    File.write(File.join(root, "static/data/write-access.json"), <<~JSON)
       {
         "generated": "2026-01-01",
         "total": 1,
@@ -83,16 +92,10 @@ class TestBuilder < Minitest::Test
         ]
       }
     JSON
-    @printer = FakePrinter.new
-    @out = File.join(@root, "static/pdf")
   end
 
-  def teardown
-    FileUtils.remove_entry(@root)
-  end
-
-  def builder(force: false)
-    PostPdf::Builder.new(root: @root, out_dir: @out, printer: @printer, force: force)
+  def builder(force: false, root: @root, out: @out, printer: @printer)
+    PostPdf::Builder.new(root: root, out_dir: out, printer: printer, force: force)
   end
 
   def test_section_indexes_are_not_articles
@@ -167,6 +170,144 @@ class TestBuilder < Minitest::Test
     assert_includes r.removed, "beta"
     refute File.exist?(File.join(@out, "beta-light.pdf"))
     assert File.exist?(File.join(@out, "alpha-light.pdf"))
+  end
+
+  def test_prune_rejects_path_traversal_and_symlinks
+    builder.run
+    victim = File.join(@root, "Rakefile")
+    File.write(victim, "# keep me\n")
+    sym_target = File.join(@root, "keep.pdf")
+    File.write(sym_target, "%PDF-1.4 keep")
+    sym_link = File.join(@out, "evil-sym.pdf")
+    File.symlink(sym_target, sym_link)
+
+    b = builder
+    b.manifest.record!("poison", {
+      "digest" => "deadbeef",
+      "files" => {
+        "light" => "../../Rakefile",
+        "dark" => victim,
+        "sym" => "evil-sym.pdf"
+      }
+    })
+    b.manifest.save!
+
+    removed = builder.prune!(%w[alpha beta packages write-access])
+    assert_includes removed, "poison"
+    assert File.exist?(victim), "prune! must never delete files outside out_dir"
+    assert File.exist?(sym_target), "prune! must never follow symlinks"
+    assert File.symlink?(sym_link), "prune! must skip symlink entries"
+  end
+
+  def test_prune_bails_when_active_slugs_empty
+    builder.run
+    b = builder
+    removed = b.prune!([])
+    assert_empty removed
+    assert File.exist?(File.join(@out, "alpha-light.pdf"))
+    refute_nil b.manifest["alpha"]
+  end
+
+  def test_digest_is_portable_across_checkout_paths
+    other = Dir.mktmpdir("postpdf-builder-other")
+    begin
+      setup_site(other)
+      [@root, other].each do |dir|
+        img_dir = File.join(dir, "static/ox-hugo")
+        FileUtils.mkdir_p(img_dir)
+        File.binwrite(File.join(img_dir, "pic.png"), "\x89PNG\r\n\x1a\nPAYLOAD")
+        File.write(File.join(dir, "content/posts/alpha.md"), <<~MD)
+          ---
+          title: "Alpha"
+          date: "2021-01-01"
+          draft: false
+          ---
+
+          ![pic](/ox-hugo/pic.png)
+        MD
+      end
+
+      b1 = builder(root: @root, out: File.join(@root, "static/pdf"), printer: FakePrinter.new)
+      b2 = builder(root: other, out: File.join(other, "static/pdf"), printer: FakePrinter.new)
+      b1.run
+      b2.run
+
+      assert_equal b1.manifest["alpha"]["digest"], b2.manifest["alpha"]["digest"]
+      assert_equal b1.manifest["packages"]["digest"], b2.manifest["packages"]["digest"]
+    ensure
+      FileUtils.remove_entry(other)
+    end
+  end
+
+  def test_asset_and_font_edits_invalidate_digest
+    img_dir = File.join(@root, "static/ox-hugo")
+    FileUtils.mkdir_p(img_dir)
+    img = File.join(img_dir, "café.png")
+    File.binwrite(img, "\x89PNG\r\n\x1a\nV1")
+    font = File.join(@root, "static/fonts/atkinson/regular.woff2")
+    File.binwrite(font, "font-v1")
+    File.write(File.join(@root, "content/posts/alpha.md"), <<~MD)
+      ---
+      title: "Alpha"
+      date: "2021-01-01"
+      draft: false
+      ---
+
+      ![pic](/ox-hugo/café.png)
+    MD
+
+    builder.run
+    d_initial = builder.manifest["alpha"]["digest"]
+
+    # Editing image invalidates only alpha
+    File.binwrite(img, "\x89PNG\r\n\x1a\nV2")
+    r_img = builder.run
+    assert_includes r_img.built, "alpha"
+    assert_includes r_img.skipped, "beta"
+    refute_equal d_initial, builder.manifest["alpha"]["digest"]
+
+    # Editing font invalidates all docs
+    File.binwrite(font, "font-v2")
+    r_font = builder.run
+    assert_includes r_font.built, "alpha"
+    assert_includes r_font.built, "beta"
+  end
+
+  def test_detects_duplicate_slugs
+    snip_dir = File.join(@root, "content/snippets/alpha")
+    FileUtils.mkdir_p(snip_dir)
+    File.write(File.join(snip_dir, "index.md"), <<~MD)
+      ---
+      title: "Duplicate Alpha"
+      draft: false
+      ---
+
+      Snippet body.
+    MD
+
+    r = builder.run
+    assert_equal 1, r.errors.size
+    assert_equal "alpha", r.errors.first["slug"]
+    assert_match(/duplicate slug/, r.errors.first["error"])
+  end
+
+  def test_digest_error_records_per_doc_error_without_aborting_run
+    failing_builder_class = Class.new(PostPdf::Builder) do
+      def digest_for(doc, css_digest, fonts_digest: nil)
+        raise Errno::ENOENT, "missing theme asset" if doc.slug == "alpha"
+
+        super
+      end
+    end
+
+    b = failing_builder_class.new(root: @root, out_dir: @out, printer: @printer)
+    r = b.run
+    assert_equal 1, r.errors.size
+    assert_equal "alpha", r.errors.first["slug"]
+    assert_match(/missing theme asset/, r.errors.first["error"])
+    assert_includes r.built, "beta"
+    assert_includes r.built, "packages"
+    assert_includes r.built, "write-access"
   end
 
   def test_writes_index_json

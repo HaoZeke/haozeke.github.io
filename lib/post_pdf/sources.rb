@@ -5,6 +5,7 @@ module PostPdf
   class Sources
     DEFAULT_GLOBS = [
       "content/posts/*.md",
+      "content/posts/**/index.md",
       "content/snippets/**/index.md",
       "content/snippets/*.md"
     ].freeze
@@ -19,17 +20,17 @@ module PostPdf
       paths = DEFAULT_GLOBS.flat_map do |g|
         Dir.glob(File.join(@root, g))
       end
-      paths.select { |p| File.basename(p) != "_index.md" && File.file?(p) }.uniq.sort
+      paths.select { |p| File.basename(p) != "_index.md" && !File.symlink?(p) && File.file?(p) }.uniq.sort
     end
 
     def packages_yaml
       path = File.join(@root, "data/packages.yaml")
-      File.file?(path) ? path : nil
+      !File.symlink?(path) && File.file?(path) ? path : nil
     end
 
     def write_access_json
       path = File.join(@root, "static/data/write-access.json")
-      File.file?(path) ? path : nil
+      !File.symlink?(path) && File.file?(path) ? path : nil
     end
 
     def documents(base_url: "https://rgoswami.me")

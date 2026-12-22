@@ -52,9 +52,57 @@ class TestDocument < Minitest::Test
     assert_nil PostPdf::Document.from_post(path)
   end
 
-  def test_skips_pdf_false
+  def test_skips_toml_draft_and_attributes_guest_author
+    posts = File.join(@dir, "content/posts")
+    FileUtils.mkdir_p(posts)
+
+    draft_path = File.join(posts, "secret-draft.md")
+    File.write(draft_path, <<~MD)
+      +++
+      title = "Unpublished"
+      draft = true
+      +++
+
+      Secret body.
+    MD
+    assert_nil PostPdf::Document.from_post(draft_path, root: @dir)
+
+    guest_path = File.join(posts, "mackay-all-a.md")
+    File.write(guest_path, <<~MD)
+      +++
+      title = "Everyone Should Get an A"
+      author = ["David MacKay"]
+      date = 2020-03-16T02:24:00-06:00
+      draft = false
+      +++
+
+      Guest article body.
+    MD
+    doc = PostPdf::Document.from_post(guest_path, root: @dir)
+    refute_nil doc
+    assert_equal "Everyone Should Get an A", doc.title
+    assert_includes doc.meta_line, "David MacKay"
+    refute_includes doc.meta_line, "Rohit Goswami"
+    assert_includes doc.meta_line, "2020-03-16"
+  end
+
+  def test_skips_pdf_false_and_params_post_pdf_false
     path = write_post("d", "x", title: "D", pdf: false)
     assert_nil PostPdf::Document.from_post(path)
+
+    toml_opt_out = File.join(@dir, "optout.md")
+    File.write(toml_opt_out, <<~MD)
+      +++
+      title = "No PDF"
+      draft = false
+
+      [params]
+      postPdf = false
+      +++
+
+      Body.
+    MD
+    assert_nil PostPdf::Document.from_post(toml_opt_out)
   end
 
   def test_from_packages
@@ -102,7 +150,7 @@ class TestDocument < Minitest::Test
     assert_raises(ArgumentError) { doc.render_html(theme: "neon", css_text: "") }
   end
 
-  def test_index_md_slug_uses_parent_dir
+  def test_index_md_slug_uses_parent_dir_and_nested_snippet_url
     snip = File.join(@dir, "content/snippets/cool-tip")
     FileUtils.mkdir_p(snip)
     File.write(File.join(snip, "index.md"), <<~MD)
@@ -115,19 +163,49 @@ class TestDocument < Minitest::Test
     MD
     doc = PostPdf::Document.from_post(File.join(snip, "index.md"))
     assert_equal "cool-tip", doc.slug
-    assert_includes doc.url, "/snippets/cool-tip/"
+    assert_equal "https://rgoswami.me/snippets/cool-tip/", doc.url
+
+    nested = File.join(@dir, "content/snippets/nix/deep-tip")
+    FileUtils.mkdir_p(nested)
+    File.write(File.join(nested, "index.md"), <<~MD)
+      ---
+      title: "Deep Tip"
+      draft: false
+      ---
+
+      Nested snippet body.
+    MD
+    doc2 = PostPdf::Document.from_post(File.join(nested, "index.md"), root: @dir)
+    assert_equal "deep-tip", doc2.slug
+    assert_equal "https://rgoswami.me/snippets/nix/deep-tip/", doc2.url
+    assert_equal "snippets", doc2.banner_note
   end
 
-  def test_from_write_access_excludes_private
+  def test_parent_directory_named_snippets_does_not_reclassify_posts
+    site = File.join(@dir, "snippets/my-site")
+    posts = File.join(site, "content/posts")
+    FileUtils.mkdir_p(posts)
+    File.write(File.join(site, "hugo.toml"), "")
+    post = File.join(posts, "real-post.md")
+    File.write(post, "---\ntitle: \"Real Post\"\ndraft: false\n---\n\nHello.\n")
+
+    doc = PostPdf::Document.from_post(post)
+    assert_equal "https://rgoswami.me/posts/real-post/", doc.url
+    assert_equal "posts", doc.banner_note
+  end
+
+  def test_from_write_access_excludes_private_and_internal_in_repos_and_notables
     path = File.join(@dir, "write-access.json")
     File.write(path, <<~JSON)
       {
         "generated": "2026-07-09",
-        "total": 3,
+        "total": 4,
         "org_count": 2,
         "forge_count": 1,
         "notables": [
-          {"name": "numpy/numpy", "forge": "github", "access": "write"}
+          {"name": "numpy/numpy", "forge": "github", "access": "write"},
+          {"name": "corp/secret-notable", "forge": "gitlab", "access": "admin", "private": true},
+          {"name": "corp/internal-notable", "forge": "gitlab", "access": "write", "visibility": "internal"}
         ],
         "forges": [
           {
@@ -136,11 +214,12 @@ class TestDocument < Minitest::Test
             "orgs": [
               {
                 "org": "HaoZeke",
-                "count": 2,
+                "count": 3,
                 "repos": [
                   {"name": "anneal", "access": "admin", "private": false},
                   {"name": "ST_secret", "access": "admin", "private": true},
-                  {"name": ".password-store", "access": "admin", "private": true}
+                  {"name": ".password-store", "access": "admin", "private": true},
+                  {"name": "corp_internal", "access": "write", "private": false, "visibility": "internal"}
                 ]
               },
               {
@@ -169,6 +248,9 @@ class TestDocument < Minitest::Test
     # names must never appear; the word "private" may appear in aggregate copy only
     refute_includes doc.body_html, "ST_secret"
     refute_includes doc.body_html, "password-store"
+    refute_includes doc.body_html, "corp_internal"
+    refute_includes doc.body_html, "secret-notable"
+    refute_includes doc.body_html, "internal-notable"
     html = doc.render_html(theme: "dark", css_text: "/*css*/")
     assert_includes html, "kind-catalog"
     assert_includes html, "write access"
@@ -189,6 +271,7 @@ class TestDocument < Minitest::Test
     html = doc.render_html(theme: "light", css_text: "body{}")
     assert_includes html, "MathJax"
     assert_includes html, "tex-svg"
+    assert_includes html, PostPdf::MathJax::SRI
     assert_includes doc.body_html, "\\("
   end
 
@@ -220,7 +303,7 @@ class TestDocument < Minitest::Test
   end
 
   def test_no_mathjax_without_math
-    path = write_post("plain", "No formulas here.", title: "Plain", draft: false)
+    path = write_post("plain", "No formulas here. Prices are $5 and $10.", title: "Plain", draft: false)
     posts = File.join(@dir, "content/posts")
     FileUtils.mkdir_p(posts)
     dest = File.join(posts, "plain.md")
