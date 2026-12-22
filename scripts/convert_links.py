@@ -30,7 +30,7 @@ FILE_TITLE_RE = re.compile(r"^[ \t]*#\+title:[ \t]+(.+?)[ \t]*$", re.IGNORECASE)
 FILE_BUNDLE_RE = re.compile(r"^[ \t]*#\+hugo_bundle:[ \t]+(\S+)", re.IGNORECASE)
 FILE_EFN_RE = re.compile(r"^[ \t]*#\+export_file_name:[ \t]+(\S+)", re.IGNORECASE)
 _PROTECTED_BLOCK_RE = re.compile(
-    r"(^[ \t]*#\+begin_(example|src|export|verse|quote)\b.*?^[ \t]*#\+end_\2\b)",
+    r"(^[ \t]*#\+begin_(example|src|export)\b.*?^[ \t]*#\+end_\2\b)",
     re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )
 

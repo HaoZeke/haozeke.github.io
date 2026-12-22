@@ -60,6 +60,12 @@ class OrgLinks(unittest.TestCase):
         self.assertEqual(self.to_macros(sample), sample)
         self.assertEqual(self.to_links(sample), (sample, [], 0))
 
+    def test_links_in_quotes_and_verse_are_converted(self):
+        for block in ("quote", "verse"):
+            quoted = "#+begin_" + block + "\n{}#+end_" + block + "\n"
+            self.assertEqual(self.to_macros(quoted.format(LINK)), quoted.format(MACRO))
+            self.assertEqual(self.to_links(quoted.format(MACRO)), (quoted.format(LINK), [], 1))
+
     def test_only_a_property_drawer_names_a_post(self):
         slugs = {"linear algebra, briefly": "linear-algebra"}
         self.assertEqual(_extract_raw_org_slugs(self.notes)[1], slugs)

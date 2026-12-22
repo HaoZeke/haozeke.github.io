@@ -180,7 +180,7 @@ def org_link(target: str, desc: str) -> str:
 
 # Do not rewrite macros inside literal example/src blocks (historical docs).
 _PROTECTED_BLOCK_RE = re.compile(
-    r"(^[ \t]*#\+begin_(example|src|export|verse|quote)\b.*?^[ \t]*#\+end_\2\b)",
+    r"(^[ \t]*#\+begin_(example|src|export)\b.*?^[ \t]*#\+end_\2\b)",
     re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )
 
