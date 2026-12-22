@@ -201,6 +201,38 @@ class TestArxivTrackbacks(unittest.TestCase):
         self.assertEqual(res.exit_code, 0, res.output)
         send_mock.assert_not_called()
 
+    def test_an_accepted_trackback_leaves_the_unverified_log(self):
+        settled = "https://rgoswami.me/posts/real/|2007.06090"
+        waiting = "https://rgoswami.me/posts/other/|2401.12345|503|2026-12-01|busy\n"
+        public = self._site(
+            {
+                "posts/real/index.html": (
+                    "<article><div class='post-content'>"
+                    "<a href='https://arxiv.org/abs/2007.06090'>Paper</a>"
+                    "</div></article>"
+                ),
+                ".sent.log": settled + "\n",
+                ".unverified.log": settled + "|503|2026-12-01|busy\n" + waiting,
+            }
+        )
+        with mock.patch.object(self.mod, "send_trackback") as send_mock:
+            res = CliRunner().invoke(
+                self.mod.main,
+                [
+                    "--site-url",
+                    "https://rgoswami.me",
+                    "--public-dir",
+                    str(public),
+                    "--log-file",
+                    str(public / ".sent.log"),
+                    "--unverified-log",
+                    str(public / ".unverified.log"),
+                ],
+            )
+        self.assertEqual(res.exit_code, 0, res.output)
+        send_mock.assert_not_called()
+        self.assertEqual((public / ".unverified.log").read_text(encoding="utf-8"), waiting)
+
     def test_unverified_dedup_cooldown_and_cleanup_on_success(self):
         public = self._site(
             {

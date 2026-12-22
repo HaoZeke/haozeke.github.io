@@ -667,7 +667,11 @@ def main(
 
     sent = load_log(log_file)
     unverified = load_unverified(unverified_log)
-    unverified_dirty = False
+    # A run that stopped halfway can leave an accepted trackback in both logs.
+    accepted = unverified.keys() & sent
+    for key in accepted:
+        del unverified[key]
+    unverified_dirty = bool(accepted)
     logging.info(
         f"Loaded {len(sent)} previously-confirmed keys from {log_file} "
         f"and {len(unverified)} unverified rows from {unverified_log}."
