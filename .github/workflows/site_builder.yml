@@ -255,7 +255,7 @@ jobs:
             fi
 
             cp "${METRICS_SRC}/.page_count" "${WT_DIR}/.page_count"
-            for f in .sent_trackbacks.log .unverified_trackbacks.log .sent_webmentions.log; do
+            for f in .sent_trackbacks.log .sent_webmentions.log; do
               if [ -f "${METRICS_SRC}/$f" ] || [ -f "${WT_DIR}/$f" ]; then
                 {
                   if [ -f "${WT_DIR}/$f" ]; then cat "${WT_DIR}/$f"; printf '\n'; fi
@@ -264,6 +264,9 @@ jobs:
                 mv "${WT_DIR}/${f}.merged" "${WT_DIR}/$f"
               fi
             done
+            if [ -f "${METRICS_SRC}/.unverified_trackbacks.log" ]; then
+              cp "${METRICS_SRC}/.unverified_trackbacks.log" "${WT_DIR}/.unverified_trackbacks.log"
+            fi
 
             git -C "${WT_DIR}" add .page_count
             for f in .sent_trackbacks.log .unverified_trackbacks.log .sent_webmentions.log; do

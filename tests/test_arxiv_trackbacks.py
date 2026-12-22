@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -369,6 +371,78 @@ class TestArxivTrackbacks(unittest.TestCase):
             ),
             "https://rgoswami.me/posts/a/",
         )
+
+    def test_sibling_webmention_articles_do_not_skip_primary_post(self):
+        public = self._site(
+            {
+                "posts/with-mentions/index.html": (
+                    "<html><head><title>Post With Webmentions</title>"
+                    "<link rel='canonical' href='https://rgoswami.me/posts/with-mentions/'>"
+                    "</head><body>"
+                    "<main>"
+                    "<article class='h-entry'>"
+                    "<div class='post-content e-content'>"
+                    "<p>Discussion of <a href='https://arxiv.org/abs/2401.12345'>our paper</a>.</p>"
+                    "</div>"
+                    "</article>"
+                    "<section class='webmentions-container'>"
+                    "<article class='webmention h-cite'>"
+                    "<p>Reply mentioning <a href='https://arxiv.org/abs/2007.06090'>other paper</a>.</p>"
+                    "</article>"
+                    "<article class='reply-item'>"
+                    "<p>Nested container reply <a href='https://arxiv.org/abs/1901.00001'>ignored</a>.</p>"
+                    "</article>"
+                    "</section>"
+                    "</main></body></html>"
+                ),
+            }
+        )
+        posted: list[tuple[str, str]] = []
+
+        def fake_send(paper_id, post_url, post_title, post_excerpt, site_url, **kwargs):
+            posted.append((paper_id, post_url))
+            return True, 200, "<response><error>0</error></response>"
+
+        runner = CliRunner()
+        with mock.patch.object(self.mod, "send_trackback", side_effect=fake_send):
+            res = runner.invoke(
+                self.mod.main,
+                [
+                    "--site-url",
+                    "https://rgoswami.me",
+                    "--public-dir",
+                    str(public),
+                    "--log-file",
+                    str(public / ".sent.log"),
+                    "--unverified-log",
+                    str(public / ".unverified.log"),
+                    "--delay",
+                    "0",
+                ],
+            )
+        self.assertEqual(res.exit_code, 0, res.output)
+        self.assertEqual(
+            posted,
+            [("2401.12345", "https://rgoswami.me/posts/with-mentions/")],
+        )
+
+    def test_save_unverified_preserves_existing_permissions(self):
+        root = self._site({".unverified.log": ""})
+        log_file = root / ".unverified.log"
+        os.chmod(log_file, 0o644)
+        self.mod.save_unverified(
+            log_file,
+            {
+                "https://rgoswami.me/posts/a/|2007.06090": (
+                    "https://rgoswami.me/posts/a/",
+                    "2007.06090",
+                    "503",
+                    "2026-12-21",
+                    "busy",
+                )
+            },
+        )
+        self.assertEqual(stat.S_IMODE(log_file.stat().st_mode), 0o644)
 
 
 if __name__ == "__main__":

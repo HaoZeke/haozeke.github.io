@@ -101,6 +101,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -160,6 +161,7 @@ EXCLUDED_SCOPE_CLASSES = frozenset(
         "post-info",
     }
 )
+EXCLUDED_ARTICLE_CLASSES = frozenset({"webmention", "h-cite"})
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ERROR_ZERO_RE = re.compile(r"<error>\s*0\s*</error>", re.IGNORECASE)
 ERROR_NONZERO_RE = re.compile(r"<error>\s*[1-9]\d*\s*</error>", re.IGNORECASE)
@@ -265,6 +267,24 @@ def _is_noindex(soup: BeautifulSoup) -> bool:
     return False
 
 
+def _tag_classes(tag: Tag) -> set[str]:
+    classes = tag.get("class") or []
+    if isinstance(classes, str):
+        return set(classes.split())
+    return {str(item) for item in classes}
+
+
+def _is_excluded_article(art: Tag) -> bool:
+    if _tag_classes(art) & (EXCLUDED_ARTICLE_CLASSES | EXCLUDED_SCOPE_CLASSES):
+        return True
+    parent = art.parent
+    while isinstance(parent, Tag):
+        if _tag_classes(parent) & EXCLUDED_SCOPE_CLASSES:
+            return True
+        parent = parent.parent
+    return False
+
+
 def extract_article_scope(
     html_file: Path,
     public_dir: Path,
@@ -282,7 +302,9 @@ def extract_article_scope(
         return None
 
     top_articles = [
-        art for art in soup.find_all("article") if art.find_parent("article") is None
+        art
+        for art in soup.find_all("article")
+        if art.find_parent("article") is None and not _is_excluded_article(art)
     ]
     if len(top_articles) != 1:
         return None
@@ -445,6 +467,11 @@ def save_unverified(
         for _, (url, paper_id, status, recorded_date, excerpt) in sorted(records.items())
     ]
     log_file.parent.mkdir(parents=True, exist_ok=True)
+    existing_mode: int | None = None
+    try:
+        existing_mode = stat.S_IMODE(log_file.stat().st_mode)
+    except FileNotFoundError:
+        existing_mode = None
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -457,6 +484,8 @@ def save_unverified(
         ) as tmp:
             tmp_path = Path(tmp.name)
             tmp.writelines(lines)
+        if existing_mode is not None:
+            os.chmod(tmp_path, existing_mode)
         os.replace(tmp_path, log_file)
     except Exception:
         if tmp_path is not None and tmp_path.exists():
