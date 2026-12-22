@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkSite } from "../scripts/check-site.mjs";
 
 function site() {
@@ -45,6 +50,14 @@ function site() {
 
 const run = files => checkSite(path => files[path], path => Object.hasOwn(files, path));
 
+// Errors after changing one file. The text has to be there, or the case would pass without testing anything.
+function errorsAfter(path, from, to) {
+  const files = site();
+  assert.ok(files[path].includes(from), from);
+  files[path] = files[path].replace(from, () => to);
+  return run(files).errors;
+}
+
 test("a post and a snippet share their archive, article navigation, search and feed", () => {
   assert.deepEqual(run(site()), { pages: 5, articles: 2, feed: 2, errors: [] });
 });
@@ -71,10 +84,7 @@ for (const [description, path, from, to, reason] of [
   ["feed order", "/feed.json", "2026-04-02", "2026-01-01", "invalid entry"],
 ]) {
   test("report " + description, () => {
-    const files = site();
-    assert.ok(files[path].includes(from));
-    files[path] = files[path].replace(from, to);
-    const { errors } = run(files);
+    const errors = errorsAfter(path, from, to);
     assert.ok(errors.some(e => e.includes(reason)), errors.join("\n"));
   });
 }
@@ -175,5 +185,171 @@ test("checkboxes require an accessible name", () => {
     const files = site();
     files[path] += invalid;
     assert.ok(run(files).errors.includes(path + ": unlabelled checkbox"));
+  }
+});
+
+test("a malformed link is reported and the rest is still checked", () => {
+  for (const href of ["https://[", "/bad%ZZ", "#%E0%A4%A"]) {
+    assert.deepEqual(errorsAfter("/posts/a/", 'href="#one"', 'href="' + href + '"'),
+      ["/posts/a/: malformed URL " + href]);
+  }
+});
+
+test("another port is another site, but plain http is not", () => {
+  const link = href => errorsAfter("/posts/a/", 'href="#one"', 'href="' + href + '"');
+  assert.deepEqual(link("https://example.org:8443/nowhere"), []);
+  assert.deepEqual(link("http://example.org/nowhere"), ["/posts/a/: missing /nowhere"]);
+});
+
+const listed = (files, url) =>
+  files["/sitemap.xml"].replace("</urlset>", "<url><loc>" + url + "</loc></url></urlset>");
+
+test("a bad sitemap entry is reported and the rest is still checked", () => {
+  for (const [url, reason] of [
+    ["https://[", "invalid entry https://["],
+    ["https://elsewhere.org/", "invalid entry https://elsewhere.org/"],
+    ["https://example.org/posts/a/", "invalid entry https://example.org/posts/a/"],
+    ["https://example.org/posts/gone/", "missing /posts/gone/"],
+  ]) {
+    const files = site();
+    files["/sitemap.xml"] = listed(files, url);
+    assert.deepEqual(run(files).errors, ["sitemap.xml: " + reason]);
+  }
+});
+
+test("a further page of an archive is not an article", () => {
+  const files = site();
+  files["/posts/page/2/"] = "<main><h1>Posts</h1></main>";
+  files["/sitemap.xml"] = listed(files, "https://example.org/posts/page/2/");
+  assert.deepEqual(run(files), { pages: 6, articles: 2, feed: 2, errors: [] });
+});
+
+test("an invalid feed date does not hide a later entry that is out of order", () => {
+  const files = site();
+  const path = "/posts/c/";
+  const url = "https://example.org" + path;
+  files["/sitemap.xml"] = listed(files, url);
+  files[path] = files["/posts/a/"].replace(/<nav class=series-position>.*?<\/nav>/, "");
+  const index = JSON.parse(files["/index.json"]);
+  files["/index.json"] = JSON.stringify([...index, { ...index[0], link: url }]);
+  const { items: [first, second] } = JSON.parse(files["/feed.json"]);
+  second.date_published = "soon";
+  const third = { ...first, id: url, url, date_published: "2026-05-01" };
+  files["/feed.json"] = JSON.stringify({ items: [first, second, third] });
+  assert.deepEqual(run(files).errors,
+    ["feed.json: invalid entry /snippets/b/", "feed.json: invalid entry /posts/c/"]);
+});
+
+test("a malformed feed URL is reported", () => {
+  assert.deepEqual(errorsAfter("/feed.json", '"url":"https://example.org/posts/a/"', '"url":"https://["'),
+    ["feed.json: invalid entry https://["]);
+});
+
+test("every candidate in a srcset is checked, and a URL may contain commas", () => {
+  for (const image of [
+    '<img alt="Plot" src="/chart.png" srcset="SET">',
+    '<picture><source srcset="SET"><img alt="Plot" src="/chart.png"></picture>',
+  ]) {
+    const example = srcset => {
+      const files = site();
+      files["/plot,wide.png"] = "plot";
+      files["/posts/a/"] += image.replace("SET", srcset);
+      return run(files).errors;
+    };
+    assert.deepEqual(example("/chart.png 1x, /plot,wide.png 2x"), []);
+    assert.deepEqual(example("/chart.png, /gone.png 2x"), ["/posts/a/: missing /gone.png"]);
+  }
+});
+
+test("an RSS creator may use character references and CDATA", () => {
+  const creator = name => errorsAfter("/posts/index.xml", "<dc:creator>Ada<", "<dc:creator>" + name + "<");
+  assert.deepEqual(creator("&#65;d&#x61;"), []);
+  assert.deepEqual(creator("<![CDATA[Ada]]>"), []);
+  for (const invalid of ["&#x110000;", "&#xD800;", "&#0;"])
+    assert.deepEqual(creator("Ada" + invalid), ["/posts/index.xml /posts/a/: wrong RSS creator"]);
+});
+
+test("an RSS creator is not taken from markup quoted in the article", () => {
+  const creator = "<dc:creator>Ada</dc:creator>";
+  const quoted = "<content:encoded><![CDATA[</item><dc:creator>Other</dc:creator>]]></content:encoded>";
+  assert.deepEqual(errorsAfter("/posts/index.xml", creator, quoted + creator), []);
+  assert.deepEqual(errorsAfter("/posts/index.xml", creator, quoted), ["/posts/index.xml /posts/a/: wrong RSS creator"]);
+});
+
+test("an RSS item is an article on this site", () => {
+  for (const link of ["https://example.org/about/", "https://elsewhere.org/posts/a/", "/posts/a/", "https://["])
+    assert.deepEqual(errorsAfter("/posts/index.xml", "https://example.org/posts/a/", link),
+      ["/posts/index.xml: invalid item " + link]);
+});
+
+test("the posts have a feed", () => {
+  const files = site();
+  delete files["/posts/index.xml"];
+  assert.deepEqual(run(files).errors, ["/posts/index.xml: missing feed"]);
+});
+
+test("the byline belongs to the article and not to a webmention", () => {
+  const mention = '<div class="p-comment h-cite"><a class="p-author h-card">Grace</a></div>';
+  assert.deepEqual(errorsAfter("/posts/a/", "</article>", mention + "</article>"), []);
+  assert.deepEqual(errorsAfter("/posts/a/", "class=p-author", 'class="p-author h-card"'), []);
+});
+
+test("JSON-LD can be a list instead of a graph", () => {
+  const post = '{"@type":"BlogPosting","author":[{"name":"Ada"}]}';
+  assert.deepEqual(errorsAfter("/posts/a/", '{"@graph":[' + post + "]}", "[" + post + "]"), []);
+});
+
+test("a display can end right after a line break", () => {
+  assert.deepEqual(errorsAfter("/posts/a/", "See", "\\[x \\\\\\] See"), []);
+  assert.deepEqual(errorsAfter("/posts/a/", "See", "\\[x \\\\] See"), ["/posts/a/: split display math delimiter"]);
+});
+
+test("a reading list without a link to its series is one error", () => {
+  const files = site();
+  files["/posts/a/"] += "<nav class=series-index><span class=series-part aria-current=page>Here</span></nav>";
+  assert.deepEqual(run(files).errors, ["/posts/a/: invalid reading list for a series without a link"]);
+});
+
+test("series links may be absolute or percent-encoded", () => {
+  const example = (paths, from, to) => {
+    const files = site();
+    for (const path of paths) {
+      assert.ok(files[path].includes(from), path);
+      files[path] = files[path].replaceAll(from, to);
+    }
+    return run(files).errors;
+  };
+  const host = "https://example.org";
+  assert.deepEqual(example(["/series/letters/", "/posts/a/"], 'href="/snippets/', 'href="' + host + "/snippets/"), []);
+  assert.deepEqual(example(["/posts/a/", "/snippets/b/"], 'href="/series/', 'href="' + host + "/series/"), []);
+  assert.deepEqual(example(["/series/letters/", "/snippets/b/"], "/posts/a/", "/posts/%61/"), []);
+});
+
+test("the web manifest names the site and its icons", () => {
+  const path = "/site.webmanifest";
+  const icon = { src: "/icon.png", sizes: "192x192" };
+  const valid = { name: "Example", short_name: "Ex", icons: [icon] };
+  const example = text => run({ ...site(), "/icon.png": "icon", [path]: text }).errors;
+  assert.deepEqual(example(JSON.stringify(valid)), []);
+  for (const [change, reason] of [
+    [{ name: " " }, "missing name or short_name"],
+    [{ short_name: undefined }, "missing name or short_name"],
+    [{ icons: [] }, "missing or incomplete icons"],
+    [{ icons: [{ src: icon.src }] }, "missing or incomplete icons"],
+    [{ icons: [{ ...icon, src: "/gone.png" }] }, "missing /gone.png"],
+  ]) assert.deepEqual(example(JSON.stringify({ ...valid, ...change })), [path + ": " + reason]);
+  assert.deepEqual(example("{"), [path + ": invalid manifest"]);
+});
+
+test("the command also runs through a symbolic link", () => {
+  const dir = mkdtempSync(join(tmpdir(), "check-site-"));
+  try {
+    const link = join(dir, "check.mjs");
+    symlinkSync(fileURLToPath(new URL("../scripts/check-site.mjs", import.meta.url)), link);
+    const { status, stderr } = spawnSync(process.execPath, [link, dir], { encoding: "utf8" });
+    assert.notEqual(status, 0);
+    assert.match(stderr, /sitemap\.xml/);
+  } finally {
+    rmSync(dir, { recursive: true });
   }
 });
