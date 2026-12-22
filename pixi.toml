@@ -69,6 +69,10 @@ description = "Run post_code and theme Python tests and verify pinned refs and l
 cmd = "uv run --no-project python scripts/check_post_code.py --site public"
 description = "Verify rendered source panels and checkout commands in public/"
 
+[tasks.test-scripts]
+cmd = "python -m unittest tests.test_org_links tests.test_refresh_package_versions -v && uv run --no-project --with beautifulsoup4==4.12.3 --with click==8.1.8 --with requests==2.32.3 --with rich==14.0.0 python -m unittest tests.test_arxiv_trackbacks -v"
+description = "Unit tests for Org links, package versions and arXiv trackbacks (no network)"
+
 [tasks.test-js]
 cmd = "npm test"
 description = "Run Node tests for reading-mode preparation and site checks"
@@ -82,7 +86,7 @@ cmd = "uv run --no-project scripts/check_layout.py"
 description = "Measure archive layout, themes and footer links in public/ (needs Chromium)"
 
 [tasks.check]
-depends-on = ["check-code", "check-packages", "test-post-pdf", "test-js", "check-code-site", "check-site"]
+depends-on = ["check-code", "check-packages", "test-scripts", "test-post-pdf", "test-js", "check-code-site", "check-site"]
 description = "Run CI unit tests and rendered-site checks against public/"
 
 [tasks.check-packages]
