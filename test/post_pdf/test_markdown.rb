@@ -194,4 +194,128 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "file://"
     assert html.include?(File.expand_path(dest))
   end
+
+  def test_resolve_asset_rejects_file_uri_traversal_non_images_and_symlink_escapes
+    assert_equal "", PostPdf::Markdown.resolve_asset("file:///etc/passwd", root: @root)
+    assert_equal "", PostPdf::Markdown.resolve_asset("FILE:///tmp/secret.png", root: @root)
+    assert_equal "", PostPdf::Markdown.resolve_asset("javascript:alert(1)", root: @root)
+    assert_equal "", PostPdf::Markdown.resolve_asset("../../etc/passwd", root: @root)
+    assert_equal "", PostPdf::Markdown.resolve_asset("/ox-hugo/../../../etc/passwd", root: @root)
+    assert_equal "", PostPdf::Markdown.resolve_asset("/config.toml", root: @root)
+    assert_equal "https://cdn.example.com/plot.png", PostPdf::Markdown.resolve_asset("//cdn.example.com/plot.png", root: @root)
+
+    outside_dir = Dir.mktmpdir("postpdf-outside")
+    begin
+      outside_png = File.join(outside_dir, "secret.png")
+      FileUtils.cp(@img, outside_png)
+      File.symlink(outside_png, File.join(@img_dir, "escape.png"))
+      assert_equal "", PostPdf::Markdown.resolve_asset("/ox-hugo/escape.png", root: @root)
+    ensure
+      FileUtils.remove_entry(outside_dir)
+    end
+  end
+
+  def test_preserves_shortcodes_and_images_inside_code_blocks_and_spans
+    md = <<~'MD'
+      Inline `{{< figure src="/ox-hugo/sample.png" >}}` and `![alt](/ox-hugo/sample.png)`.
+
+      ```markdown
+      {{< figure src="/ox-hugo/sample.png" >}}
+      {{< custom-shortcode >}}
+      ![fenced](/ox-hugo/sample.png)
+      ```
+
+      ~~~markdown
+      {{< tilde-shortcode >}}
+      ![tilde](/ox-hugo/sample.png)
+      ~~~
+    MD
+
+    html = PostPdf::Markdown.to_html(md, root: @root)
+    assert_includes html, "{{&lt; figure src="
+    assert_includes html, "/ox-hugo/sample.png"
+    assert_includes html, "{{&lt; custom-shortcode &gt;}}"
+    assert_includes html, "{{&lt; tilde-shortcode &gt;}}"
+    assert_includes html, "![fenced](/ox-hugo/sample.png)"
+    assert_includes html, "![tilde](/ox-hugo/sample.png)"
+    refute_includes html, "<figure"
+    refute_includes html, "<img"
+    refute_includes html, "file://"
+  end
+
+  def test_rewrite_html_img_srcs_escapes_src_strips_lazy_and_blocks_raw_file_uri
+    html = '<p><img src="https://example.com/a.png?x=1&y=2" loading="lazy" alt="see src=\'/bad.png\' loading=\'lazy\'" />' \
+           '<img loading=\'lazy\' data-loading="lazy" src="/ox-hugo/sample.png" />' \
+           '<img src="file:///etc/passwd" alt="bad" /></p>'
+    out = PostPdf::Markdown.rewrite_html_img_srcs(html, root: @root)
+    refute_includes out, ' loading="lazy"'
+    refute_includes out, "<img loading='lazy'"
+    assert_includes out, '<img src="https://example.com/a.png?x=1&amp;y=2" alt="see src=\'/bad.png\' loading=\'lazy\'" />'
+    assert_includes out, '<img data-loading="lazy" src="file://'
+    assert_includes out, "file://#{File.expand_path(@img)}"
+    refute_includes out, "/etc/passwd"
+  end
+
+  def test_attr_value_ignores_data_class_and_caption_attributes
+    attrs = 'src="/ox-hugo/sample.png" data-class="plot" caption="Use class=\'diagram\' inside"'
+    assert_nil PostPdf::Markdown.attr_value(attrs, "class")
+    assert_equal "plot", PostPdf::Markdown.attr_value(attrs, "data-class")
+
+    attrs_with_class = "#{attrs} class=\"drawing\""
+    assert_equal "drawing", PostPdf::Markdown.attr_value(attrs_with_class, "class")
+  end
+
+  def test_math_placeholders_do_not_collide_or_expand_backreferences
+    md = <<~'MD'
+      Literal @@MATH0@@ stays literal alongside \(a + b\) and \(c \& \1 \$&\).
+    MD
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, "@@MATH0@@"
+    assert_includes html, '\(a + b\)'
+    assert_includes html, '\(c \&amp; \1 \$&amp;\)'
+  end
+
+  def test_nested_pre_code_blocks_stay_literal
+    md = "<pre><code>\\(x\\_1\\) and [^fn:1]</code></pre>\n\nReal \\(y\\_2\\)."
+    html = PostPdf::Markdown.to_html(md)
+    assert_includes html, '<pre><code>\(x\_1\) and [^fn:1]</code></pre>'
+    assert_includes html, '\(y_2\)'
+  end
+
+  def test_mathjax_needed_ignores_currency_and_code_blocks
+    refute PostPdf::MathJax.needed?("<p>Costs $5 and $10 today.</p>")
+    refute PostPdf::MathJax.needed?("<p>Price is $100.</p>")
+    refute PostPdf::MathJax.needed?("<p>Range $5-$10 or ($5) and ($10).</p>")
+    refute PostPdf::MathJax.needed?("<p>Pay $5, $10, or $1,000.50.</p>")
+    refute PostPdf::MathJax.needed?("<p><code>$x^2$</code> and <pre><code>\\(E=mc^2\\)</code></pre></p>")
+    refute PostPdf::MathJax.needed?("<p>R column d$foo and d$bar.</p>")
+
+    assert PostPdf::MathJax.needed?("<p>Formula $x^2 + 1$ here.</p>")
+    assert PostPdf::MathJax.needed?("<p>Sum $1 + x$ here.</p>")
+    assert PostPdf::MathJax.needed?("<p>Inline \\(E = mc^2\\) here.</p>")
+    assert PostPdf::MathJax.needed?("<p>Display $$a + b$$ here.</p>")
+  end
+
+  def test_mathjax_head_tags_pins_version_and_sri_and_supports_override
+    tags = PostPdf::MathJax.head_tags
+    assert_includes tags, PostPdf::MathJax::CDN
+    assert_includes tags, "mathjax@3.2.2"
+    assert_includes tags, %(integrity="#{PostPdf::MathJax::SRI}")
+    assert_includes tags, 'crossorigin="anonymous"'
+    assert_includes tags, 'referrerpolicy="no-referrer"'
+    refute_includes tags, "['$', '$']"
+
+    dollar_tags = PostPdf::MathJax.head_tags(inline_dollar: true)
+    assert_includes dollar_tags, "['$', '$']"
+
+    orig = ENV["POST_PDF_MATHJAX_SRC"]
+    begin
+      ENV["POST_PDF_MATHJAX_SRC"] = "/vendor/mathjax/tex-svg-full.js"
+      custom_tags = PostPdf::MathJax.head_tags
+      assert_includes custom_tags, 'src="/vendor/mathjax/tex-svg-full.js"'
+      refute_includes custom_tags, "integrity="
+    ensure
+      orig.nil? ? ENV.delete("POST_PDF_MATHJAX_SRC") : ENV["POST_PDF_MATHJAX_SRC"] = orig
+    end
+  end
 end

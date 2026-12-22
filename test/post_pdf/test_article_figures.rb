@@ -35,6 +35,7 @@ class TestArticleFigures < Minitest::Test
     svg = File.read(File.join(@root, "static", md[/src="([^"]+)"/, 1]), encoding: "UTF-8")
     assert_includes svg, "α"
     assert_includes svg, "prefers-color-scheme: dark"
+    assert_includes svg, "<![CDATA["
     assert_includes md, 'src="/ox-hugo/example.png" caption="Example" loading="lazy"'
     assert_includes md, 'class="plot" link="/ox-hugo/data.png" loading="lazy"'
     ArticleFigures.prepare(@root, [@source])
@@ -58,6 +59,57 @@ class TestArticleFigures < Minitest::Test
     error = assert_raises(RuntimeError) { ArticleFigures.sources([@source, @source]) }
     assert_includes error.message, "Duplicate diagram flow.png"
     assert_includes error.message, @source
+  end
+
+  def test_style_tag_wraps_cdata_and_escapes_terminator
+    tag = ArticleFigures.style_tag("g > path { fill: red; } /* ]]> */")
+    assert_includes tag, "<style><![CDATA["
+    assert_includes tag, "]]]]><![CDATA[>"
+    assert_includes tag, "]]></style>"
+  end
+
+  def test_postprocess_svg_handles_missing_viewbox_gracefully
+    with_wh = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"></svg>'
+    svg1, w1, h1 = ArticleFigures.postprocess_svg(with_wh)
+    assert_includes svg1, "<![CDATA["
+    assert_equal [320, 240], [w1, h1]
+
+    no_dims = '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    svg2, w2, h2 = ArticleFigures.postprocess_svg(no_dims)
+    assert_includes svg2, "<![CDATA["
+    assert_equal [ArticleFigures::DEFAULT_DIAGRAM_WIDTH, ArticleFigures::DEFAULT_DIAGRAM_HEIGHT], [w2, h2]
+  end
+
+  def test_case_insensitive_extensions_and_uppercase_diagram_stem
+    write_png(File.join(@root, "static/ox-hugo/UPPER.PNG"), 320, 240)
+    write_jpeg(File.join(@root, "static/ox-hugo/PHOTO.JPG"), 640, 480)
+    page_dir = File.join(@root, "content/posts")
+    assert_equal [320, 240], ArticleFigures.dimensions(@root, "/ox-hugo/UPPER.PNG", page_dir)
+    assert_equal [640, 480], ArticleFigures.dimensions(@root, "/ox-hugo/PHOTO.JPG", page_dir)
+
+    upper_org = File.join(@root, "upper.org")
+    File.write(upper_org, <<~ORG, encoding: "UTF-8")
+      #+begin_src dot :file images/FlowUpper.PNG :exports none
+      digraph demo { a -> b; }
+      #+end_src
+    ORG
+    page = File.join(page_dir, "upper.md")
+    File.write(page, '{{< figure src="/ox-hugo/FlowUpper.PNG" alt="Upper" >}}', encoding: "UTF-8")
+    ArticleFigures.prepare(@root, [upper_org])
+    md = File.read(page, encoding: "UTF-8")
+    assert_match %r{src="/ox-hugo/FlowUpper\.[0-9a-f]{12}\.svg"}, md
+    refute_includes md, ".PNG."
+  end
+
+  def test_shortcode_attributes_are_escaped
+    page = File.join(@root, "content/posts/escape.md")
+    File.write(page, '{{< figure src="/islr/a&b.png" alt="Plot" >}}', encoding: "UTF-8")
+    ArticleFigures.prepare(@root, [])
+    md = File.read(page, encoding: "UTF-8")
+    assert_includes md, 'link="/islr/a&amp;b.png"'
+
+    replaced = ArticleFigures.replace_src('src="/old.png" alt="x"', '/new"a&b.svg')
+    assert_includes replaced, 'src="/new&quot;a&amp;b.svg"'
   end
 
   def test_leading_figure_stays_eager_and_subsequent_figures_are_lazy

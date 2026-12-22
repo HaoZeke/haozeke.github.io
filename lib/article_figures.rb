@@ -4,7 +4,7 @@ require "cgi"
 require "digest"
 require "fileutils"
 require "image_size"
-require "open3"
+require "securerandom"
 
 # The PNGs remain available at their original URLs and in social cards.
 # The article and its PDFs use a scalable rendering of the same DOT source.
@@ -23,6 +23,17 @@ module ArticleFigures
     "cm" => 96.0 / 2.54,
     "mm" => 96.0 / 25.4
   }.freeze
+  DEFAULT_DIAGRAM_WIDTH = 800
+  DEFAULT_DIAGRAM_HEIGHT = 450
+  DEFAULT_DOT_TIMEOUT_S = 60
+  KILL_GRACE_S = 2.0
+  MAX_ERR_CHARS = 1000
+  DEFAULT_STYLE = <<~CSS
+    @media (prefers-color-scheme: dark) {
+      svg { color-scheme: dark; }
+    }
+  CSS
+
   PAGE_TOKENS = /
     (?<skip>
       \A---[ \t]*\r?\n(?:.*?\r?\n)?---[ \t]*(?:\r?\n|\z)
@@ -42,11 +53,29 @@ module ArticleFigures
       [ \t]*\)
     | <img\b(?<img_attrs>(?:"[^"]*"|'[^']*'|[^>"'])*)>
   /mix
+
   STYLE_PATH = begin
     site_css = File.join(__dir__, "../assets/figures/diagram.css")
     File.file?(site_css) ? site_css : File.join(__dir__, "../themes/hello-friend-ng-hz/assets/figures/diagram.css")
   end
-  STYLE = File.read(STYLE_PATH)
+
+  def style_path
+    site_css = File.join(__dir__, "../assets/figures/diagram.css")
+    return site_css if File.file?(site_css)
+
+    theme_css = File.join(__dir__, "../themes/hello-friend-ng-hz/assets/figures/diagram.css")
+    File.file?(theme_css) ? theme_css : nil
+  end
+
+  def style
+    path = style_path
+    path ? File.read(path, encoding: "UTF-8") : DEFAULT_STYLE
+  end
+
+  def style_tag(css = style)
+    safe_css = css.to_s.gsub("]]>", "]]]]><![CDATA[>")
+    "<style><![CDATA[\n#{safe_css}\n]]></style>"
+  end
 
   def sources(files)
     diagrams = {}
@@ -64,30 +93,169 @@ module ArticleFigures
     diagrams
   end
 
-  def render(body)
+  def render(body, timeout: nil)
     # Use a font available to the layout engine on the build host.
     dot = body.gsub(/fontname\s*=\s*"[^"]+"/, 'fontname="DejaVu Sans"')
-    svg, err, status = Open3.capture3("dot", "-Tsvg", stdin_data: dot)
-    raise "Graphviz failed: #{err}" unless status.success?
+    svg = run_dot(dot, timeout: timeout)
+    postprocess_svg(svg)
+  end
 
-    svg.force_encoding(Encoding::UTF_8)
-    svg = svg.sub(/\A.*?(?=<svg )/m, "")
-    raise "Graphviz did not return an SVG" unless svg.start_with?("<svg ")
+  def postprocess_svg(raw_svg)
+    svg = raw_svg.dup.force_encoding(Encoding::UTF_8)
+    svg = svg.sub(/\A.*?(?=<svg\b)/m, "")
+    raise "Graphviz did not return an SVG" unless svg.match?(/\A<svg\b/)
 
     # No raster background or remote font is needed in either colour scheme.
-    svg = svg.sub(/<svg [^>]*>/m) { |start| "#{start}\n<style>#{STYLE}</style>" }
-    width, height = svg.match(/viewBox="[^ ]+ [^ ]+ ([\d.]+) ([\d.]+)"/).captures
-    [svg, (width.to_f * 2).round, (height.to_f * 2).round]
+    svg = svg.sub(/<svg\b[^>]*>/m) { |start| "#{start}\n#{style_tag}" }
+    width, height = extract_rendered_dimensions(svg)
+    [svg, width, height]
+  end
+
+  def extract_rendered_dimensions(svg)
+    if (vb_attr = svg.match(/viewBox\s*=\s*(?:"([^"]+)"|'([^']+)')/i))
+      vb_w, vb_h = svg_viewbox(vb_attr[1] || vb_attr[2])
+      return [(vb_w * 2).round, (vb_h * 2).round] if vb_w && vb_h
+    end
+
+    if (tag = svg.match(/<svg\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/im))
+      attrs = parse_attrs(tag[1])
+      w = svg_length(attrs["width"])
+      h = svg_length(attrs["height"])
+      return [w.round, h.round] if w && h
+    end
+
+    [DEFAULT_DIAGRAM_WIDTH, DEFAULT_DIAGRAM_HEIGHT]
+  end
+
+  def run_dot(dot_src, timeout: nil)
+    timeout_s = resolve_dot_timeout(timeout)
+    r_in, w_in = IO.pipe
+    r_out, w_out = IO.pipe
+    r_err, w_err = IO.pipe
+
+    pid = Process.spawn(
+      "dot", "-Tsvg",
+      in: r_in,
+      out: w_out,
+      err: w_err,
+      pgroup: true
+    )
+    r_in.close
+    w_out.close
+    w_err.close
+
+    writer = Thread.new do
+      w_in.write(dot_src)
+    rescue Errno::EPIPE, IOError
+      nil
+    ensure
+      w_in.close unless w_in.closed?
+    end
+
+    out = +"".b
+    out_reader = Thread.new do
+      loop { out << r_out.readpartial(8192) }
+    rescue EOFError, IOError
+      nil
+    end
+
+    err = +""
+    err_reader = Thread.new do
+      loop { err << r_err.readpartial(8192) }
+    rescue EOFError, IOError
+      nil
+    end
+
+    status = wait_dot(pid, timeout_s)
+    writer.join(2)
+    out_reader.join(2)
+    err_reader.join(2)
+
+    unless status.success?
+      reason = if status.exitstatus
+                 "exit #{status.exitstatus}"
+               elsif status.termsig
+                 "signal #{status.termsig}"
+               else
+                 "status #{status.to_i}"
+               end
+      excerpt = err.force_encoding(Encoding::UTF_8).scrub.strip
+      excerpt = "#{excerpt[0, MAX_ERR_CHARS]}... (truncated)" if excerpt.length > MAX_ERR_CHARS
+      raise "Graphviz failed (#{reason}): #{excerpt}"
+    end
+
+    out
+  ensure
+    [r_in, w_in, r_out, w_out, r_err, w_err].each do |io|
+      io.close if io && !io.closed?
+    end
+    [writer, out_reader, err_reader].each { |th| th&.join(1) }
+  end
+
+  def resolve_dot_timeout(timeout)
+    if timeout
+      val = timeout.to_f
+      return val if val.positive?
+    end
+    raw = ENV["ARTICLE_FIGURES_DOT_TIMEOUT_S"].to_s.strip
+    return raw.to_i if raw.match?(/\A\d+\z/) && raw.to_i.positive?
+
+    DEFAULT_DOT_TIMEOUT_S
+  end
+
+  def wait_dot(pid, timeout_s)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_s
+    loop do
+      res = Process.waitpid2(pid, Process::WNOHANG)
+      return res[1] if res
+
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      if remaining <= 0
+        kill_process_group(pid)
+        begin
+          Process.waitpid2(pid)
+        rescue Errno::ECHILD
+          nil
+        end
+        raise "Graphviz timed out after #{timeout_s}s"
+      end
+      sleep([0.05, remaining].min)
+    end
+  end
+
+  def kill_process_group(pid)
+    Process.kill("TERM", -pid)
+    grace_deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + KILL_GRACE_S
+    loop do
+      return if Process.waitpid2(pid, Process::WNOHANG)
+      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= grace_deadline
+
+      sleep(0.05)
+    end
+    Process.kill("KILL", -pid)
+  rescue Errno::ESRCH, Errno::EPERM, Errno::ECHILD
+    nil
   end
 
   def diagram(root, name, body)
     svg, width, height = render(body)
     digest = Digest::SHA256.hexdigest(svg)[0, 12]
-    src = "/ox-hugo/#{File.basename(name, '.png')}.#{digest}.svg"
+    stem = File.basename(name).sub(/\.png\z/i, "")
+    src = "/ox-hugo/#{stem}.#{digest}.svg"
     output = File.join(root, "static", src)
-    FileUtils.mkdir_p(File.dirname(output))
-    File.write(output, svg, encoding: "UTF-8")
+    dir = File.dirname(output)
+    FileUtils.mkdir_p(dir)
+    tmp = File.join(dir, ".#{File.basename(output)}.tmp.#{Process.pid}.#{SecureRandom.hex(6)}")
+    File.write(tmp, svg, encoding: "UTF-8")
+    File.rename(tmp, output)
     [src, width, height]
+  rescue StandardError
+    FileUtils.rm_f(tmp) if tmp && File.exist?(tmp)
+    raise
+  end
+
+  def escape_attr(value)
+    CGI.escapeHTML(value.to_s)
   end
 
   def parse_attrs(str)
@@ -103,10 +271,11 @@ module ArticleFigures
 
   def replace_src(str, path)
     replaced = false
+    escaped = escape_attr(path)
     str.gsub(ATTR) do |token|
       if !replaced && Regexp.last_match(1).casecmp?("src")
         replaced = true
-        %(src="#{path}")
+        %(src="#{escaped}")
       else
         token
       end
@@ -178,16 +347,30 @@ module ArticleFigures
     return unless clean.match?(LOCAL_IMAGE)
     return if clean.split("/").include?("..")
 
-    path = File.join(clean.start_with?("/") ? File.join(root, "static") : page_dir, clean)
+    base_dir = clean.start_with?("/") ? File.join(root, "static") : page_dir
+    path = File.join(base_dir, clean)
     return unless File.file?(path)
+
+    begin
+      real_base = File.realpath(base_dir)
+      real_path = File.realpath(path)
+      return unless real_path == real_base || real_path.start_with?(File.join(real_base, ""))
+    rescue SystemCallError
+      return
+    end
 
     path.downcase.end_with?(".svg") ? svg_dimensions(path) : raster_dimensions(path)
   end
 
   def resolve_image(root, src, page_dir, diagrams, cache)
     name = File.basename(src)
-    if src.start_with?("/ox-hugo/") && diagrams.key?(name)
-      path, width, height = cache[name] ||= diagram(root, name, diagrams.fetch(name))
+    diagram_key = if diagrams.key?(name)
+                    name
+                  else
+                    diagrams.keys.find { |k| k.casecmp?(name) }
+                  end
+    if src.start_with?("/ox-hugo/") && diagram_key
+      path, width, height = cache[diagram_key] ||= diagram(root, diagram_key, diagrams.fetch(diagram_key))
       [path, width, height, true]
     else
       width, height = dimensions(root, src, page_dir)
@@ -214,8 +397,8 @@ module ArticleFigures
     else
       kind ||= "plot" if src.start_with?("/islr/") || File.basename(page).start_with?("sr2-ch")
     end
-    args += %( class="#{kind}") if kind && !attrs.key?("class")
-    args += %( link="#{src}") if %w[plot drawing].include?(kind) && !attrs.key?("link")
+    args += %( class="#{escape_attr(kind)}") if kind && !attrs.key?("class")
+    args += %( link="#{escape_attr(src)}") if %w[plot drawing].include?(kind) && !attrs.key?("link")
     args += %( loading="lazy") if count > 1 && !attrs.key?("loading")
     if width && height && !attrs.key?("width") && !attrs.key?("height")
       args += %( width="#{width}" height="#{height}")
@@ -232,11 +415,11 @@ module ArticleFigures
     lazy = count > 1
     return [match, count] unless is_diagram || lazy || (width && height)
 
-    alt = raw_alt.gsub(/\\([\\\[\]"'])/, '\1')
-    parts = [%(src="#{CGI.escapeHTML(resolved)}"), %(alt="#{CGI.escapeHTML(alt)}")]
+    alt = raw_alt.gsub(/\\([\\\[\]"'])/) { Regexp.last_match(1) }
+    parts = [%(src="#{escape_attr(resolved)}"), %(alt="#{escape_attr(alt)}")]
     if raw_title
-      title = raw_title.gsub(/\\([\\"'])/, '\1')
-      parts << %(title="#{CGI.escapeHTML(title)}")
+      title = raw_title.gsub(/\\([\\"'])/) { Regexp.last_match(1) }
+      parts << %(title="#{escape_attr(title)}")
     end
     parts << %(loading="lazy") if lazy
     if width && height

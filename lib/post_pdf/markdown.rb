@@ -2,6 +2,8 @@
 
 require "cgi"
 require "kramdown"
+require "securerandom"
+require "set"
 begin
   require "kramdown-parser-gfm"
 rescue LoadError
@@ -12,14 +14,44 @@ module PostPdf
   module Markdown
     module_function
 
+    ALLOWED_IMAGE_EXTS = %w[.png .jpg .jpeg .gif .webp .svg .avif].freeze
+
+    CODE_PAT = <<~'RE'.freeze
+      (?<code>
+        ^[ ]{0,3}(?<bt_fence>\x60{3,})[^\n\x60]*\r?\n.*?^[ ]{0,3}\k<bt_fence>\x60*[ \t]*\r?$
+        | ^[ ]{0,3}(?<tl_fence>~{3,})[^\n]*\r?\n.*?^[ ]{0,3}\k<tl_fence>~*[ \t]*\r?$
+        | (?<ticks>\x60+)[^\n]*?\k<ticks>
+        | (?i:<(?<ctag>pre|code)\b[^>]*>.*?<\/\k<ctag>>)
+      )
+    RE
+
     FIGURE_RE = /\{\{[<%]\s*figure\s+(.*?)\s*[>%]\}\}/m
+    FIGURE_OR_CODE_RE = /#{CODE_PAT}|(?<figure>\{\{[<%]\s*figure\s+(?<fig_attrs>.*?)\s*[>%]\}\})/mx
+    SHORTCODE_OR_CODE_RE = /#{CODE_PAT}|(?<shortcode>\{\{[<%].*?[>%]\}\})/mx
+    COLLAPSE_NL_OR_CODE_RE = /#{CODE_PAT}|\r?\n(?:\r?\n){2,}/mx
+    MD_IMG_OR_CODE_RE = /#{CODE_PAT}|!\[(?<img_alt>[^\]]*)\]\((?<img_src>[^)\s]+)(?:[ \t]+"(?<img_title>[^"]*)")?\)/mx
+    IMG_TAG_RE = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/im
+    ATTR_TOKEN_RE = /(?:\A|\s)([a-zA-Z][\w:-]*)\s*=\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')/
 
     # Convert Markdown (+ Hugo figure shortcodes) to HTML for PDF printing.
     # +root+ is the site root so /ox-hugo/... resolves to static/public files.
     def to_html(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
-      body = expand_figures(text.to_s, root: root, base_url: base_url, page_dir: page_dir)
+      allowed_file_uris = Set.new
+      body = expand_figures(
+        text.to_s,
+        root: root,
+        base_url: base_url,
+        page_dir: page_dir,
+        allowed_file_uris: allowed_file_uris
+      )
       body = scrub_remaining_shortcodes(body)
-      body = rewrite_markdown_images(body, root: root, base_url: base_url, page_dir: page_dir)
+      body = rewrite_markdown_images(
+        body,
+        root: root,
+        base_url: base_url,
+        page_dir: page_dir,
+        allowed_file_uris: allowed_file_uris
+      )
       body, math_slots = prepare_markdown(body)
       opts = {
         hard_wrap: false,
@@ -28,17 +60,19 @@ module PostPdf
       opts[:input] = "GFM" if defined?(Kramdown::Parser::GFM)
       html = Kramdown::Document.new(body, opts).to_html
       html = restore_math(html, math_slots)
-      rewrite_html_img_srcs(html, root: root, base_url: base_url, page_dir: page_dir)
+      rewrite_html_img_srcs(
+        html,
+        root: root,
+        base_url: base_url,
+        page_dir: page_dir,
+        allowed_file_uris: allowed_file_uris
+      )
     end
 
     # ox-hugo quotes Markdown punctuation in TeX. Keep an entire environment
     # together, including its alignment marks, without touching literal code.
     TOKENS = /
-      (?<code>
-        ^[ ]{0,3}(?<fence>\x60{3,}|~{3,})[^\n]*\n.*?^[ ]{0,3}\k<fence>[ \t]*$
-        | (?<ticks>\x60+)[^\n]*?\k<ticks>
-        | <(?:pre|code)\b[^>]*>.*?<\/(?:pre|code)>
-      )
+      #{CODE_PAT}
       | \\begin\{(?<environment>(?:align|equation|gather|multline)(?:\\?\*)?)\}
         .*?\\end\{\k<environment>\}
       | \\{1,2}\[.+?\\{1,2}\]
@@ -53,6 +87,8 @@ module PostPdf
     # Convert the Org prefix on both references and definitions. Pandoc wraps
     # bibliography entries in HTML but leaves the journal and DOI in Markdown.
     def prepare_markdown(text)
+      nonce = SecureRandom.hex(8)
+      nonce = SecureRandom.hex(8) while text.include?(nonce)
       slots = []
       body = text.gsub(TOKENS) do |token|
         match = Regexp.last_match
@@ -62,19 +98,22 @@ module PostPdf
         next token.sub("[^fn:", "[^org-fn-") if match[:note]
         next token.sub(/>\z/, ' markdown="block">') if match[:refs]
 
-        slots << normalize_tex(token)
-        math_token(slots.size - 1)
+        placeholder = math_token(slots.size, nonce)
+        slots << [placeholder, normalize_tex(token)]
+        placeholder
       end
       [body, slots]
     end
 
-    def math_token(i)
-      "@@MATH#{i}@@"
+    def math_token(i, nonce = "MATH")
+      "XPOSTPDF#{nonce}X#{i}X"
     end
 
     def restore_math(html, slots)
-      slots.each_with_index do |tex, i|
-        html = html.gsub(math_token(i)) { CGI.escapeHTML(tex) }
+      slots.each_with_index do |entry, i|
+        placeholder, tex = entry.is_a?(Array) ? entry : [math_token(i), entry]
+        escaped = CGI.escapeHTML(tex)
+        html = html.gsub(placeholder) { escaped }
       end
       html
     end
@@ -87,16 +126,22 @@ module PostPdf
          .gsub(/\\{2}(?=[,!;:{}\|])/) { "\\" }
     end
 
-    # Expand {{< figure src="..." caption="..." >}} into HTML figures.
-    def expand_figures(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
-      text.gsub(FIGURE_RE) do
-        attrs = Regexp.last_match(1)
+    # Expand {{< figure src="..." caption="..." >}} into HTML figures outside code.
+    def expand_figures(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil, allowed_file_uris: nil)
+      text.gsub(FIGURE_OR_CODE_RE) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+
+        attrs = match[:fig_attrs]
         src = attr_value(attrs, "src")
         next "" if src.nil? || src.empty?
 
+        href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
+        next "" if href.empty?
+
+        allowed_file_uris << href if allowed_file_uris && href.start_with?("file://")
         caption = attr_value(attrs, "caption")
         caption = clean_caption(caption) if caption
-        href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
         cap_html = caption && !caption.empty? ? "<figcaption markdown=\"span\">#{caption}</figcaption>" : ""
         alt = attr_value(attrs, "alt") || plain_caption(caption)
         kind = attr_value(attrs, "class")
@@ -106,37 +151,83 @@ module PostPdf
     end
 
     def scrub_remaining_shortcodes(text)
-      t = text.gsub(/\{\{[<%].*?[>%]\}\}/m, "")
-      t.gsub(/\n{3,}/, "\n\n")
+      removed = false
+      t = text.gsub(SHORTCODE_OR_CODE_RE) do |token|
+        next token if Regexp.last_match[:code]
+
+        removed = true
+        ""
+      end
+      return t unless removed
+
+      t.gsub(COLLAPSE_NL_OR_CODE_RE) { |tok| Regexp.last_match[:code] ? tok : "\n\n" }
     end
 
-    # Rewrite markdown image URLs before kramdown.
-    def rewrite_markdown_images(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
-      text.gsub(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/) do
-        alt = Regexp.last_match(1)
-        src = Regexp.last_match(2)
+    # Rewrite markdown image URLs before kramdown, skipping code blocks and spans.
+    def rewrite_markdown_images(text, root: nil, base_url: "https://rgoswami.me", page_dir: nil, allowed_file_uris: nil)
+      text.gsub(MD_IMG_OR_CODE_RE) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+
+        alt = match[:img_alt]
+        src = match[:img_src]
+        title = match[:img_title]
         href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
-        "![#{alt}](#{href})"
+        next "" if href.empty?
+
+        allowed_file_uris << href if allowed_file_uris && href.start_with?("file://")
+        title ? "![#{alt}](#{href} \"#{title}\")" : "![#{alt}](#{href})"
       end
     end
 
-    # Rewrite any remaining relative <img src="/..."> after kramdown.
-    def rewrite_html_img_srcs(html, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
-      html.gsub(/<img([^>]*?)\ssrc=(["'])([^"']+)\2/i) do
-        pre = Regexp.last_match(1)
-        q = Regexp.last_match(2)
-        src = Regexp.last_match(3)
-        href = resolve_asset(src, root: root, base_url: base_url, page_dir: page_dir)
-        %(<img#{pre} src=#{q}#{href}#{q})
+    # Rewrite any remaining relative <img src="/..."> after kramdown, escape src,
+    # and strip loading="lazy" (which causes blank images in headless PDF print).
+    def rewrite_html_img_srcs(html, root: nil, base_url: "https://rgoswami.me", page_dir: nil, allowed_file_uris: nil)
+      html.gsub(IMG_TAG_RE) do
+        raw_attrs = Regexp.last_match(1)
+        trailing_slash = raw_attrs.end_with?("/") ? "/" : ""
+        attr_body = trailing_slash.empty? ? raw_attrs : raw_attrs[0...-1]
+        rebuilt = attr_body.gsub(/(\s+)([a-zA-Z][\w:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/) do |tok|
+          ws = Regexp.last_match(1)
+          name = Regexp.last_match(2)
+          dq = Regexp.last_match(3)
+          sq = Regexp.last_match(4)
+          uq = Regexp.last_match(5)
+          val = dq || sq || uq
+          lname = name.downcase
+          if lname == "loading" && val&.downcase == "lazy"
+            ""
+          elsif lname == "src" && !val.nil?
+            q = sq ? "'" : '"'
+            raw_src = CGI.unescapeHTML(val)
+            href = if allowed_file_uris&.include?(raw_src)
+                     raw_src
+                   else
+                     resolve_asset(raw_src, root: root, base_url: base_url, page_dir: page_dir)
+                   end
+            "#{ws}#{name}=#{q}#{CGI.escapeHTML(href)}#{q}"
+          else
+            tok
+          end
+        end
+        "<img#{rebuilt}#{trailing_slash}>"
       end
+    end
+
+    def parse_attrs(attrs)
+      parsed = {}
+      attrs.to_s.scan(ATTR_TOKEN_RE) do |key, dq, sq|
+        k = key.downcase
+        next if parsed.key?(k)
+
+        raw = dq || sq
+        parsed[k] = raw.gsub('\\"', '"').gsub("\\'", "'")
+      end
+      parsed
     end
 
     def attr_value(attrs, name)
-      m = attrs.match(/#{Regexp.escape(name)}\s*=\s*"((?:\\.|[^"\\])*)"/) ||
-          attrs.match(/#{Regexp.escape(name)}\s*=\s*'((?:\\.|[^'\\])*)'/)
-      return nil unless m
-
-      m[1].gsub('\\"', '"').gsub("\\'", "'")
+      parse_attrs(attrs)[name.to_s.downcase]
     end
 
     def clean_caption(caption)
@@ -152,17 +243,54 @@ module PostPdf
       clean_caption(caption).gsub(/<[^>]+>/, "").delete("`")
     end
 
+    def safe_realpath(path)
+      return nil if path.nil? || path.to_s.empty?
+
+      File.realpath(path)
+    rescue SystemCallError
+      nil
+    end
+
+    def path_within?(real_path, allowed_roots)
+      allowed_roots.any? do |root_dir|
+        real_path == root_dir || real_path.start_with?(root_dir == "/" ? "/" : "#{root_dir}/")
+      end
+    end
+
+    def file_uri(path)
+      abs = File.expand_path(path)
+      encoded = abs.split("/", -1).map do |seg|
+        seg.b.gsub(/[^A-Za-z0-9._~-]/) { |ch| format("%%%02X", ch.ord) }
+           .force_encoding(Encoding::UTF_8)
+      end.join("/")
+      "file://#{encoded}"
+    end
+
     # Map site-relative or absolute URL to a printable src (file:// preferred).
+    # Rejects file://, traversal (".."), symlink escapes, and non-image extensions.
     def resolve_asset(src, root: nil, base_url: "https://rgoswami.me", page_dir: nil)
       src = src.to_s.strip
-      return src if src.empty?
-      return src if src.start_with?("file://", "data:")
-      return src if src.start_with?("https://", "http://")
+      return "" if src.empty?
+      return "" if src.match?(/\Afile:/i)
+      return "" if src.match?(/\Ajavascript:/i)
+      return src if src.match?(%r{\Ahttps?://}i)
+      return "https:#{src}" if src.start_with?("//")
+      return src if src.match?(%r{\Adata:image/(?:png|jpe?g|gif|webp|svg\+xml|avif);}i)
+      return "" if src.match?(/\Adata:/i)
+      return "" if src.match?(/\A[A-Za-z][A-Za-z0-9+.-]*:/i)
 
-      rel = src.sub(%r{\A\./}, "").sub(%r{\A/}, "")
+      clean = src.sub(/[?#].*\z/, "")
+      return "" if clean.split(%r{[/\\]}).include?("..")
+
+      ext = File.extname(clean).downcase
+      return "" unless ALLOWED_IMAGE_EXTS.include?(ext)
+
+      rel = clean.sub(%r{\A\./}, "").sub(%r{\A/}, "")
+      allowed_roots = [safe_realpath(root), safe_realpath(page_dir)].compact
+
       candidates = []
-      if page_dir && !src.start_with?("/")
-        candidates << File.join(page_dir, src.sub(%r{\A\./}, ""))
+      if page_dir && !clean.start_with?("/")
+        candidates << File.join(page_dir, clean.sub(%r{\A\./}, ""))
       end
       if root
         candidates.concat(
@@ -173,13 +301,30 @@ module PostPdf
             File.join(root, rel)
           ]
         )
-        if page_dir
-          content_rel = page_dir.sub(%r{\A#{Regexp.escape(File.expand_path(root))}/content/?}, "")
-          candidates << File.join(root, "public", content_rel, src.sub(%r{\A\./}, "")) unless content_rel.empty? || content_rel == page_dir
+        if page_dir && !clean.start_with?("/")
+          abs_root = File.expand_path(root)
+          abs_page = File.expand_path(page_dir)
+          content_prefix = File.join(abs_root, "content", "")
+          if abs_page.start_with?(content_prefix)
+            content_rel = abs_page.delete_prefix(content_prefix)
+            candidates << File.join(root, "public", content_rel, rel) unless content_rel.empty?
+          end
         end
       end
-      found = candidates.find { |p| File.file?(p) }
-      return "file://#{File.expand_path(found)}" if found
+
+      symlink_escape = false
+      found = candidates.find do |p|
+        next false unless File.file?(p)
+
+        real = safe_realpath(p)
+        unless real && !allowed_roots.empty? && path_within?(real, allowed_roots)
+          symlink_escape = true if File.symlink?(p)
+          next false
+        end
+        ALLOWED_IMAGE_EXTS.include?(File.extname(real).downcase)
+      end
+      return "" if symlink_escape
+      return file_uri(found) if found
 
       base = base_url.to_s.chomp("/")
       "#{base}/#{rel}"
