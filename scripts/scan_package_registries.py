@@ -18,12 +18,17 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -40,21 +45,128 @@ DEFAULT_CATALOG = ROOT / "data" / "packages.yaml"
 ISSUE_TITLE = "packages catalog: registry scan found drift"
 ISSUE_LABEL = "packages-catalog"
 
+DEFAULT_MAX_BYTES = 16 * 1024 * 1024
+CRAN_MAX_BYTES = 64 * 1024 * 1024
+MAX_RETRIES = 3
+RETRY_BACKOFF_BASE = 1.0
+RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
+MAX_PAGES = 50
+SUBPROCESS_TIMEOUT = 60
+REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
-def http_json(url: str, timeout: float = 30.0) -> Any:
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+
+class _DisallowedRedirectError(urllib.error.URLError):
+    """Raised when an HTTP redirect points to a non-HTTPS URL."""
 
 
-def http_text(url: str, timeout: float = 30.0) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urllib.parse.urlparse(newurl)
+        if parsed.scheme.lower() != "https":
+            raise _DisallowedRedirectError(
+                f"refusing non-HTTPS redirect target: {newurl!r}"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+
+
+def _read_bounded(resp: Any, max_bytes: int) -> bytes:
+    if resp.headers:
+        cl = resp.headers.get("Content-Length")
+        if cl is not None and cl.strip().isdigit() and int(cl.strip()) > max_bytes:
+            raise ValueError(
+                f"response Content-Length {cl.strip()} exceeds {max_bytes} byte cap"
+            )
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(min(65536, max_bytes + 1 - total))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"response exceeded {max_bytes} byte cap")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _http_get_bytes(
+    url: str,
+    *,
+    headers: dict[str, str],
+    timeout: float = 30.0,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    retries: int = MAX_RETRIES,
+    backoff: float = RETRY_BACKOFF_BASE,
+) -> bytes:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"refusing non-HTTPS URL: {url!r}")
+    attempts = max(1, retries)
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with _OPENER.open(req, timeout=timeout) as resp:
+                return _read_bounded(resp, max_bytes)
+        except _DisallowedRedirectError:
+            raise
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRYABLE_HTTP_CODES or attempt + 1 >= attempts:
+                raise
+            delay = backoff * (2**attempt)
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            if retry_after and retry_after.strip().isdigit():
+                delay = min(float(retry_after.strip()), 30.0)
+            exc.close()
+            time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError):
+            if attempt + 1 >= attempts:
+                raise
+            time.sleep(backoff * (2**attempt))
+    raise RuntimeError(f"retry loop exited unexpectedly for {url}")
+
+
+def http_json(
+    url: str,
+    timeout: float = 30.0,
+    *,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    retries: int = MAX_RETRIES,
+) -> Any:
+    raw = _http_get_bytes(
+        url,
+        headers={"User-Agent": UA, "Accept": "application/json"},
+        timeout=timeout,
+        max_bytes=max_bytes,
+        retries=retries,
+    )
+    return json.loads(raw.decode("utf-8"))
+
+
+def http_text(
+    url: str,
+    timeout: float = 30.0,
+    *,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    retries: int = MAX_RETRIES,
+) -> str:
+    raw = _http_get_bytes(
+        url,
+        headers={"User-Agent": UA},
+        timeout=timeout,
+        max_bytes=max_bytes,
+        retries=retries,
+    )
+    return raw.decode("utf-8", errors="replace")
 
 
 def load_catalog(path: Path) -> dict:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"catalog root must be a mapping, got {type(data).__name__}")
+    return data
 
 
 def catalog_names(data: dict) -> dict[str, set[str]]:
@@ -88,37 +200,84 @@ def scan_aur() -> set[str]:
     data = http_json(
         "https://aur.archlinux.org/rpc/v5/search/HaoZeke?by=maintainer"
     )
-    return {r["Name"].lower() for r in data.get("results") or [] if r.get("Name")}
+    if not isinstance(data, dict):
+        raise RuntimeError(f"AUR API returned non-mapping payload: {type(data).__name__}")
+    if data.get("type") == "error" or not isinstance(data.get("results"), list):
+        detail = data.get("error") or f"type={data.get('type')!r}"
+        raise RuntimeError(f"AUR API error: {detail}")
+    return {
+        str(r["Name"]).lower()
+        for r in data["results"]
+        if isinstance(r, dict) and r.get("Name")
+    }
 
 
 def scan_crates() -> set[str]:
     # crates.io user HaoZeke id 115780
-    data = http_json(
-        "https://crates.io/api/v1/crates?user_id=115780&per_page=100"
-    )
-    return {c["name"].lower() for c in data.get("crates") or [] if c.get("name")}
+    url: str | None = "https://crates.io/api/v1/crates?user_id=115780&per_page=100"
+    names: set[str] = set()
+    seen: set[str] = set()
+    for _ in range(MAX_PAGES):
+        if not url or url in seen:
+            break
+        seen.add(url)
+        data = http_json(url)
+        if not isinstance(data, dict):
+            raise RuntimeError(
+                f"crates.io API returned non-mapping payload: {type(data).__name__}"
+            )
+        for c in data.get("crates") or []:
+            if isinstance(c, dict) and c.get("name"):
+                names.add(str(c["name"]).lower())
+        meta = data.get("meta")
+        next_page = meta.get("next_page") if isinstance(meta, dict) else None
+        if not next_page or not isinstance(next_page, str):
+            break
+        next_url = urllib.parse.urljoin(url, next_page)
+        if urllib.parse.urlparse(next_url).hostname != "crates.io":
+            raise RuntimeError(f"unexpected crates.io pagination URL: {next_url!r}")
+        url = next_url
+    return names
 
 
-def scan_pypi(catalog: set[str]) -> set[str]:
-    """Probe catalog names only (PyPI has no public maintainer index)."""
+def scan_pypi(catalog: set[str]) -> tuple[set[str], set[str], dict[str, str]]:
+    """Probe catalog names only (PyPI has no public maintainer index).
+
+    Returns (live, confirmed_gone, errors_by_package).
+    """
     live: set[str] = set()
+    gone: set[str] = set()
+    errors: dict[str, str] = {}
     for name in sorted(catalog):
-        # skip scoped oddities
-        slug = name.split()[0]
-        url = f"https://pypi.org/pypi/{slug}/json"
+        parts = name.split()
+        slug = parts[0].strip() if parts else ""
+        if not slug:
+            errors[name] = "empty PyPI package slug"
+            continue
+        encoded = urllib.parse.quote(slug, safe="")
+        url = f"https://pypi.org/pypi/{encoded}/json"
         try:
             http_json(url, timeout=15)
             live.add(name)
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                continue
-            raise
-    return live
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                gone.add(name)
+            else:
+                errors[name] = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            errors[name] = str(exc)
+    return live, gone, errors
 
 
 def scan_cran() -> set[str]:
     """Scan crandb allall for maintainer email (expensive but durable)."""
-    data = http_json("https://crandb.r-pkg.org/-/allall", timeout=180)
+    data = http_json(
+        "https://crandb.r-pkg.org/-/allall",
+        timeout=180,
+        max_bytes=CRAN_MAX_BYTES,
+    )
+    if not isinstance(data, dict):
+        raise RuntimeError(f"crandb returned non-mapping payload: {type(data).__name__}")
     needles = re.compile(r"rgoswami@ieee\.org|Rohit Goswami", re.I)
     hits: set[str] = set()
     for name, meta in data.items():
@@ -126,23 +285,31 @@ def scan_cran() -> set[str]:
             continue
         latest = meta.get("latest")
         versions = meta.get("versions") or {}
-        ver = versions.get(latest) if latest else None
-        if not isinstance(ver, dict) and versions:
+        ver = versions.get(latest) if (latest and isinstance(versions, dict)) else None
+        if not isinstance(ver, dict) and isinstance(versions, dict) and versions:
             ver = versions.get(list(versions.keys())[-1])
-        blob = json.dumps(ver if isinstance(ver, dict) else meta)
-        if needles.search(blob):
+        record = ver if isinstance(ver, dict) else meta
+        fields = [record.get(key) for key in ("Maintainer", "Authors@R", "Author")]
+        haystack = "\n".join(str(v) for v in fields if v)
+        if haystack and needles.search(haystack):
             hits.add(str(name).lower())
     return hits
 
 
 def scan_ropensci() -> set[str]:
+    hits: set[str] = set()
     try:
         data = http_json(
             "https://ropensci.r-universe.dev/api/search?q=goswami&limit=50"
         )
-    except Exception:
-        return set()
-    hits: set[str] = set()
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        data = {}
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            f"rOpenSci API returned non-mapping payload: {type(data).__name__}"
+        )
     for r in data.get("results") or []:
         if isinstance(r, dict) and r.get("Package"):
             hits.add(str(r["Package"]).lower())
@@ -152,8 +319,9 @@ def scan_ropensci() -> set[str]:
     try:
         http_text("https://docs.ropensci.org/fastMatMR/", timeout=15)
         hits.add("fastmatmr")
-    except Exception:
-        pass
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
     return hits
 
 
@@ -165,51 +333,66 @@ def scan_melpa() -> set[str]:
             timeout=15,
         )
         return {"lammps-mode"}
-    except Exception:
-        return set()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return set()
+        raise
 
 
 def scan_dockerhub() -> set[str]:
-    data = http_json(
-        "https://hub.docker.com/v2/repositories/haozeke/?page_size=100"
-    )
+    url: str | None = "https://hub.docker.com/v2/repositories/haozeke/?page_size=100"
     names: set[str] = set()
-    for r in data.get("results") or []:
-        n = r.get("name")
-        if n:
-            names.add(f"haozeke/{n}".lower())
+    seen: set[str] = set()
+    for _ in range(MAX_PAGES):
+        if not url or url in seen:
+            break
+        seen.add(url)
+        data = http_json(url)
+        if not isinstance(data, dict):
+            raise RuntimeError(
+                f"Docker Hub API returned non-mapping payload: {type(data).__name__}"
+            )
+        for r in data.get("results") or []:
+            if isinstance(r, dict) and r.get("name"):
+                names.add(f"haozeke/{r['name']}".lower())
+        nxt = data.get("next")
+        if not nxt or not isinstance(nxt, str):
+            break
+        next_url = urllib.parse.urljoin(url, nxt)
+        if urllib.parse.urlparse(next_url).hostname != "hub.docker.com":
+            raise RuntimeError(f"unexpected Docker Hub pagination URL: {next_url!r}")
+        url = next_url
     return names
-
-
-def scan_crates_ok() -> bool:
-    return True
 
 
 def scan_nixpkgs_local(root: Path | None) -> set[str] | None:
     if root is None or not root.is_dir():
         return None
-    # reuse tree scan logic inline
     hits: set[str] = set()
-    handle = b"HaoZeke"
+    handle = "HaoZeke"
+    handle_bytes = handle.encode("utf-8")
     pname_re = re.compile(r'\bpname\s*=\s*"([^"]+)"')
-    for path in root.rglob("*.nix"):
+    maint_re = re.compile(
+        rf"\bmaintainers\s*=\s*(?:with\s+[^;]+;\s*)?\[[^\]]*\b{re.escape(handle)}\b[^\]]*\]"
+    )
+    for path in sorted(root.rglob("*.nix")):
         try:
             raw = path.read_bytes()
         except OSError:
             continue
-        if handle not in raw:
+        if handle_bytes not in raw:
             continue
         rel = path.as_posix()
         if rel.endswith("maintainer-list.nix"):
             continue
         text = raw.decode("utf-8", errors="replace")
-        if "maintainers" not in text:
-            continue
-        if "HaoZeke" not in text:
+        if not maint_re.search(text):
             continue
         m = pname_re.search(text)
         if m:
             hits.add(m.group(1).lower())
+        elif path.stem in ("package", "default"):
+            hits.add(path.parent.name.lower())
         else:
             hits.add(path.stem.lower())
     return hits
@@ -222,7 +405,7 @@ def diff_sets(discovered: set[str], cataloged: set[str]) -> tuple[set[str], set[
 
 def run_scans(catalog: dict, nixpkgs_root: Path | None) -> dict[str, Any]:
     cat = catalog_names(catalog)
-    report: dict[str, Any] = {"ecosystems": {}, "drift": False}
+    report: dict[str, Any] = {"ecosystems": {}, "drift": False, "errors": {}}
 
     scanners = {
         "aur": scan_aur,
@@ -253,8 +436,10 @@ def run_scans(catalog: dict, nixpkgs_root: Path | None) -> dict[str, Any]:
             if missing_cat or missing_reg:
                 report["drift"] = True
             report["ecosystems"][eid] = entry
-            print(f"[{eid}] discovered={len(discovered)} catalog={len(cataloged)} "
-                  f"new={len(missing_cat)} gone={len(missing_reg)}")
+            print(
+                f"[{eid}] discovered={len(discovered)} catalog={len(cataloged)} "
+                f"new={len(missing_cat)} gone={len(missing_reg)}"
+            )
         except Exception as exc:  # noqa: BLE001
             report["ecosystems"][eid] = {
                 "ok": False,
@@ -264,29 +449,49 @@ def run_scans(catalog: dict, nixpkgs_root: Path | None) -> dict[str, Any]:
                 "missing_from_catalog": [],
                 "missing_from_registry": [],
             }
-            report["drift"] = True
+            report["errors"][eid] = str(exc)
             print(f"[{eid}] ERROR {exc}", file=sys.stderr)
 
     # PyPI: only check catalog names still exist
     try:
         pypi_cat = cat.get("pypi", set())
-        live = scan_pypi(pypi_cat)
-        gone = sorted(pypi_cat - live)
+        live, gone_set, pkg_errors = scan_pypi(pypi_cat)
+        gone = sorted(gone_set)
+        err_msg = (
+            "; ".join(f"{k}: {v}" for k, v in sorted(pkg_errors.items()))
+            if pkg_errors
+            else None
+        )
         report["ecosystems"]["pypi"] = {
             "discovered": sorted(live),
             "cataloged": sorted(pypi_cat),
             "missing_from_catalog": [],  # not discoverable
             "missing_from_registry": gone,
-            "ok": not gone,
-            "error": None,
+            "unknown": sorted(pkg_errors.keys()),
+            "package_errors": pkg_errors,
+            "ok": not gone and not pkg_errors,
+            "error": err_msg,
             "note": "discovery not available; existence check only",
         }
         if gone:
             report["drift"] = True
-        print(f"[pypi] catalog={len(pypi_cat)} live={len(live)} gone={len(gone)}")
+        if err_msg:
+            report["errors"]["pypi"] = err_msg
+            print(f"[pypi] ERROR {err_msg}", file=sys.stderr)
+        print(
+            f"[pypi] catalog={len(pypi_cat)} live={len(live)} "
+            f"gone={len(gone)} unknown={len(pkg_errors)}"
+        )
     except Exception as exc:  # noqa: BLE001
-        report["ecosystems"]["pypi"] = {"ok": False, "error": str(exc)}
-        report["drift"] = True
+        report["ecosystems"]["pypi"] = {
+            "ok": False,
+            "error": str(exc),
+            "discovered": [],
+            "cataloged": sorted(cat.get("pypi", set())),
+            "missing_from_catalog": [],
+            "missing_from_registry": [],
+        }
+        report["errors"]["pypi"] = str(exc)
         print(f"[pypi] ERROR {exc}", file=sys.stderr)
 
     # nixpkgs retired
@@ -311,7 +516,10 @@ def run_scans(catalog: dict, nixpkgs_root: Path | None) -> dict[str, Any]:
         }
         if missing_cat:
             report["drift"] = True
-        print(f"[retired/nixpkgs] discovered={len(disc)} catalog={len(cataloged)} new={len(missing_cat)}")
+        print(
+            f"[retired/nixpkgs] discovered={len(disc)} catalog={len(cataloged)} "
+            f"new={len(missing_cat)}"
+        )
     else:
         report["ecosystems"]["retired/nixpkgs"] = {
             "ok": True,
@@ -345,7 +553,10 @@ def format_issue_body(report: dict[str, Any]) -> str:
             continue
         new = eco.get("missing_from_catalog") or []
         gone = eco.get("missing_from_registry") or []
-        if not new and not gone:
+        if eid == "retired/nixpkgs":
+            if not new:
+                continue
+        elif not new and not gone:
             continue
         any_row = True
         lines.append(f"### `{eid}`")
@@ -366,12 +577,16 @@ def format_issue_body(report: dict[str, Any]) -> str:
     lines.append("")
     lines.append("1. Confirm the name is really yours / still relevant.")
     lines.append("2. Add or remove the row in `data/packages.yaml`.")
-    lines.append("3. Run `pixi run check-packages` (or `python scripts/check_packages_catalog.py`).")
+    lines.append(
+        "3. Run `pixi run check-packages` (or `python scripts/check_packages_catalog.py`)."
+    )
     lines.append("")
     return "\n".join(lines)
 
 
 def open_or_update_issue(repo: str, body: str) -> None:
+    if not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
+        raise ValueError(f"invalid repository slug: {repo!r}")
     # find open issue with title
     list_cmd = [
         "gh",
@@ -386,7 +601,7 @@ def open_or_update_issue(repo: str, body: str) -> None:
         "--json",
         "number,title",
     ]
-    raw = subprocess.check_output(list_cmd, text=True)
+    raw = subprocess.check_output(list_cmd, text=True, timeout=SUBPROCESS_TIMEOUT)
     items = json.loads(raw)
     num = None
     for it in items:
@@ -402,8 +617,8 @@ def open_or_update_issue(repo: str, body: str) -> None:
             repo,
             "--title",
             ISSUE_TITLE,
-            "--body",
-            body,
+            "--body-file",
+            "-",
         ]
         # label optional
         try:
@@ -411,39 +626,118 @@ def open_or_update_issue(repo: str, body: str) -> None:
                 ["gh", "label", "create", ISSUE_LABEL, "--repo", repo, "--force"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                timeout=SUBPROCESS_TIMEOUT,
             )
             cmd.extend(["--label", ISSUE_LABEL])
         except Exception:
             pass
-        print(subprocess.check_output(cmd, text=True).strip())
+        res = subprocess.run(
+            cmd,
+            input=body,
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=SUBPROCESS_TIMEOUT,
+        )
+        print(res.stdout.strip())
     else:
-        subprocess.check_call(
-            ["gh", "issue", "comment", str(num), "--repo", repo, "--body", body]
+        subprocess.run(
+            [
+                "gh",
+                "issue",
+                "comment",
+                str(num),
+                "--repo",
+                repo,
+                "--body-file",
+                "-",
+            ],
+            input=body,
+            text=True,
+            check=True,
+            timeout=SUBPROCESS_TIMEOUT,
         )
         print(f"commented on issue #{num}")
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing_mode: int | None = None
+    try:
+        existing_mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        existing_mode = None
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=path.parent,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if existing_mode is not None:
+            os.chmod(tmp_path, existing_mode)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
     ap.add_argument("--json", type=Path, help="Write full JSON report")
-    ap.add_argument("--nixpkgs-root", type=Path, help="Local nixpkgs tree for retired scan")
-    ap.add_argument("--open-issue", action="store_true", help="Open/comment GitHub issue on drift")
-    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "HaoZeke/haozeke.github.io"))
+    ap.add_argument(
+        "--nixpkgs-root", type=Path, help="Local nixpkgs tree for retired scan"
+    )
+    ap.add_argument(
+        "--open-issue", action="store_true", help="Open/comment GitHub issue on drift"
+    )
+    ap.add_argument(
+        "--repo",
+        default=os.environ.get("GITHUB_REPOSITORY", "HaoZeke/haozeke.github.io"),
+    )
     args = ap.parse_args(argv)
 
     if not args.catalog.is_file():
         print(f"catalog missing: {args.catalog}", file=sys.stderr)
         return 2
 
-    data = load_catalog(args.catalog)
+    try:
+        data = load_catalog(args.catalog)
+    except (OSError, yaml.YAMLError, ValueError) as exc:
+        print(f"failed to load catalog {args.catalog}: {exc}", file=sys.stderr)
+        return 2
+
     report = run_scans(data, args.nixpkgs_root)
     report["catalog"] = str(args.catalog)
 
     if args.json:
-        args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        try:
+            _write_text_atomic(args.json, json.dumps(report, indent=2) + "\n")
+        except OSError as exc:
+            print(f"failed to write {args.json}: {exc}", file=sys.stderr)
+            return 2
         print(f"wrote {args.json}")
+
+    if report.get("errors"):
+        print(
+            f"ERROR: {len(report['errors'])} registry scan(s) failed; "
+            "skipping issue creation",
+            file=sys.stderr,
+        )
+        for eid, err in sorted(report["errors"].items()):
+            print(f"  - {eid}: {err}", file=sys.stderr)
+        if report.get("drift"):
+            print("--- partial drift summary ---")
+            print(format_issue_body(report))
+        return 2
 
     if report.get("drift"):
         body = format_issue_body(report)

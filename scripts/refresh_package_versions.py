@@ -24,6 +24,7 @@ import json
 import os
 import re
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -410,6 +411,11 @@ def _is_host_outage_error(exc: Exception) -> bool:
 def _atomic_write_text(path: Path, content: str) -> None:
     """Atomically replace `path` via a sibling temp file."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    existing_mode: int | None = None
+    try:
+        existing_mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        existing_mode = None
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -422,6 +428,8 @@ def _atomic_write_text(path: Path, content: str) -> None:
         ) as tmp:
             tmp_path = Path(tmp.name)
             tmp.write(content)
+        if existing_mode is not None:
+            os.chmod(tmp_path, existing_mode)
         os.replace(tmp_path, path)
     except Exception:
         if tmp_path is not None and tmp_path.exists():

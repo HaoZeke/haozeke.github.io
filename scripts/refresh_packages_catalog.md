@@ -34,6 +34,8 @@ CI workflow: `.github/workflows/packages_catalog_scan.yml`
 - Offline check on catalog edits
 - Weekly scan; on drift, opens/comments issue titled
   `packages catalog: registry scan found drift` (label `packages-catalog`)
+- A registry that cannot be read fails the run and opens no issue, because an
+  unanswered lookup is not drift
 
 ## Version refresh (manual + nightly deploy)
 

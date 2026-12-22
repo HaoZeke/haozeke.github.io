@@ -2,8 +2,12 @@
 """Unit checks for the packages catalog (stdlib unittest)."""
 from __future__ import annotations
 
+import contextlib
+import copy
 import importlib.util
+import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,8 +18,8 @@ CATALOG = ROOT / "data" / "packages.yaml"
 
 def _load_checker():
     spec = importlib.util.spec_from_file_location("check_packages_catalog", SCRIPT)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(mod)
     return mod
 
@@ -25,6 +29,9 @@ class TestPackagesCatalog(unittest.TestCase):
     def setUpClass(cls):
         cls.mod = _load_checker()
         cls.data = cls.mod.load_catalog(CATALOG)
+
+    def _fresh_data(self):
+        return copy.deepcopy(self.data)
 
     def test_catalog_file_exists(self):
         self.assertTrue(CATALOG.is_file(), f"missing {CATALOG}")
@@ -47,7 +54,9 @@ class TestPackagesCatalog(unittest.TestCase):
         self.assertEqual(errors, [], msg="\n".join(errors))
 
     def test_main_exit_zero(self):
-        self.assertEqual(self.mod.main([str(CATALOG)]), 0)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(self.mod.main([str(CATALOG)]), 0)
 
     def test_registry_hosts_match_ecosystem(self):
         for eco in self.data["ecosystems"]:
@@ -56,6 +65,141 @@ class TestPackagesCatalog(unittest.TestCase):
                     self.mod.host_ok(eco["id"], pkg["registry_url"]),
                     f"{eco['id']}/{pkg['name']}: {pkg['registry_url']}",
                 )
+
+    def test_invalid_ecosystem_urls_rejected_and_case_insensitive_scheme_allowed(self):
+        # Case-insensitive http(s) scheme should pass
+        ok_data = self._fresh_data()
+        ok_data["ecosystems"][0]["packages"][0]["registry_url"] = (
+            "HTTPS://AUR.ARCHLINUX.ORG/packages/bless-cli"
+        )
+        self.assertEqual(self.mod.validate(ok_data), [])
+
+        bad_urls = [
+            123,
+            "",
+            "ftp://aur.archlinux.org/packages/bless-cli",
+            "javascript:alert(1)",
+            "https://user@aur.archlinux.org/packages/bless-cli",
+            "https://u:p@aur.archlinux.org/packages/bless-cli",
+            "https://[::1/packages/bless-cli",
+            "https://aur.archlinux.org:notaport/packages/bless-cli",
+            "https://evil.example/packages/bless-cli",
+        ]
+        for bad in bad_urls:
+            with self.subTest(bad=bad):
+                data = self._fresh_data()
+                data["ecosystems"][0]["packages"][0]["registry_url"] = bad
+                errors = self.mod.validate(data)
+                self.assertTrue(errors, f"expected error for {bad!r}")
+
+        # Optional URL fields on packages and ecosystems are also validated
+        data = self._fresh_data()
+        data["ecosystems"][0]["packages"][0]["homepage"] = "https://user@example.com/"
+        self.assertTrue(self.mod.validate(data))
+
+    def test_invalid_notables_and_retired_urls_rejected(self):
+        for bad in [
+            None,
+            42,
+            "ftp://github.com/org/repo",
+            "https://user@github.com/org/repo",
+            "https://[::1/org/repo",
+        ]:
+            with self.subTest(section="notables", bad=bad):
+                data = self._fresh_data()
+                data["upstream"]["notables"][0]["url"] = bad
+                errors = self.mod.validate(data)
+                self.assertTrue(
+                    any("upstream.notables[0].url" in e for e in errors),
+                    errors,
+                )
+
+            with self.subTest(section="retired", bad=bad):
+                data = self._fresh_data()
+                data["retired"]["registries"][0]["packages"][0]["registry_url"] = bad
+                errors = self.mod.validate(data)
+                self.assertTrue(
+                    any("retired[nixpkgs]" in e and "registry_url" in e for e in errors),
+                    errors,
+                )
+
+    def test_non_string_and_duplicate_ecosystem_ids_rejected(self):
+        data = self._fresh_data()
+        data["ecosystems"][0]["id"] = 123
+        errors = self.mod.validate(data)
+        self.assertTrue(any("id" in e for e in errors), errors)
+
+        dup = self._fresh_data()
+        dup["ecosystems"].append(copy.deepcopy(dup["ecosystems"][0]))
+        errors = self.mod.validate(dup)
+        self.assertTrue(any("duplicate ecosystem id" in e for e in errors), errors)
+
+    def test_duplicate_package_names_within_ecosystem_rejected(self):
+        data = self._fresh_data()
+        pkg = copy.deepcopy(data["ecosystems"][0]["packages"][0])
+        data["ecosystems"][0]["packages"].append(pkg)
+        errors = self.mod.validate(data)
+        self.assertTrue(any("duplicate package name" in e for e in errors), errors)
+
+        # Case-insensitive duplicate within the same ecosystem
+        data_ci = self._fresh_data()
+        pkg_ci = copy.deepcopy(data_ci["ecosystems"][0]["packages"][0])
+        pkg_ci["name"] = pkg_ci["name"].upper()
+        data_ci["ecosystems"][0]["packages"].append(pkg_ci)
+        errors_ci = self.mod.validate(data_ci)
+        self.assertTrue(any("duplicate package name" in e for e in errors_ci), errors_ci)
+
+    def test_bool_rejected_as_int(self):
+        for field in ("total", "org_count"):
+            for value in (True, False):
+                with self.subTest(field=field, value=value):
+                    data = self._fresh_data()
+                    data["upstream"][field] = value
+                    errors = self.mod.validate(data)
+                    self.assertTrue(
+                        any(f"upstream.{field}" in e for e in errors),
+                        errors,
+                    )
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            err_buf = io.StringIO()
+            out_buf = io.StringIO()
+
+            # Exit 1: syntactically valid YAML that fails schema validation
+            invalid_catalog = root / "invalid.yaml"
+            invalid_catalog.write_text("ecosystems: []\n", encoding="utf-8")
+            with contextlib.redirect_stderr(err_buf):
+                self.assertEqual(self.mod.main([str(invalid_catalog)]), 1)
+
+            # Exit 2: missing catalog file
+            with contextlib.redirect_stderr(err_buf):
+                self.assertEqual(self.mod.main([str(root / "missing.yaml")]), 2)
+
+            # Exit 2: malformed YAML
+            broken_yaml = root / "broken.yaml"
+            broken_yaml.write_text("ecosystems:\n  - [\n", encoding="utf-8")
+            with contextlib.redirect_stderr(err_buf):
+                self.assertEqual(self.mod.main([str(broken_yaml)]), 2)
+
+            # Exit 2: non-mapping YAML root
+            list_yaml = root / "list.yaml"
+            list_yaml.write_text("- item\n", encoding="utf-8")
+            with contextlib.redirect_stderr(err_buf):
+                self.assertEqual(self.mod.main([str(list_yaml)]), 2)
+
+            # Argparse exit 2 on unexpected extra arguments
+            with contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    self.mod.main([str(CATALOG), "extra"])
+            self.assertEqual(cm.exception.code, 2)
+
+            # Argparse exit 0 on --help
+            with contextlib.redirect_stdout(out_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    self.mod.main(["--help"])
+            self.assertEqual(cm.exception.code, 0)
 
 
 if __name__ == "__main__":

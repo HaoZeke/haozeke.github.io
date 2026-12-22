@@ -7,6 +7,7 @@ Exit 0 on success; non-zero with messages on failure.
 """
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -15,11 +16,24 @@ from urllib.parse import urlparse
 try:
     import yaml
 except ImportError:  # stdlib-only fallback via a tiny subset is not enough
-    print("ERROR: PyYAML required (pip install pyyaml | conda install pyyaml)", file=sys.stderr)
+    print(
+        "ERROR: PyYAML required (pip install pyyaml | conda install pyyaml)",
+        file=sys.stderr,
+    )
     sys.exit(2)
 
 # Required ecosystem ids for the public inventory
-REQUIRED_ECOSYSTEMS = ("aur", "conda-forge", "pypi", "crates", "spack", "melpa", "containers", "cran", "ropensci")
+REQUIRED_ECOSYSTEMS = (
+    "aur",
+    "conda-forge",
+    "pypi",
+    "crates",
+    "spack",
+    "melpa",
+    "containers",
+    "cran",
+    "ropensci",
+)
 
 # registry_url host must match one of these (substring / exact host rules)
 HOST_RULES: dict[str, tuple[str, ...]] = {
@@ -34,7 +48,8 @@ HOST_RULES: dict[str, tuple[str, ...]] = {
     "ropensci": ("ropensci.org", "docs.ropensci.org", "r-universe.dev", "github.com"),
 }
 
-
+HTTP_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+OPTIONAL_PKG_URL_FIELDS = ("homepage", "feedstock_url", "stats_url", "recipe_url")
 
 
 def load_catalog(path: Path) -> dict:
@@ -44,49 +59,110 @@ def load_catalog(path: Path) -> dict:
     return data
 
 
+def _is_pos_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _validate_http_url(url: object, label: str) -> tuple[str | None, str | None]:
+    """Validate an http(s) URL string without userinfo.
+
+    Returns (hostname_lower, error_message).
+    """
+    if not isinstance(url, str) or not url.strip():
+        return None, f"{label}: must be a non-empty http(s) URL string"
+    if not HTTP_URL_RE.match(url):
+        return None, f"{label}: must be http(s)"
+    try:
+        parsed = urlparse(url)
+        _ = parsed.port
+    except ValueError as exc:
+        return None, f"{label}: invalid URL ({exc})"
+    if parsed.scheme.lower() not in ("http", "https"):
+        return None, f"{label}: must be http(s)"
+    if "@" in parsed.netloc or parsed.username is not None or parsed.password is not None:
+        return None, f"{label}: URL must not contain userinfo (@)"
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None, f"{label}: URL missing host"
+    return host, None
+
+
 def host_ok(eco_id: str, url: str) -> bool:
-    host = (urlparse(url).hostname or "").lower()
+    host, err = _validate_http_url(url, "url")
+    if err or not host:
+        return False
     allowed = HOST_RULES.get(eco_id, ())
     return any(host == a or host.endswith("." + a) for a in allowed)
 
 
 def validate(data: dict) -> list[str]:
     errors: list[str] = []
+    if not isinstance(data, dict):
+        return ["catalog root must be a mapping"]
+
+    if "source_url" in data and data["source_url"] is not None:
+        _, err = _validate_http_url(data["source_url"], "source_url")
+        if err:
+            errors.append(err)
+
     ecosystems = data.get("ecosystems")
     if not isinstance(ecosystems, list) or not ecosystems:
         return ["ecosystems must be a non-empty list"]
 
-    by_id = {}
+    by_id: dict[str, dict] = {}
+    seen_ids: set[str] = set()
     for i, eco in enumerate(ecosystems):
         if not isinstance(eco, dict):
             errors.append(f"ecosystems[{i}] must be a mapping")
             continue
         eid = eco.get("id")
-        if not eid:
-            errors.append(f"ecosystems[{i}] missing id")
+        if not isinstance(eid, str) or not eid.strip():
+            errors.append(f"ecosystems[{i}] missing string id")
             continue
+        eid_key = eid.lower()
+        if eid_key in seen_ids:
+            errors.append(f"duplicate ecosystem id: {eid!r}")
+            continue
+        seen_ids.add(eid_key)
         by_id[eid] = eco
+        if "hub_url" in eco and eco["hub_url"] is not None:
+            _, err = _validate_http_url(eco["hub_url"], f"{eid}.hub_url")
+            if err:
+                errors.append(err)
         pkgs = eco.get("packages")
         if not isinstance(pkgs, list) or len(pkgs) < 1:
             errors.append(f"ecosystem {eid!r}: need ≥1 package")
             continue
+        seen_pkgs: set[str] = set()
         for j, pkg in enumerate(pkgs):
             if not isinstance(pkg, dict):
                 errors.append(f"{eid}[{j}]: package must be a mapping")
                 continue
             name = pkg.get("name")
             url = pkg.get("registry_url")
-            if not name or not isinstance(name, str):
+            if not isinstance(name, str) or not name.strip():
                 errors.append(f"{eid}[{j}]: missing name")
-            if not url or not isinstance(url, str):
-                errors.append(f"{eid}[{j}]: missing registry_url")
-            elif not re.match(r"^https?://", url):
-                errors.append(f"{eid}/{name}: registry_url must be http(s)")
+            else:
+                name_key = name.lower()
+                if name_key in seen_pkgs:
+                    errors.append(f"{eid}: duplicate package name {name!r}")
+                else:
+                    seen_pkgs.add(name_key)
+            host, url_err = _validate_http_url(url, f"{eid}/{name}: registry_url")
+            if url_err:
+                errors.append(url_err)
             elif not host_ok(eid, url):
                 errors.append(
                     f"{eid}/{name}: registry_url host not allowed for ecosystem "
-                    f"(got {urlparse(url).hostname!r})"
+                    f"(got {host!r})"
                 )
+            for field in OPTIONAL_PKG_URL_FIELDS:
+                if field in pkg and pkg[field] is not None:
+                    _, opt_err = _validate_http_url(
+                        pkg[field], f"{eid}/{name}: {field}"
+                    )
+                    if opt_err:
+                        errors.append(opt_err)
 
     for req in REQUIRED_ECOSYSTEMS:
         if req not in by_id:
@@ -97,22 +173,49 @@ def validate(data: dict) -> list[str]:
         if not isinstance(upstream, dict):
             errors.append("upstream must be a mapping when present")
         else:
-            if not isinstance(upstream.get("total"), int) or upstream["total"] < 1:
+            if not _is_pos_int(upstream.get("total")):
                 errors.append("upstream.total must be a positive int")
-            if not isinstance(upstream.get("org_count"), int) or upstream["org_count"] < 1:
+            if not _is_pos_int(upstream.get("org_count")):
                 errors.append("upstream.org_count must be a positive int")
-            if not upstream.get("data_url"):
+            if "forge_count" in upstream and upstream["forge_count"] is not None:
+                if not _is_pos_int(upstream["forge_count"]):
+                    errors.append("upstream.forge_count must be a positive int")
+            data_url = upstream.get("data_url")
+            if not isinstance(data_url, str) or not data_url.strip():
                 errors.append("upstream.data_url required for lazy-loaded full list")
+            elif not (data_url.startswith("/") and not data_url.startswith("//")):
+                _, err = _validate_http_url(data_url, "upstream.data_url")
+                if err:
+                    errors.append(err)
             notables = upstream.get("notables")
             if not isinstance(notables, list) or len(notables) < 1:
                 errors.append("upstream.notables must be a non-empty list")
             else:
                 for j, repo in enumerate(notables):
-                    if not isinstance(repo, dict) or not repo.get("name") or not repo.get("url"):
-                        errors.append(f"upstream.notables[{j}]: need name + url")
+                    if not isinstance(repo, dict):
+                        errors.append(f"upstream.notables[{j}]: must be a mapping")
+                        continue
+                    rname = repo.get("name")
+                    if not isinstance(rname, str) or not rname.strip():
+                        errors.append(f"upstream.notables[{j}]: need name")
+                    _, url_err = _validate_http_url(
+                        repo.get("url"), f"upstream.notables[{j}].url"
+                    )
+                    if url_err:
+                        errors.append(url_err)
             forges = upstream.get("forge_summary")
             if not isinstance(forges, list) or len(forges) < 1:
                 errors.append("upstream.forge_summary must be a non-empty list")
+            else:
+                for j, forge in enumerate(forges):
+                    if not isinstance(forge, dict):
+                        errors.append(f"upstream.forge_summary[{j}]: must be a mapping")
+                        continue
+                    for int_field in ("total", "org_count"):
+                        if int_field in forge and not _is_pos_int(forge[int_field]):
+                            errors.append(
+                                f"upstream.forge_summary[{j}].{int_field} must be a positive int"
+                            )
 
     retired = data.get("retired")
     if retired is not None:
@@ -123,40 +226,92 @@ def validate(data: dict) -> list[str]:
             if not isinstance(regs, list) or len(regs) < 1:
                 errors.append("retired.registries must be a non-empty list")
             else:
+                seen_rids: set[str] = set()
                 for i, reg in enumerate(regs):
-                    if not isinstance(reg, dict) or not reg.get("id") or not reg.get("name"):
+                    if not isinstance(reg, dict):
+                        errors.append(f"retired.registries[{i}]: must be a mapping")
+                        continue
+                    rid = reg.get("id")
+                    rname = reg.get("name")
+                    if (
+                        not isinstance(rid, str)
+                        or not rid.strip()
+                        or not isinstance(rname, str)
+                        or not rname.strip()
+                    ):
                         errors.append(f"retired.registries[{i}]: need id + name")
                         continue
+                    rid_key = rid.lower()
+                    if rid_key in seen_rids:
+                        errors.append(f"retired.registries: duplicate id {rid!r}")
+                        continue
+                    seen_rids.add(rid_key)
+                    if "hub_url" in reg and reg["hub_url"] is not None:
+                        _, err = _validate_http_url(
+                            reg["hub_url"], f"retired[{rid}].hub_url"
+                        )
+                        if err:
+                            errors.append(err)
                     pkgs = reg.get("packages")
                     if not isinstance(pkgs, list) or len(pkgs) < 1:
                         errors.append(f"retired.registries[{i}]: need ≥1 package")
                         continue
+                    seen_rpkgs: set[str] = set()
                     for j, pkg in enumerate(pkgs):
                         if not isinstance(pkg, dict):
-                            errors.append(f"retired[{reg.get('id')}][{j}]: mapping required")
+                            errors.append(f"retired[{rid}][{j}]: mapping required")
                             continue
-                        if not pkg.get("name") or not pkg.get("registry_url"):
-                            errors.append(
-                                f"retired[{reg.get('id')}][{j}]: need name + registry_url"
-                            )
+                        pname = pkg.get("name")
+                        if not isinstance(pname, str) or not pname.strip():
+                            errors.append(f"retired[{rid}][{j}]: need name")
+                        else:
+                            pkey = pname.lower()
+                            if pkey in seen_rpkgs:
+                                errors.append(
+                                    f"retired[{rid}]: duplicate package name {pname!r}"
+                                )
+                            else:
+                                seen_rpkgs.add(pkey)
+                        _, url_err = _validate_http_url(
+                            pkg.get("registry_url"),
+                            f"retired[{rid}]/{pname}: registry_url",
+                        )
+                        if url_err:
+                            errors.append(url_err)
+                        for field in OPTIONAL_PKG_URL_FIELDS:
+                            if field in pkg and pkg[field] is not None:
+                                _, opt_err = _validate_http_url(
+                                    pkg[field], f"retired[{rid}]/{pname}: {field}"
+                                )
+                                if opt_err:
+                                    errors.append(opt_err)
                         if not pkg.get("last_touched"):
                             errors.append(
-                                f"retired[{reg.get('id')}]/{pkg.get('name')}: need last_touched"
+                                f"retired[{rid}]/{pname}: need last_touched"
                             )
 
     return errors
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
     root = Path(__file__).resolve().parents[1]
-    path = Path(argv[0]) if argv else root / "data" / "packages.yaml"
+    default_catalog = root / "data" / "packages.yaml"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "catalog",
+        nargs="?",
+        type=Path,
+        default=default_catalog,
+        help="Path to packages catalog YAML (default: data/packages.yaml)",
+    )
+    args = parser.parse_args(argv)
+    path: Path = args.catalog
     if not path.is_file():
         print(f"ERROR: catalog not found: {path}", file=sys.stderr)
         return 2
     try:
         data = load_catalog(path)
-    except Exception as exc:  # noqa: BLE001 — surface parse errors cleanly
+    except (OSError, yaml.YAMLError, ValueError) as exc:
         print(f"ERROR: failed to load {path}: {exc}", file=sys.stderr)
         return 2
     errors = validate(data)

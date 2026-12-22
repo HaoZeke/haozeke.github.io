@@ -20,16 +20,25 @@ DESC = re.compile(r'\bdescription\s*=\s*"([^"]+)"')
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
-        print("usage: scan_nixpkgs_maintainers.py <nixpkgs-root> [handle]", file=sys.stderr)
+        print(
+            "usage: scan_nixpkgs_maintainers.py <nixpkgs-root> [handle]",
+            file=sys.stderr,
+        )
         return 2
     root = Path(argv[1])
-    handle = argv[2] if len(argv) > 2 else "HaoZeke"
+    handle = argv[2].strip() if len(argv) > 2 else "HaoZeke"
+    if not handle:
+        print("empty maintainer handle", file=sys.stderr)
+        return 2
     if not root.is_dir():
         print(f"missing nixpkgs root: {root}", file=sys.stderr)
         return 2
-    needle = handle.encode()
+    needle = handle.encode("utf-8")
+    maintainers_re = re.compile(
+        rf"\bmaintainers\s*=\s*(?:with\s+[^;]+;\s*)?\[[^\]]*\b{re.escape(handle)}\b[^\]]*\]"
+    )
     hits: list[Path] = []
-    for path in root.rglob("*.nix"):
+    for path in sorted(root.rglob("*.nix")):
         try:
             data = path.read_bytes()
         except OSError:
@@ -39,19 +48,23 @@ def main(argv: list[str]) -> int:
         # skip maintainer-list itself for package rows
         rel = path.relative_to(root).as_posix()
         if rel.endswith("maintainers/maintainer-list.nix"):
-            print(f"MAINTAINER_ENTRY	{rel}")
+            print(f"MAINTAINER_ENTRY\t{rel}")
             continue
         text = data.decode("utf-8", errors="replace")
-        if f"maintainers.{handle}" not in text and f"[ {handle} ]" not in text and f"[ {handle};" not in text:
-            # still record if handle appears in maintainers context
-            if "maintainers" not in text:
-                continue
-        pname = (PNAME.search(text) or type("M", (), {"group": lambda *_: "?"})()).group(1)
-        version = (VERSION.search(text) or type("M", (), {"group": lambda *_: "?"})()).group(1)
-        desc = (DESC.search(text) or type("M", (), {"group": lambda *_: ""})()).group(1)
+        if not maintainers_re.search(text):
+            continue
+        pname_m = PNAME.search(text)
+        version_m = VERSION.search(text)
+        desc_m = DESC.search(text)
+        pname = " ".join((pname_m.group(1) if pname_m else "?").split())
+        version = " ".join((version_m.group(1) if version_m else "?").split())
+        desc = " ".join((desc_m.group(1) if desc_m else "").split())
         print(f"PACKAGE\t{rel}\t{pname}\t{version}\t{desc}")
         hits.append(path)
-    print(f"# packages_with_handle={len(hits)} handle={handle} root={root}", file=sys.stderr)
+    print(
+        f"# packages_with_handle={len(hits)} handle={handle} root={root}",
+        file=sys.stderr,
+    )
     return 0
 
 
