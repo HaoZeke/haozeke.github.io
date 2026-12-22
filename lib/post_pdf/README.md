@@ -63,7 +63,7 @@ Opt out: `pdf: false` in front matter, or `params.postPdf = false`.
 ## Typography
 
 Atkinson Hyperlegible (`static/fonts/atkinson/`), print CSS in
-`assets/post-pdf/print.css`, site chrome in `static/css/post-pdf-ui.css`.
+`assets/post-pdf/print.css`, site chrome bundled by the theme (`hello-friend-ng-hz`).
 
 ## Write-access inventory (public artifact)
 
