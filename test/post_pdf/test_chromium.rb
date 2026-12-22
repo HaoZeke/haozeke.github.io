@@ -118,6 +118,8 @@ class TestChromium < Minitest::Test
     printer = PostPdf::Chromium.new(binary: stub, timeout: 0.3)
     err = assert_raises(PostPdf::Chromium::Error) { printer.print(@html, pdf) }
     assert_match(/timed out/, err.message)
+    # Nothing is left to wait for, so the browser is gone.
+    assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
     refute File.exist?(pdf)
   end
 end
