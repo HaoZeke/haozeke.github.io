@@ -140,14 +140,16 @@ jobs:
           if [ "${rc}" -eq 2 ]; then
             exit 2
           elif [ "${rc}" -ne 0 ]; then
-            echo "version refresh exited with ${rc}; continuing with existing catalog"
+            echo "::warning title=Package versions::The refresh ended with ${rc}, so /packages/ keeps the versions of the repository."
           fi
 
       # A build does not have the webmentions that an earlier one has fetched, so it asks for all of them.
       - name: Fetch Webmentions
         env:
           WEBMENTIONS_TOKEN: ${{ secrets.WEBMENTIONS_TOKEN }}
-        run: pixi run fetch-webmentions || echo "webmention fetch skipped"
+        run: |
+          pixi run fetch-webmentions ||
+            echo "::warning title=Webmentions::They could not be fetched, so the pages of this build show none."
 
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
