@@ -86,16 +86,16 @@ Every check below mirrors [[file:.github/workflows/site_builder.yml][.github/wor
    pixi run check-packages
    #+end_src
 
-5. Unit tests of the site checker:
+5. Unit tests of the site checker, which is part of the theme:
    #+begin_src bash
    pixi run test-js
-   # npm test (node --test tests/*.test.mjs)
+   # npm test (node --test themes/hello-friend-ng-hz/scripts/check-site.test.ts)
    #+end_src
 
-6. Rendered HTML, links, anchors, series order, bylines, math, search index, and JSON Feed checks (no live server required):
+6. Rendered HTML, links, files, the content security policy in [[file:static/_headers][static/_headers]], series order, bylines, math, search index, and RSS and JSON feeds (no live server required):
    #+begin_src bash
    pixi run check-site
-   # node scripts/check-site.mjs public
+   # node themes/hello-friend-ng-hz/scripts/check-site.ts public (pixi.toml has the options)
    #+end_src
 
 7. Archive typography, column alignment, code links, theme toggle, and footer hit-area measurements in Chromium (with and without JavaScript, across widths 320 to 1545):
@@ -119,7 +119,7 @@ Figure handling is shared between the site theme ([[file:themes/hello-friend-ng-
 - ~drawing~ (line art, sketches, keyboard layouts on light paper) :: Mark in Org with ~#+ATTR_HTML: :class drawing~. Dark mode applies ~filter: invert(92%) hue-rotate(180deg)~ (disabled under ~forced-colors: active~), and ~ArticleFigures.prepare~ adds ~link="<src>"~ to open the unmodified image.
 - Default (no class -- photographs, screenshots, and greyscale-encoded plots) :: Leave ~:class~ off photographs, UI screenshots, and plots where grey levels carry the data so no dark-mode filter alters their values.
 
-During ~rake md~, ~ArticleFigures.prepare~ also reads intrinsic ~width~ and ~height~ for local images (~png~, ~jpg~/~jpeg~, ~gif~, ~webp~, and ~svg~) and adds ~loading="lazy"~ to every content image after the first on a page (preserving explicit ~loading~ or size attributes). Every non-decorative image needs non-empty ~alt~ text (~scripts/check-site.mjs~ fails the build otherwise).
+During ~rake md~, ~ArticleFigures.prepare~ also reads intrinsic ~width~ and ~height~ for local images (~png~, ~jpg~/~jpeg~, ~gif~, ~webp~, and ~svg~) and adds ~loading="lazy"~ to every content image after the first on a page (preserving explicit ~loading~ or size attributes). Every non-decorative image needs non-empty ~alt~ text (~check-site~ fails the build otherwise).
 
 * Code for a post
 
