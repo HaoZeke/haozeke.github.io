@@ -173,8 +173,10 @@ class TestWriteAccess < Minitest::Test
       File.write(full, JSON.generate(full_sample))
       FileUtils.mkdir_p(File.join(root, "static/data"))
       File.write(File.join(root, "data/packages.yaml"), <<~YAML)
+        updated: '2026-08-01'
         upstream:
           title: Write access
+          updated: '2020-01-01'
           total: 0
           org_count: 0
           forge_count: 0
@@ -205,6 +207,8 @@ class TestWriteAccess < Minitest::Test
 
       yaml = File.read(File.join(root, "data/packages.yaml"))
       assert_match(/total: 6/, yaml)
+      assert_match(/^  updated: '2026-07-09'$/, yaml)
+      assert_match(/^updated: '2026-08-01'$/, yaml, "the date of the versions is not the date of these figures")
     ensure
       FileUtils.remove_entry(root)
     end

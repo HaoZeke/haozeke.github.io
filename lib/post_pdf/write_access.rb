@@ -189,7 +189,7 @@ module PostPdf
       true
     end
 
-    # Write public JSON. Optionally sync data/packages.yaml upstream counts.
+    # Write public JSON. Optionally sync the figures in data/packages.yaml.
     def export!(root:, full_path: nil, public_path: nil, sync_yaml: true)
       root = File.expand_path(root)
       full_path ||= find_full_path(root)
@@ -216,7 +216,7 @@ module PostPdf
       }
     end
 
-    # Update only the numeric upstream totals in packages.yaml (no full rewrite).
+    # Update only the upstream totals in packages.yaml, and the date they are of (no full rewrite).
     # Anchors tightly per `- id:` entry so replacements cannot cross into sibling forges.
     def sync_packages_yaml!(yaml_path, payload)
       text = File.read(yaml_path, encoding: "UTF-8")
@@ -235,6 +235,13 @@ module PostPdf
           end
           all_matched = false unless replaced
         end
+
+        dated = false
+        block = block.sub(/^(  updated:[ \t]*)[^\s][^\r\n]*/) do
+          dated = true
+          "#{Regexp.last_match(1)}'#{payload["generated"]}'"
+        end
+        all_matched = false unless dated
 
         Array(payload["forges"]).each do |forge|
           fid = Regexp.escape(forge["id"].to_s)

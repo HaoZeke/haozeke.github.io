@@ -4,7 +4,7 @@
 Offline-friendly: no network. Asserts each ecosystem key is present and every
 package has name + registry_url with a host matching the ecosystem registry.
 Notable repositories must also be in static/data/write-access.json, the export
-that leaves out private ones.
+that leaves out private ones, and the figures and their date must be its own.
 Exit 0 on success; non-zero with messages on failure.
 """
 from __future__ import annotations
@@ -306,6 +306,22 @@ def check_notables(data: dict, export: dict) -> list[str]:
     ]
 
 
+def check_figures(data: dict, export: dict) -> list[str]:
+    """Report catalog figures that are not those of the public export."""
+    upstream = data.get("upstream") or {}
+    fields = {
+        "updated": "generated",
+        "total": "total",
+        "org_count": "org_count",
+        "forge_count": "forge_count",
+    }
+    return [
+        f"upstream.{field}: {upstream.get(field)!r}, but the public export says {export.get(key)!r}"
+        for field, key in fields.items()
+        if upstream.get(field) != export.get(key)
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     default_catalog = root / "data" / "packages.yaml"
@@ -331,7 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     export = path.resolve().parents[1] / "static" / "data" / "write-access.json"
     if not errors and export.is_file():
         try:
-            errors = check_notables(data, json.loads(export.read_text(encoding="utf-8")))
+            public = json.loads(export.read_text(encoding="utf-8"))
+            errors = check_notables(data, public) + check_figures(data, public)
         except (OSError, ValueError) as exc:
             errors = [f"failed to load {export}: {exc}"]
     if errors:

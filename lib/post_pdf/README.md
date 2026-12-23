@@ -82,6 +82,7 @@ Writes `static/data/write-access.json` with:
 - **names**: public repositories only
 
 PDF and site UI both consume the public file. Private names never ship.
+The totals and their date also go into `upstream` in `data/packages.yaml`, where the page reads them.
 
 ## Markdown and links
 

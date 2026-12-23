@@ -169,6 +169,16 @@ class TestPackagesCatalog(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn(named[0]["name"], errors[0])
 
+    def test_figures_must_be_those_of_the_public_export(self):
+        upstream = {"updated": "2026-10-05", "total": 6, "org_count": 2, "forge_count": 1}
+        export = {"generated": "2026-10-05", "total": 6, "org_count": 2, "forge_count": 1}
+        self.assertEqual(self.mod.check_figures({"upstream": upstream}, export), [])
+        for field in upstream:
+            with self.subTest(field=field):
+                errors = self.mod.check_figures({"upstream": {**upstream, field: None}}, export)
+                self.assertEqual(len(errors), 1)
+                self.assertIn(f"upstream.{field}", errors[0])
+
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
