@@ -4,6 +4,7 @@
 #+hugo_weight: nil
 #+hugo_front_matter_key_replace: description>summary
 #+hugo_auto_set_lastmod: nil
+#+hugo_paired_shortcodes: code-tabs tab sidenote
 #+bibliography: biblio/refs.bib
 
 #+seq_todo: TODO DRAFT DONE
@@ -94,7 +95,13 @@ CLOSED: [2021-09-19 Sun 17:39]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 ~nix~ aside[fn:whynot], I shifted to [[https://asdf-vm.com/guide/getting-started.html][asdf]] to manage different language versions.
-Note that this snippet was written for pre-0.16 Bash ~asdf~ (~v0.8.1~) -- starting with ~asdf~ 0.16 (the Go rewrite), install the precompiled binary from your package manager or GitHub Releases instead of cloning ~~/.asdf~, put ~${ASDF_DATA_DIR:-$HOME/.asdf}/shims~ on ~PATH~, and use ~asdf set -u <tool> <version>~ (home) or ~asdf set <tool> <version>~ (local) instead of ~asdf global~ / ~asdf local~.
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+This snippet was written for pre-0.16 Bash ~asdf~ (~v0.8.1~) -- starting with ~asdf~ 0.16 (the Go rewrite), install the precompiled binary from your package manager or GitHub Releases instead of cloning ~~/.asdf~, put ~${ASDF_DATA_DIR:-$HOME/.asdf}/shims~ on ~PATH~, and use ~asdf set -u <tool> <version>~ (home) or ~asdf set <tool> <version>~ (local) instead of ~asdf global~ / ~asdf local~.
+#+end_alert
 #+begin_src bash
 # Historical pre-0.16 Bash installation (see getting-started link above for asdf >= 0.16)
 git clone https://github.com/asdf-vm/asdf.git ~/.asdf --branch v0.8.1
@@ -652,7 +659,13 @@ CLOSED: [2023-11-15 Wed 19:06]
 :END:
 In general, ~detexify~ ([[https://detexify.kirelabs.org/][here]]) and [[https://rgoswami.me/posts/managing-scanned-books/][my ScanTools workflow]] are great. However,
 sometimes more can be done.
-Note that the original 2023 setup below used the now-retired ~-c pytorch~ conda channel; today install PyTorch via ~conda-forge~ (or ~pip~ wheels from ~pytorch.org~), ensure ~pypdfium2 >= 4.25.0~ when rendering PDFs with ~doctr~, or look at newer full-document OCR tools such as ~marker~ or ~docling~ (or ~mathpix~ for commercial LaTeX OCR).
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+The original 2023 setup below used the now-retired ~-c pytorch~ conda channel; today install PyTorch via ~conda-forge~ (or ~pip~ wheels from ~pytorch.org~), ensure ~pypdfium2 >= 4.25.0~ when rendering PDFs with ~doctr~, or look at newer full-document OCR tools such as ~marker~ or ~docling~ (or ~mathpix~ for commercial LaTeX OCR).
+#+end_alert
 #+begin_src bash
 micromamba create -n textocr -c conda-forge python=3.11 torchvision
 micromamba activate textocr
@@ -1340,17 +1353,21 @@ CLOSED: [2025-07-26 Sat 19:47]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 During a rebase I often only want the first of the unmerged files.
-From the top of the repository, in ~bash~
+From the top of the repository, in ~bash~ or in ~nushell~
 
+#+attr_shortcode: :group shell :label Open the first unmerged file
+#+begin_code-tabs
+#+attr_shortcode: :label Bash :key bash
+#+begin_tab
 #+begin_src bash
 if IFS= read -r -d '' path < <(git diff --name-only --diff-filter=U -z)
 then
     emacsclient -n -- "$path"
 fi
 #+end_src
-
-or in ~nushell~
-
+#+end_tab
+#+attr_shortcode: :label Nushell :key nushell
+#+begin_tab
 #+begin_src nu
 (^git diff --name-only --diff-filter=U -z
  | split row "\u{0}"
@@ -1358,6 +1375,8 @@ or in ~nushell~
  | first 1
  | each {|path| ^emacsclient -n -- $path })
 #+end_src
+#+end_tab
+#+end_code-tabs
 
 ~U~ is for [[https://git-scm.com/docs/git-diff][unmerged]]. The list changes when I stage the file. Run the
 same thing again to get the next one. With no conflicts there is nothing
@@ -1772,7 +1791,13 @@ Slack is unusable. Pidgin and Finch are marginally better. [[https://github.com/
 - Get the Cookies ~d~ token (~$COOKIE~) from:
   + devtools->Application->Storage->Cookies-> ~d~ (keep the ~xoxd-~ value URL-encoded if your browser displays it decoded)
 Join them together with a space so it is ~$MAIN $COOKIE~ and use that as the password for Pidgin.
-Note that signing out of that browser session revokes the token pair (simply close the tab instead), and because Slack deprecated legacy RTM endpoints, workspace compatibility depends on current ~slack-libpurple~ support.
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+Signing out of that browser session revokes the token pair (simply close the tab instead), and because Slack deprecated legacy RTM endpoints, workspace compatibility depends on current ~slack-libpurple~ support.
+#+end_alert
 # TODO(rg) :: Later, setup ~gntrc~ from ~man finch~ to use ~nchat~ like bindings.
 ** TODO Audio wrangling
 #+begin_src bash
@@ -2067,11 +2092,25 @@ Apropos nothing. R1 represents the remote machine. L1 denotes the local machine.
 Tailscale connects the two.
 
 Keep Ollama bound to loopback on R1 (~127.0.0.1:11434~) since we forward it over SSH rather than exposing it on every network interface:
+#+attr_shortcode: :group gpu :label Install Ollama on R1
+#+begin_code-tabs
+#+attr_shortcode: :label CPU :key cpu
+#+begin_tab
+#+begin_src bash
+# R1
+pixi global install --environment llmlocal ollama gpustat
+#+end_src
+#+end_tab
+#+attr_shortcode: :label GPU :key gpu
+#+begin_tab
+#+begin_src bash
+# R1
+pixi global install --environment llmlocal "ollama *cuda*" gpustat
+#+end_src
+#+end_tab
+#+end_code-tabs
 #+begin_src bash
 # R1, assuming Ollama is installed
-pixi global install --environment llmlocal ollama gpustat
-# or with a GPU
-pixi global install --environment llmlocal "ollama *cuda*" gpustat
 export OLLAMA_HOST="127.0.0.1:11434"
 ollama serve
 # another tab on R1 to pull/run a model and watch VRAM

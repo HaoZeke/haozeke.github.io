@@ -4,6 +4,7 @@
 #+hugo_front_matter_format: yaml
 #+hugo_front_matter_key_replace: description>summary
 #+hugo_auto_set_lastmod: nil
+#+hugo_paired_shortcodes: code-tabs tab sidenote
 #+bibliography: biblio/refs.bib
 #+cite_export: ookcite
 
@@ -1259,7 +1260,13 @@ I might eventually go back to GA, if I go over the 10k page view limit. Then
 again, I might not. It might be more like, I only care about the first 10k
 people who make it to my site.
 
-*UPDATE:* This site has since shifted to Clicky, for [[Analytics II: Goat to Clicky][reasons outlined here]].
+#+attr_html: :class info-alert
+#+begin_alert
+#+begin_alert-heading
+*Update*
+#+end_alert-heading
+This site has since shifted to Clicky, for [[Analytics II: Goat to Clicky][reasons outlined here]].
+#+end_alert
 * TODO Fediverse Thoughts
 ** Background
 I recently decided to take a half day off. Naturally I began looking into things
@@ -2849,7 +2856,13 @@ Note that in this method, on Linux systems, the locale problem has to be fixed
 with the explicit export. This means that this should be used mostly with
 project level environments, instead of populating the global shell RC files.
 
-*Update:* There is [[Emacs for Nix-R][another post]] with methods to reload this configuration automatically
+#+attr_html: :class info-alert
+#+begin_alert
+#+begin_alert-heading
+*Update*
+#+end_alert-heading
+There is [[Emacs for Nix-R][another post]] with methods to reload this configuration automatically
+#+end_alert
 ** Conclusions
 Of the methods described, the most useful method for working with packages not
 hosted on CRAN is through the user-profile, while the ~shell.nix~ method is
@@ -3524,7 +3537,13 @@ have worked out well. ~R~ with Nix has finally become a truly viable combination
 for any and every analysis under the sun. Some parts of the workflow are still a
 bit janky, but will probably resolve themselves over time.
 
-*Update:* There is [[Emacs for Nix-R][a final part]] detailing automated ways of reloading the system configuration
+#+attr_html: :class info-alert
+#+begin_alert
+#+begin_alert-heading
+*Update*
+#+end_alert-heading
+There is [[Emacs for Nix-R][a final part]] detailing automated ways of reloading the system configuration
+#+end_alert
 
 [fn:wherehook] My motivations were laid out in the [[Nix with R and devtools][aforementioned post]], and will not be repeated
 [fn:explaaiin] For why this is written this way, see the [[Nix with R and devtools][aforementioned post]]
@@ -3959,7 +3978,13 @@ However, there are still a few things I cannot do without a pointing device (and
 I also happen to have a [[https://www.notebookcheck.net/Lenovo-ThinkPad-X380-Yoga-i5-8250U-FHD-Convertible-Review.316442.0.html][ThinkPad X380]] (try ~sudo dmidecode -t system | grep Version~) which has an in-built stylus, and since Linux support for touchscreens from 2018 is known to be incredible, I coupled this with the [[https://www.lenovo.com/us/en/thinkvisionM14/][ThinkVision M14]] as a second screen.
 ** X-Windows and X-ternal Screens
 
-Note that the ~xrandr~ / ~xinput~ workflow below applies to X11 sessions (on Wayland compositors like Sway, map touch devices via ~input <id> map_to_output eDP-1~).
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+The ~xrandr~ / ~xinput~ workflow below applies to X11 sessions (on Wayland compositors like Sway, map touch devices via ~input <id> map_to_output eDP-1~).
+#+end_alert
 
 We will define two separate solutions:
 - [[https://github.com/Ventto/mons][mons]] :: Using arbitrary external monitors
@@ -4346,19 +4371,27 @@ channels:
   - defaults
 channel_priority: disabled
 #+end_src
-*** Warning
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
 Note that once the base packages have been installed...
-#+begin_quote
+
 We must *unload* our micromamba environment!!
-#+end_quote
+#+end_alert
 #+begin_src bash
 micromamba deactivate
 #+end_src
 It is recommended to use a minimal set of ~micromamba~ packages.
 ** LMod Libraries
-#+BEGIN_QUOTE
-*Note that*: Garpur (now retired) and Elja already have ~lmod~
-#+END_QUOTE
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+Garpur (now retired) and Elja already have ~lmod~
+#+end_alert
 
 The scripts in this post will also be part of the [[https://github.com/HaoZeke/haozeke.github.io/][repo]], but keep in mind that these are not meant to be reliable ways to install anything, and every command should be run by hand because things will probably break badly. We keep all sources in ~$HOME/tmphpc~ and install everything relative to ~$HOME/.hpc~. Paths are managed by the ~lmod~ system.
 #+begin_src bash
@@ -5383,7 +5416,13 @@ in pkgs.mkShell {
 }
 
 #+END_SRC
-*Note that* this is discouraged as we will lose the caching capabilities of nix.
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+This is discouraged as we will lose the caching capabilities of nix.
+#+end_alert
 ** Non-Standard Python
 I used Python 3.8 for the rest of this workshop. Keep the ~niv~
 pins from the lesson for the following examples. For instance,
@@ -8903,13 +8942,22 @@ Backspace on tap and Extend on hold:
 #+end_src
 
 *** Running as a Service
+#+attr_shortcode: :group pkg :label Install kanata
+#+begin_code-tabs
+#+attr_shortcode: :label Cargo :key cargo
+#+begin_tab
 #+begin_src bash :eval never
 # Install from crates.io or pre-built release
 cargo install kanata
-
-# Or via pacman on Arch
+#+end_src
+#+end_tab
+#+attr_shortcode: :label pacman on Arch :key pacman
+#+begin_tab
+#+begin_src bash :eval never
 pacman -S kanata
 #+end_src
+#+end_tab
+#+end_code-tabs
 
 Kanata needs access to ~/dev/uinput~, which requires either running as root or
 adding a udev rule:
@@ -9084,7 +9132,13 @@ This will work for a single private submodule and multiple public submodules. Fo
           GIT_SSH_COMMAND="ssh -i $key_file -o IdentitiesOnly=yes" \
             git submodule update --init -- <specific relative path to submodule B>
 #+end_src
-Note that it is not possible to use the same SSH key in multiple submodule repositories, as each deploy key can only be associated with one repository.
+#+attr_html: :class note-alert
+#+begin_alert
+#+begin_alert-heading
+*Note*
+#+end_alert-heading
+It is not possible to use the same SSH key in multiple submodule repositories, as each deploy key can only be associated with one repository.
+#+end_alert
 *** Complete Workflow
 Putting the above steps together, for the case of a single private submodule and multiple public submodules, we have:
 #+begin_src yaml
@@ -9917,7 +9971,13 @@ spack:
        - [$%compilers]
   view: true
 #+end_src
-Note that ~subversion~ depends on ~serf~ which currently does not build with ~gcc@10.x.x~.
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+~subversion~ depends on ~serf~ which currently does not build with ~gcc@10.x.x~.
+#+end_alert
 #+begin_src bash
 spacktivate interactive
 spack install
@@ -10175,8 +10235,12 @@ CLOSED: [2021-05-02 Sun 23:12]
 #+begin_quote
 Discussion on dotfile management, a meandering path to my current setup from ~dotgit~ to ~bombadil~.
 #+end_quote
+#+attr_html: :class info-alert
 #+begin_alert
-*EDIT:* Superseded by my ~chezmoi~ configuration [[The State of my Dots][described here]]
+#+begin_alert-heading
+*Edit*
+#+end_alert-heading
+Superseded by my ~chezmoi~ configuration [[The State of my Dots][described here]]
 #+end_alert
 ** Background
 No one gets very far working with stock one-size fits all tools in any discipline but it is especially true of working with computers. The right set of ~dotfiles~ have been compared to priming spells for invocation later, and this is probably true. More than anything else, ~dotfiles~ offer familiarity where there is none, be it from ~cowsay~ or a fancy shell prompt [fn:saywhatshell].
@@ -10220,7 +10284,10 @@ Over the years, I've come to also value:
 - *simplicity* :: Especially true of installation procedures, I simply need to get started quickly too often
 - *template expansion* :: A rare feature to need, but one I've been addicted to since ~lazybones~, ~pandoc~ and even ~orgmode~ brought a million snippets
 
-On a probably technically unrelated note, I have recently been splurging on the "modern" (prettier) ~rust~ versions of standard command line tools; so I normally have ~cargo~ everywhere.
+#+attr_shortcode: :label On a probably technically unrelated note :open true
+#+begin_sidenote
+I have recently been splurging on the "modern" (prettier) ~rust~ versions of standard command line tools; so I normally have ~cargo~ everywhere.
+#+end_sidenote
 ** Starting out with Bombadil
 Since [[https://github.com/oknozor/toml-bombadil][toml-bombadil]] is:
 - Written in Rust
@@ -11581,8 +11648,11 @@ have been included verbatim from the documentation [fn:nixissue].
 *** LFortran
 On Linux systems, I use ~nix~ (naturally). On a Mac, ~nix~ has unresolved issues
 upstream, so it is easier to use ~micromamba~ ([[https://mamba.readthedocs.io/en/latest/micromamba.html][here]]) or some other ~anaconda~ helper.
+#+attr_shortcode: :group os :label Build LFortran
+#+begin_code-tabs
+#+attr_shortcode: :label Linux :key linux
+#+begin_tab
 #+begin_src bash
-# Linux
 git clone git@gitlab.com:lfortran/lfortran
 cd lfortran
 nix-shell ci/shell.nix
@@ -11591,7 +11661,11 @@ nix-shell ci/shell.nix
 export PATH=$(pwd)/inst/bin/:$PATH
 ./test_lfortran_cmdline
 ./run_tests.py
-# MacOS
+#+end_src
+#+end_tab
+#+attr_shortcode: :label macOS :key macos
+#+begin_tab
+#+begin_src bash
 micromamba create -p ./tmp llvmdev=11.0.1 bison=3.4 re2c python cmake make toml -c conda-forge
 micromamba activate tmp
 export PATH=$(pwd)/tmp/bin:$PATH
@@ -11601,6 +11675,8 @@ make -j$(nproc)
 ctest
 ./run_tests.py
 #+end_src
+#+end_tab
+#+end_code-tabs
 *** dftatom
 Another post can go over why ~dftatom~ was chosen as a benchmark code, but to
 keep things short, it is well written, has a great ~cython~ wrapper, is fast,
@@ -13976,12 +14052,24 @@ cp compile_commands.json ..
 This will ensure the best experience, since the ~compile_commands.json~ (described [[https://clang.llvm.org/docs/JSONCompilationDatabase.html][here]]) file contains paths to all the files used, including system and write-only files [fn:whocares]. The setup here works well enough with the ~ccls~ language server as well, which in turn is a more maintained fork of ~cquery~.
 *** Python
 Palantir's ~python-language-server~ is EOL, and was [[https://github.com/joaotavora/eglot/pull/688][weird to begin with]], but the Spyder team has taken up the gauntlet and maintains the ~python-lsp-server~ ([[https://github.com/python-lsp/python-lsp-server][repo]]).
+#+attr_shortcode: :group pkg :label Install python-lsp-server
+#+begin_code-tabs
+#+attr_shortcode: :label micromamba :key micromamba
+#+begin_tab
 #+begin_src bash
 micromamba activate lsp # should be done in the ~/.bashrc
 micromamba install python-lsp-server -c conda-forge
-# Or via pip if you want all optional plugin extras:
-# pip install 'python-lsp-server[all]'
 #+end_src
+#+end_tab
+#+attr_shortcode: :label pip :key pip
+#+begin_tab
+#+begin_src bash
+micromamba activate lsp # should be done in the ~/.bashrc
+# if you want all optional plugin extras:
+pip install 'python-lsp-server[all]'
+#+end_src
+#+end_tab
+#+end_code-tabs
 For working with this in an optimal manner the ~eglot~ [[https://github.com/joaotavora/eglot][readme]] suggests using ~.dir-locals.el~ files. For example:
 #+attr_html: :title .dir-locals.el
 #+begin_src emacs-lisp
@@ -13990,16 +14078,24 @@ For working with this in an optimal manner the ~eglot~ [[https://github.com/joao
       . ((:pylsp . (:plugins (:jedi_completion (:include_params t)))))))))
 #+end_src
 It so happens that this method is flexible enough to allow multi-configuration of servers as well. Additionally, we have options for working with the setup:
+#+attr_shortcode: :group emacs :label Servers for eglot
+#+begin_code-tabs
+#+attr_shortcode: :label Doom Emacs :key doom
+#+begin_tab
 #+begin_src emacs-lisp
 (after! eglot
   (set-eglot-client! 'python-mode '("pylsp"))
   (set-eglot-client! 'cc-mode '("clangd" "-j=3" "--clang-tidy")))
 #+end_src
-Or in vanilla ~emacs~:
+#+end_tab
+#+attr_shortcode: :label Vanilla Emacs :key vanilla
+#+begin_tab
 #+begin_src emacs-lisp
-  (add-to-list 'eglot-server-programs
-               '(python-mode "pylsp"))
+(add-to-list 'eglot-server-programs
+             '(python-mode "pylsp"))
 #+end_src
+#+end_tab
+#+end_code-tabs
 *** Bash
 This is fairly straightforward, and implemented in ~js~ [[https://github.com/bash-lsp/bash-language-server][here]].
 #+begin_src bash
@@ -15551,11 +15647,24 @@ As ~tinyssh~ [[https://github.com/janmojzis/tinyssh][does not implement RSA]] an
 # On the host
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_tiny
 ssh-add ~/.ssh/id_ed25519_tiny
-# Copy the public key
-wl-copy < ~/.ssh/id_ed25519_tiny.pub # wayland
-# or
-xclip -selection clipboard < ~/.ssh/id_ed25519_tiny.pub # X11
 #+end_src
+#+attr_shortcode: :group display :label Copy the public key
+#+begin_code-tabs
+#+attr_shortcode: :label Wayland :key wayland
+#+begin_tab
+#+begin_src bash
+# Copy the public key
+wl-copy < ~/.ssh/id_ed25519_tiny.pub
+#+end_src
+#+end_tab
+#+attr_shortcode: :label X11 :key x11
+#+begin_tab
+#+begin_src bash
+# Copy the public key
+xclip -selection clipboard < ~/.ssh/id_ed25519_tiny.pub
+#+end_src
+#+end_tab
+#+end_code-tabs
 ~tinyssh~ supports only key based authentication, so we need to set up ~authorized_keys~ correctly inside the container.
 #+begin_src bash
 # Inside the container (set COPIED_KEY to the contents of id_ed25519_tiny.pub)
@@ -17238,12 +17347,21 @@ The stable branch is rather boring anyway, on Arch Linux at least, the launchers
 #+end_src
 *** RStudio
 No ~wayland~ support. Needs to be forced into ~xwayland~ and have the fonts scaled via:
+#+attr_shortcode: :group xwayland :label Start RStudio
+#+begin_code-tabs
+#+attr_shortcode: :label HiDPI setup :key hidpi
+#+begin_tab
 #+begin_src bash
-# For the hidpi setup
 Exec=env WAYLAND_DISPLAY= QT_SCALE_FACTOR=2 /usr/bin/rstudio-bin %F
-# Or with the proxied xwayland
+#+end_src
+#+end_tab
+#+attr_shortcode: :label Proxied Xwayland :key proxied
+#+begin_tab
+#+begin_src bash
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_SCALE_FACTOR=2 QT_QPA_PLATFORM=xcb /usr/bin/rstudio-bin
 #+end_src
+#+end_tab
+#+end_code-tabs
 ** Conclusions
 Things have definitely improved in three years, however the overall aggravation
 and microaggressions which come with working around window manager issues seem
@@ -21792,11 +21910,22 @@ rattler-build upload prefix -c rg-forge output/linux-64/*.conda
 
 Install from the other side:
 
+#+attr_shortcode: :group pkg :label Install from rg-forge
+#+begin_code-tabs
+#+attr_shortcode: :label micromamba :key micromamba
+#+begin_tab
 #+begin_src bash
 micromamba install -c "https://repo.prefix.dev/rg-forge" -c conda-forge ira
-# or, in pixi.toml
-# channels = ["https://repo.prefix.dev/rg-forge", "conda-forge"]
 #+end_src
+#+end_tab
+#+attr_shortcode: :label pixi :key pixi
+#+begin_tab
+#+attr_html: :title pixi.toml
+#+begin_src toml
+channels = ["https://repo.prefix.dev/rg-forge", "conda-forge"]
+#+end_src
+#+end_tab
+#+end_code-tabs
 
 The July 2025 eOn line was the same channel:
 
