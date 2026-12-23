@@ -42,6 +42,13 @@ pixi run snapper-wasm
 #+end_src
 During ~hugo server~, the browser loads ~/snapper-wasm/snapper_fmt.js~ to find the sentences; without it, the theme finds them with simple rules. The published pages have the marks in them, so no reader downloads it there.
 
+Readers can run the R code of an article with ~:runCode true~ in its ~#+hugo_custom_front_matter:~. [[file:webr.lock.json][webr.lock.json]] names R for the browser (webR), the packages, and their checksums:
+#+begin_src bash
+pixi run fetch-webr           # gets them into static/webr, as CI does before Hugo
+pixi run fetch-webr --update  # takes the newest versions, and packages that are new under "wanted"
+#+end_src
+A listing with ~#+attr_html: :run false~ above it cannot be run.
+
 For a production build matching CI:
 #+begin_src bash
 pixi run build            # HUGO_ENVIRONMENT=production bundle exec rake hugoBuild
