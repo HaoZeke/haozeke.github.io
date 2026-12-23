@@ -149,12 +149,40 @@ jobs:
           fi
 
       # A build does not have the webmentions that an earlier one has fetched, so it asks for all of them.
+      # The last answer is kept for a build that gets none. It lies in the cache and not on a branch,
+      # where a webmention that was taken back would stay in the history.
+      - name: Restore the last webmentions
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webmentions
+          key: webmentions-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: webmentions-
+
       - name: Fetch Webmentions
+        id: webmentions
         env:
           WEBMENTIONS_TOKEN: ${{ secrets.WEBMENTIONS_TOKEN }}
         run: |
-          pixi run fetch-webmentions ||
+          set -euo pipefail
+          kept="${RUNNER_TEMP}/webmentions"
+          mkdir -p data/webmentions
+          if pixi run fetch-webmentions; then
+            rm -rf "${kept}"
+            cp -r data/webmentions "${kept}"
+            echo "fetched=true" >> "${GITHUB_OUTPUT}"
+          elif [ -d "${kept}" ]; then
+            cp -r "${kept}/." data/webmentions
+            echo "::warning title=Webmentions::They could not be fetched, so the pages of this build show those of $(date -u -r "${kept}" +%F)."
+          else
             echo "::warning title=Webmentions::They could not be fetched, so the pages of this build show none."
+          fi
+
+      - name: Keep the webmentions for a build that gets none
+        if: steps.webmentions.outputs.fetched == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/webmentions
+          key: webmentions-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
