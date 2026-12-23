@@ -94,6 +94,10 @@
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets
 ;; of links to other posts, and ox-hugo only finds those that are on one line.
+;; The options of code blocks, such as their titles, need a filter of their own.
+(defconst rg-code-options-filter
+  (expand-file-name "code-options.lua" (file-name-directory load-file-name))
+  "The Lua filter that keeps the options of code blocks.")
 (defun rg-unescape-wrapped-links (args)
   "Unescape links to posts in the Pandoc output, the first of ARGS.
 Pandoc may have broken the text of such a link over several lines."
@@ -102,11 +106,13 @@ Pandoc may have broken the text of such a link over several lines."
         (cdr args)))
 (with-eval-after-load 'ox-hugo-pandoc-cite
   (setq org-hugo-pandoc-cite-pandoc-args-list
-        (mapcar (lambda (arg)
-                  (if (string-prefix-p "markdown-" arg)
-                      (concat arg "-multiline_tables-grid_tables")
-                    arg))
-                org-hugo-pandoc-cite-pandoc-args-list))
+        (append
+         (mapcar (lambda (arg)
+                   (if (string-prefix-p "markdown-" arg)
+                       (concat arg "-multiline_tables-grid_tables")
+                     arg))
+                 org-hugo-pandoc-cite-pandoc-args-list)
+         (list (concat "--lua-filter=" rg-code-options-filter))))
   (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output
               :filter-args #'rg-unescape-wrapped-links))
 ;; Some sane settings
