@@ -61,14 +61,23 @@ class TestWriteAccess < Minitest::Test
     assert_equal 1, hz["public_count"]
     assert_equal 4, hz["private_count"]
 
-    only = pub["forges"][0]["orgs"].find { |o| o["org"] == "only-private" }
-    assert_equal 1, only["count"]
-    assert_equal 0, only["public_count"]
-    assert_equal 1, only["private_count"]
-    assert_empty only["repos"]
-
     notable_names = pub["notables"].map { |n| n["name"] }
     assert_equal ["numpy/numpy"], notable_names
+  end
+
+  def test_an_owner_without_public_repositories_is_counted_but_not_named
+    full = full_sample
+    full["forges"] << {
+      "id" => "gitlab",
+      "orgs" => [{ "org" => "also-private", "repos" => [{ "name" => "hidden", "private" => true }] }]
+    }
+
+    pub = PostPdf::WriteAccess.public_payload(full)
+    refute_match(/only-private|also-private/, JSON.generate(pub))
+    assert_equal [7, 1, 6, 3], pub.values_at("total", "public_total", "private_total", "org_count")
+    assert_equal [["HaoZeke"], []], pub["forges"].map { |f| f["orgs"].map { |o| o["org"] } }
+    assert_equal [[6, 1, 5, 2], [1, 0, 1, 1]],
+                 pub["forges"].map { |f| f.values_at("total", "public_total", "private_total", "org_count") }
   end
 
   def test_notables_follow_the_visibility_of_their_repository
@@ -115,6 +124,14 @@ class TestWriteAccess < Minitest::Test
     refute_includes err2.message, "SecretOrg"
     refute_includes err2.message, "InternalNotable"
     assert_match(/1 notable/, err2.message)
+
+    leaked_owner = {
+      "notables" => [],
+      "forges" => [{ "id" => "github", "orgs" => [{ "org" => "SecretOrg", "count" => 2, "repos" => [] }] }]
+    }
+    err3 = assert_raises(RuntimeError) { PostPdf::WriteAccess.assert_public!(leaked_owner) }
+    refute_includes err3.message, "SecretOrg"
+    assert_match(/1 owner without a public repository/, err3.message)
   end
 
   def test_sync_packages_yaml_does_not_cross_forge_boundaries
@@ -204,6 +221,7 @@ class TestWriteAccess < Minitest::Test
       refute_includes text, "password-store"
       refute_includes text, "corp_internal"
       refute_includes text, "internal-tool"
+      refute_includes text, "only-private"
 
       yaml = File.read(File.join(root, "data/packages.yaml"))
       assert_match(/total: 6/, yaml)

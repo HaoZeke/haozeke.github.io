@@ -10,8 +10,9 @@ module PostPdf
   # Full write-access inventory → public artifact.
   #
   # Public file keeps aggregate metrics (including private *counts*) but
-  # never private repository names or details. PDF and site JS both read
-  # the public artifact only.
+  # never private repository names or details, nor the name of an owner whose
+  # repositories are all private. PDF and site JS both read the public
+  # artifact only.
   module WriteAccess
     module_function
 
@@ -111,31 +112,20 @@ module PostPdf
       [repo["url"], "#{forge}:#{full_name}"].compact.map { |id| id.strip.downcase.delete_suffix("/") }
     end
 
+    # The figures count every owner. The list has those with a public repository.
     def public_forge(forge)
-      orgs = []
-      total = public_n = private_n = 0
+      owners = Array(forge["orgs"]).filter_map { |org| public_org(org, forge) }
+      return nil if owners.empty?
 
-      Array(forge["orgs"]).each do |org|
-        o = public_org(org, forge)
-        next unless o
-
-        orgs << o
-        total += o["count"]
-        public_n += o["public_count"]
-        private_n += o["private_count"]
-      end
-      return nil if orgs.empty?
-
-      orgs.sort_by! { |o| -o["count"] }
       {
         "id" => forge["id"],
         "name" => forge["name"] || forge["id"],
         "host" => forge["host"],
-        "total" => total,
-        "public_total" => public_n,
-        "private_total" => private_n,
-        "org_count" => orgs.size,
-        "orgs" => orgs
+        "total" => owners.sum { |o| o["count"] },
+        "public_total" => owners.sum { |o| o["public_count"] },
+        "private_total" => owners.sum { |o| o["private_count"] },
+        "org_count" => owners.size,
+        "orgs" => owners.reject { |o| o["repos"].empty? }.sort_by { |o| -o["count"] }
       }
     end
 
@@ -168,7 +158,8 @@ module PostPdf
       out
     end
 
-    # Raise if any private or internal entry slipped into the public payload.
+    # Raise if any private or internal entry slipped into the public payload, or
+    # an owner that has nothing public in it.
     # Never includes private repository or org names in the error message.
     def assert_public!(payload)
       leaked_repos = 0
@@ -184,6 +175,13 @@ module PostPdf
       if total_leaked.positive?
         raise "public write-access payload still contains #{total_leaked} non-public " \
               "entr#{total_leaked == 1 ? 'y' : 'ies'} (#{leaked_repos} repo, #{leaked_notables} notable)"
+      end
+
+      owners = Array(payload["forges"]).flat_map { |forge| Array(forge["orgs"]) }
+      nothing_public = owners.count { |owner| Array(owner["repos"]).empty? }
+      if nothing_public.positive?
+        raise "public write-access payload names #{nothing_public} " \
+              "owner#{'s' unless nothing_public == 1} without a public repository"
       end
 
       true

@@ -170,7 +170,8 @@ module PostPdf
 
     # Write-access ledger PDF. Reads the *public* artifact from
     # PostPdf::WriteAccess (aggregates may include private counts; listed
-    # names are public only). Defense-in-depth: still strip private/internal.
+    # names are public only). Defense-in-depth: still strip private/internal,
+    # and owners without a public repository.
     def self.from_write_access(json_path, base_url: "https://rgoswami.me")
       require "json"
       data = JSON.parse(File.read(json_path, encoding: "UTF-8"))
@@ -187,7 +188,7 @@ module PostPdf
       forge_n = data["forge_count"] || forges.size
 
       body = +%(<div class="catalog catalog--write-access">)
-      body << %(<p class="catalog-note">Listed names are public. Private repositories appear only in aggregate counts.</p>)
+      body << %(<p class="catalog-note">Listed names are public. Private repositories, and owners that have no others, appear only in aggregate counts.</p>)
 
       unless notables.empty?
         body << %(<section class="catalog-section">)
@@ -198,9 +199,9 @@ module PostPdf
 
       forges.each do |forge|
         orgs = Array(forge["orgs"]).sort_by { |o| -(o["count"] || 0) }
-        next if orgs.empty?
-
         forge_total = forge["total"] || orgs.sum { |o| o["count"] || 0 }
+        next if forge_total.zero?
+
         forge_priv = forge["private_total"] || orgs.sum { |o| o["private_count"] || 0 }
         body << %(<section class="catalog-section">)
         body << %(<h2 class="eco-head">#{h(forge["name"] || forge["id"])} <span class="eco-n">#{forge_total}</span></h2>)
@@ -210,14 +211,15 @@ module PostPdf
         orgs.each do |org|
           repos = Array(org["repos"]).reject { |r| WriteAccess.private_repo?(r) }
                     .sort_by { |r| r["name"].to_s.downcase }
+          next if repos.empty?
+
           count = org["count"] || (repos.size + (org["private_count"] || 0))
           priv = org["private_count"] || 0
           body << %(<h3 class="reg-head">#{h(org["org"])} <span class="eco-n">#{count}</span></h3>)
           if priv.positive?
             body << %(<p class="catalog-note">#{priv} private (not listed)</p>)
           end
-          body << repos_table(repos) if repos.any?
-          body << %(<p class="catalog-note">(no public repos listed)</p>) if repos.empty? && priv.positive?
+          body << repos_table(repos)
         end
         body << %(</section>)
       end

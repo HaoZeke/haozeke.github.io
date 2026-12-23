@@ -269,6 +269,40 @@ class TestDocument < Minitest::Test
     assert_includes html, "write access"
   end
 
+  def test_from_write_access_counts_owners_without_public_repositories_and_does_not_name_them
+    path = File.join(@dir, "write-access.json")
+    File.write(path, <<~JSON)
+      {
+        "total": 6,
+        "public_total": 1,
+        "private_total": 5,
+        "org_count": 3,
+        "forge_count": 2,
+        "forges": [
+          {
+            "id": "github",
+            "name": "GitHub",
+            "total": 3,
+            "private_total": 2,
+            "orgs": [
+              {"org": "only-private", "count": 2, "private_count": 2, "repos": []},
+              {"org": "HaoZeke", "count": 1, "private_count": 0, "repos": [{"name": "anneal", "access": "admin"}]}
+            ]
+          },
+          {"id": "gitlab", "name": "GitLab", "total": 3, "private_total": 3, "orgs": []}
+        ]
+      }
+    JSON
+    doc = PostPdf::Document.from_write_access(path)
+    refute_includes doc.body_html, "only-private"
+    assert_includes doc.body_html, "HaoZeke"
+    assert_includes doc.body_html, %(GitHub <span class="eco-n">3</span>)
+    assert_includes doc.body_html, "2 private (not listed by name)"
+    assert_includes doc.body_html, %(GitLab <span class="eco-n">3</span>)
+    assert_includes doc.body_html, "3 private (not listed by name)"
+    assert_match(/6 repos .* 3 orgs/, doc.meta_line)
+  end
+
   def test_mathjax_injected_when_math_present
     path = write_post(
       "mathy",

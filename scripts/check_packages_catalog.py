@@ -322,6 +322,13 @@ def check_figures(data: dict, export: dict) -> list[str]:
     ]
 
 
+def check_owners(export: dict) -> list[str]:
+    """Report owners in the public export that have nothing public to list, without their names."""
+    owners = [owner for forge in export.get("forges") or [] for owner in forge.get("orgs") or []]
+    count = sum(1 for owner in owners if not owner.get("repos"))
+    return [f"the public export names {count} owner(s) without a public repository"] if count else []
+
+
 def main(argv: list[str] | None = None) -> int:
     root = Path(__file__).resolve().parents[1]
     default_catalog = root / "data" / "packages.yaml"
@@ -348,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     if not errors and export.is_file():
         try:
             public = json.loads(export.read_text(encoding="utf-8"))
-            errors = check_notables(data, public) + check_figures(data, public)
+            errors = check_notables(data, public) + check_figures(data, public) + check_owners(public)
         except (OSError, ValueError) as exc:
             errors = [f"failed to load {export}: {exc}"]
     if errors:

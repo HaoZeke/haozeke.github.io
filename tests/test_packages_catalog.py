@@ -179,6 +179,14 @@ class TestPackagesCatalog(unittest.TestCase):
                 self.assertEqual(len(errors), 1)
                 self.assertIn(f"upstream.{field}", errors[0])
 
+    def test_the_public_export_names_no_owner_without_a_public_repository(self):
+        owners = [{"org": "open", "repos": [{"name": "tool"}]}, {"org": "closed", "count": 2, "repos": []}]
+        self.assertEqual(self.mod.check_owners({"forges": [{"orgs": owners[:1]}]}), [])
+        errors = self.mod.check_owners({"forges": [{"orgs": owners}]})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("names 1 owner", errors[0])
+        self.assertNotIn("closed", errors[0])
+
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
