@@ -143,10 +143,11 @@ jobs:
             echo "version refresh exited with ${rc}; continuing with existing catalog"
           fi
 
+      # A build does not have the webmentions that an earlier one has fetched, so it asks for all of them.
       - name: Fetch Webmentions
         env:
           WEBMENTIONS_TOKEN: ${{ secrets.WEBMENTIONS_TOKEN }}
-        run: pixi run node themes/hello-friend-ng-hz/scripts/fetch-webmentions.ts --domain rgoswami.me --out data/webmentions || echo "webmention fetch skipped"
+        run: pixi run fetch-webmentions || echo "webmention fetch skipped"
 
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
