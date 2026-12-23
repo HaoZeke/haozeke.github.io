@@ -35,6 +35,7 @@ precisely the same version of Doxygen with a different name.
 
 For instance, save the following as ~doxygen.nix~.
 
+#+attr_html: :title doxygen.nix
 #+begin_src nix
 { pkgs ? import <nixpkgs> {} }:
 pkgs.doxygen.overrideAttrs (old: {
@@ -163,6 +164,7 @@ eval "$(asdf exec direnv hook zsh)"
 direnv() { asdf exec direnv "$@"; }
 #+end_src
 Along with a commensurate ~$HOME/.config/direnv/direnvrc~ requirement:
+#+attr_html: :title ~/.config/direnv/direnvrc
 #+begin_src bash
 source "$(asdf direnv hook asdf)"
 #+end_src
@@ -496,6 +498,7 @@ project, why do I need a second copy of it for the hook?
 
 For example, in ~.pre-commit-config.yaml~
 
+#+attr_html: :title .pre-commit-config.yaml
 #+begin_src yaml
 minimum_pre_commit_version: "4.4.0"
 repos:
@@ -550,6 +553,7 @@ CLOSED: [2025-07-26 Sat 19:59]
 ~thirdparty~ and copies of ~xtb.h~ alone. With ~clang-format~ on ~PATH~
 and ~pre-commit~ 4.4 or later my ~.pre-commit-config.yaml~ reads
 
+#+attr_html: :title .pre-commit-config.yaml
 #+begin_src yaml
 exclude: |
   (?x)(^|/)(
@@ -1288,8 +1292,8 @@ lsusb
 #+end_src
 
 Place a local udev rule using those IDs (with ~TAG+="uaccess"~ so the active console user gets access, plus ~GROUP="adbusers"~ and ~MODE="0660"~):
+#+attr_html: :title /etc/udev/rules.d/52-hyread-adb.rules
 #+begin_src bash
-# /etc/udev/rules.d/52-hyread-adb.rules
 SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", MODE="0660", GROUP="adbusers", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_adb"
 SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_fastboot"
@@ -1739,6 +1743,7 @@ if [[ $FREE_THREADED_BUILD == "True" ]]; then
 fi
 #+end_src
 Which works quite nicely, just from within ~pyproject.toml~:
+#+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.cibuildwheel]
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
@@ -1983,8 +1988,8 @@ directory-local variables.
 
 I found it necessary to inhibit ~apheleia~ and disable LSP formatting to prevent
 the editor from mangling the code on save.
+#+attr_html: :title .dir-locals.el
 #+begin_src emacs-lisp
-;; .dir-locals.el
 ((rustic-mode . ((rustic-format-on-save . nil)
                  (eval . (setq-local +format-with-lsp nil))))
  (nil . ((eval . (progn
@@ -2170,8 +2175,8 @@ smithy rerender~'d to ensure maximum compatibility.
 Instead of using the upstream variants, these may also be defined by hand. For
 instance, consider handling an update to PyTorch 2.9 (e.g. from this [[https://github.com/metatensor/gromacs-metatomic-feedstock/blob/bbb11412bd6b1db5c2c9654399210b035d1f8da1/.ci_support/migrations/pytorch29.yaml][GROMACS
 metatomic package]]):
+#+attr_html: :title .ci_support/migrations/pytorch29.yaml
 #+begin_src yaml
-# .ci_support/migrations/pytorch29.yaml
 __migrator:
   build_number: 1
   kind: version
@@ -2464,8 +2469,8 @@ The usual desktop-tuning advice lowers ~vm.swappiness~ (10 is a popular value). 
 
 ~zram~ makes the correct fix trivial. Compressed in-RAM swap runs at ~1 microsecond latency with zstd at roughly 3:1 compression, which puts ~/dev/zram0~ at priority 100 above any disk swapfile, and lets the kernel page out idle anon memory without touching the filesystem:
 
+#+attr_html: :title /etc/systemd/zram-generator.conf
 #+begin_src conf
-# /etc/systemd/zram-generator.conf
 [zram0]
 zram-size = ram / 2
 compression-algorithm = zstd
@@ -2475,8 +2480,8 @@ fs-type = swap
 
 The matching VM settings invert the low-swappiness rule. ~vm.page-cluster = 0~ disables swap read-ahead, which is pointless for RAM-to-RAM transfers. ~vm.compaction_proactiveness = 0~ disables the background compaction thread that can stall userspace for hundreds of milliseconds when high-order allocations materialize. ~vm.min_free_kbytes = 262144~ gives ~kswapd~ an emergency reserve of ~256 MiB~ so it never allocates under pressure:
 
+#+attr_html: :title /etc/sysctl.d/99-memory.conf
 #+begin_src conf
-# /etc/sysctl.d/99-memory.conf
 vm.swappiness = 100
 vm.page-cluster = 0
 vm.vfs_cache_pressure = 100
@@ -2497,8 +2502,8 @@ Available memory moves from 7.3 G to 13 G, page cache grows to 14 G, and 2.1 G o
 
 A per-LSP ceiling catches the remaining failure mode where one runaway workspace pushes ~rust-analyzer~ past 14 G RSS. A dedicated user slice holds the cap in a single config file:
 
+#+attr_html: :title ~/.config/systemd/user/rust-analyzer.slice
 #+begin_src conf
-# ~/.config/systemd/user/rust-analyzer.slice
 [Slice]
 MemoryHigh=10G
 MemoryMax=14G
@@ -2508,8 +2513,8 @@ CPUWeight=50
 
 A ~PATH~ shim launches the real binary into that slice without touching any editor config. Every editor that resolves ~rust-analyzer~ through ~PATH~ -- ~eglot~, ~lsp-mode~, ~nvim-lspconfig~, ~VS Code~, ~Zed~ -- picks up the cap transparently:
 
+#+attr_html: :title ~/.local/bin/rust-analyzer
 #+begin_src bash
-# ~/.local/bin/rust-analyzer
 #!/usr/bin/env bash
 set -u
 REAL=$(rustup which rust-analyzer 2>/dev/null)
@@ -2524,14 +2529,14 @@ exec systemd-run --user --scope --quiet \
 
 The kernel OOM killer fires only when ~MemAvailable~ approaches zero, which is after the thrash has already started. ~systemd-oomd~ watches kernel PSI -- the cumulative time in the last 10 seconds that tasks spent blocked on memory -- and kills 10-30 seconds earlier. Arch ships it but leaves it disabled:
 
+#+attr_html: :title /etc/systemd/oomd.conf.d/aggressive.conf
 #+begin_src conf
-# /etc/systemd/oomd.conf.d/aggressive.conf
 [OOM]
 DefaultMemoryPressureDurationSec=20s
 #+end_src
 
+#+attr_html: :title /etc/systemd/system/user-.slice.d/50-oomd.conf
 #+begin_src conf
-# /etc/systemd/system/user-.slice.d/50-oomd.conf
 [Slice]
 ManagedOOMMemoryPressure=kill
 ManagedOOMMemoryPressureLimit=50%
@@ -2541,8 +2546,8 @@ After ~sudo systemctl enable --now systemd-oomd~, any user session whose memory-
 
 Magic SysRq stays as a final escape hatch for the rare case where something wedges the compositor or GPU path and neither oomd nor the kernel OOM can reach it, but the keyboard still reaches the kernel:
 
+#+attr_html: :title /etc/sysctl.d/99-sysrq.conf
 #+begin_src conf
-# /etc/sysctl.d/99-sysrq.conf
 kernel.sysrq = 1
 #+end_src
 
@@ -2573,6 +2578,7 @@ a running service. [[https://github.com/NiLuJe/kfmon#things-to-watch-out-for][KF
 2. In ~.adds/nm/kfmon~ (or wherever your menu defines the KFMon
    generator), put a ~#~ at the start of the generator line.
 
+   #+attr_html: :title .adds/nm/kfmon
    #+begin_src conf
    # generator : main : kfmon
    #+end_src
@@ -2581,6 +2587,7 @@ a running service. [[https://github.com/NiLuJe/kfmon#things-to-watch-out-for][KF
    starts with ~/mnt/onboard~ because the command runs on the Kobo.
    See [[https://github.com/koreader/koreader/wiki/Installation-on-Kobo-devices#alternative-manual-installation-method-based-on-nickelmenu][KOReader's NickelMenu installation instructions]].
 
+   #+attr_html: :title .adds/nm/koreader
    #+begin_src conf
    menu_item : main : KOReader : cmd_spawn : quiet : exec /mnt/onboard/.adds/koreader/koreader.sh
    #+end_src

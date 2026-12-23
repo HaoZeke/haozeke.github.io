@@ -66,6 +66,7 @@ issue tracker.
 
 The entirety of ~geometry.f90~ follows.
 
+#+attr_html: :title geometry.f90
 #+begin_src f90
 module geometry
   use iso_c_binding, only: c_double
@@ -106,6 +107,7 @@ construct to execute.
 Let's put the two calls in ~check_geometry.f90~ and print the same component
 each time.
 
+#+attr_html: :title check_geometry.f90
 #+begin_src f90
 program check_geometry
   use geometry
@@ -207,6 +209,7 @@ It returns an error code and the area is passed back via the second argument.
 In particular, I can distinguish the case of a circle of radius zero from an
 error.
 
+#+attr_html: :title handles.f90
 #+begin_src f90
 module handles
   use iso_c_binding
@@ -301,6 +304,7 @@ Except that I need the ~select case~ to get a suitably declared pointer and the
 I need to reproduce precisely one type on the C side.
 Here is ~handles.h~.
 
+#+attr_html: :title handles.h
 #+begin_src c
 #ifndef GEOMETRY_HANDLES_H
 #define GEOMETRY_HANDLES_H
@@ -336,6 +340,7 @@ I should neither try to measure ~b~ nor release it.
 For ~check_handles.c~ I have therefore taken the liberty of creating a rectangle
 as well.
 
+#+attr_html: :title check_handles.c
 #+begin_src c
 #include <math.h>
 #include <stdio.h>
@@ -394,6 +399,7 @@ Fortran has already allocated the circle.
 
 Here is ~pygeometry.c~.
 
+#+attr_html: :title pygeometry.c
 #+begin_src c
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -478,6 +484,7 @@ The name of the capsule is a string with static storage duration since
 
 A small test, ~check_geometry.py~, is in order.
 
+#+attr_html: :title check_geometry.py
 #+begin_src python
 from math import isclose, pi
 
@@ -510,6 +517,7 @@ We ran into much the same thing with [[https://rgoswami.me/posts/f2py-finalizers
 For completeness, the ~meson.build~ which builds all three examples and
 registers the [[https://mesonbuild.com/Unit-tests.html][tests]] is as follows.
 
+#+attr_html: :title meson.build
 #+begin_src meson
 project('geometry', 'c', 'fortran', default_options: ['fortran_std=f2018'])
 py = import('python').find_installation()
@@ -580,6 +588,7 @@ I keep ~polymorphic~ in the list of attributes of the argument.
 Let's start at the Python end of the call.
 Have a look at ~build-polymorphic_dispatch/polymorphic_dispatchmodule.c~.
 
+#+attr_html: :title polymorphic_dispatchmodule.c
 #+begin_src c
 typedef struct {
     PyObject_HEAD
@@ -646,6 +655,7 @@ The rather long file name to look for in the same directory is
 ~polymorphic_dispatch-f2pywrappers2.f90~.
 Here is the wrapper for ~compute_area~, including all three possible types.
 
+#+attr_html: :title polymorphic_dispatch-f2pywrappers2.f90
 #+begin_src f90
 subroutine f2pywrap_poly_dispatch_mod_compute_area (s, f2py_s_tag)
 use iso_c_binding
@@ -751,6 +761,7 @@ the actual argument (F2018 15.5.2.5).
 What if I want two instances of the /same/ type to do different things?
 Consider this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/proc_pointer_comp.f90][~proc_pointer_comp.f90~]].
 
+#+attr_html: :title proc_pointer_comp.f90
 #+begin_src f90
   abstract interface
     function real_unary_func(x) result(y)
@@ -808,6 +819,7 @@ The following is from
 ~build-proc_pointer_comp/proc_pointer_comp-f2pywrappers2.f90~.
 I have joined the continuation line.
 
+#+attr_html: :title proc_pointer_comp-f2pywrappers2.f90
 #+begin_src f90
   subroutine f2py_call_with_proc_ptr_func(self_ptr, f2py_ok, x, f2py_result) bind(c)
     use iso_c_binding
@@ -829,6 +841,7 @@ All the C code has to do is check ~ok~ /before/ making a Python ~float~ of
 ~result~.
 Here is the end of ~Pywith_proc_ptr_method_func~ in ~proc_pointer_compmodule.c~.
 
+#+attr_html: :title proc_pointer_compmodule.c
 #+begin_src c
     f2py_call_with_proc_ptr_func(ptr, &ok, x, &result);
     if (!ok) {
@@ -869,6 +882,7 @@ I haven't provided a way of assigning a Python callable to ~obj.func~.
 In the above I have rather conveniently specified ~nopass~.
 Consider instead this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/proc_pointer_pass.f90][~proc_pointer_pass.f90~]].
 
+#+attr_html: :title proc_pointer_pass.f90
 #+begin_src f90
   type :: counter
     integer :: n = 0
@@ -942,6 +956,7 @@ We have managed to get back to the first example as well.
 How do I get at the value of a private component from Python?
 Take the following type in [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/private_member.f90][~private_member.f90~]].
 
+#+attr_html: :title private_member.f90
 #+begin_src f90
   type :: with_private
     private
@@ -982,6 +997,7 @@ I could have got away with a single byte.
 From [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/iso_env_type.f90][~iso_env_type.f90~]]
 we have
 
+#+attr_html: :title iso_env_type.f90
 #+begin_src f90
   use iso_fortran_env, only: int32, int64, real64
   implicit none
@@ -1006,6 +1022,7 @@ Or, for that matter, 8.
 
 On this machine the following declarations turn up in ~iso_env_typemodule.c~.
 
+#+attr_html: :title iso_env_typemodule.c
 #+begin_src c
 extern int f2py_get_precise_point_id(void *);
 extern double f2py_get_precise_point_x(void *);

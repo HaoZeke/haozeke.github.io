@@ -168,6 +168,7 @@ of the path to ~python~. In particular, piping the whole thing through
 I keep the function in ~${XDG_CONFIG_HOME:-$HOME/.config}/direnv/direnvrc~.
 This is the bit which is common to all the projects.
 
+#+attr_html: :title ~/.config/direnv/direnvrc
 #+begin_src bash
 layout_poetry() {
   local env
@@ -196,6 +197,7 @@ poetry install --no-root
 
 My ~.envrc~ for the project is then, in its entirety,
 
+#+attr_html: :title .envrc
 #+begin_src bash
 layout poetry
 #+end_src
@@ -281,6 +283,7 @@ poetry add matplotlib scikit-learn
 If you have configured ~layout_poetry~ as [[Poetry and Direnv][described here]], the
 ~.envrc~ in the same directory can be as short as
 
+#+attr_html: :title .envrc
 #+begin_src bash
 layout poetry
 #+end_src
@@ -306,6 +309,7 @@ Python is notoriously weird about whitespace, so we will ensure that
 our export process does not mangle whitespace and offend the Python
 interpreter. The following goes on the first line of our file.
 
+#+attr_html: :title myFakeJupyter.org
 #+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 # -*- org-src-preserve-indentation: t; org-edit-src-content-indentation: 0; -*-
 #+end_src
@@ -318,6 +322,7 @@ importance when I start putting source blocks within source blocks!
 I use a lot of math with the ~TeX~ input method in Emacs. I would
 like to be able to export this to LaTeX as well.
 
+#+attr_html: :title myFakeJupyter.org
 #+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 ,#+author: Rohit Goswami
 ,#+title: Whatever
@@ -337,6 +342,7 @@ the ~#+PROPERTY~ line, ~C-c C-c~ will make Org take notice of it.
 *** Org-Python
 Here is the first block in ~myFakeJupyter.org~.
 
+#+attr_html: :title myFakeJupyter.org
 #+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 ,* Python Stuff
 
@@ -358,6 +364,7 @@ with ~:results output file~, I want the *only* thing printed by
 Python to be the name of the file. Printing the shape of ~X~ here
 for debugging purposes makes for a fairly entertaining filename.
 
+#+attr_html: :title myFakeJupyter.org
 #+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 ,#+begin_src python :results output file
 from pathlib import Path
@@ -396,6 +403,7 @@ neither of them.
 *** Bonus
 Now for the second question. In a *separate* block,
 
+#+attr_html: :title myFakeJupyter.org
 #+begin_src org :tangle tmp/myFakeJupyter.org :exports code
 ,#+begin_src python
 print(X.shape)
@@ -635,6 +643,7 @@ mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/pianobar"
 In ~pianobar/config~ under that configuration directory I can get away
 with a single line.
 
+#+attr_html: :title pianobar/config
 #+begin_src conf
 audio_quality = high
 #+end_src
@@ -751,6 +760,7 @@ I more often than not end up with a cutesy alias, also because I do
 not always get my username of choice on these machines. So, in
 ~$HOME/.ssh/config~ on the machine I am connecting /from/,
 
+#+attr_html: :title ~/.ssh/config
 #+begin_src conf
 Host myHPC
     HostName login.example.edu
@@ -2514,6 +2524,7 @@ itself transitioned over to ~picom~, but remained largely compatible with my old
 configuration[fn:archwikiplug].
 To be clear, the transition was largely painless, with ample warnings in the
 terminal showing up; along with very reasonable fallbacks. The key aspect of my ~compton.conf~ which caused the shadowing was:
+#+attr_html: :title compton.conf
 #+BEGIN_SRC conf
 shadow = true;
 shadow-radius = 5;
@@ -2795,6 +2806,7 @@ This is a more general approach which defines the environment for R with all the
 relevant libraries and is described in the [[https://nixos.org/manual/nixpkgs/stable/#r][nixpkgs manual]]. The following code
 should be placed in ~$HOME/.config/nixpkgs/config.nix~:
 
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+BEGIN_SRC nix
 {
   packageOverrides = super:
@@ -2850,6 +2862,7 @@ previous section, all packages defined there can be dropped and then the project
 shell does not need to execute ~R~ by default. The simplified ~shell.nix~ is
 then simply:
 
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix
 { pkgs ? import <nixpkgs> { } }:
 with pkgs;
@@ -2926,8 +2939,8 @@ mkdir tryRnix/
 #+RESULTS:
 
 Now we will create a ~shell.nix~ as[fn:explaaiin]:
+#+attr_html: :title shell.nix
 #+BEGIN_SRC  nix
-# shell.nix
 { pkgs ? import <nixpkgs> { } }:
 with pkgs;
 let
@@ -3015,6 +3028,7 @@ tree tryRnix
 
 We will have to update our ~shell.nix~ to use the new sources.
 
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix
 let
   sources = import ./nix/sources.nix;
@@ -3285,8 +3299,8 @@ interactive ~nix-shell --run bash --pure~ inside ~.envrc~, which blocks
 ~direnv~; if you need a completely pure subshell for a one-off check, run
 ~nix-shell --pure~ explicitly in your terminal):
 
+#+attr_html: :title .envrc
 #+BEGIN_SRC bash
-# .envrc
 eval "$(lorri direnv)"
 #+END_SRC
 
@@ -3295,8 +3309,8 @@ sure the packages are built automatically without us having to exit the shell
 and re-run things. We can [[https://github.com/nix-community/lorri/blob/canon/contrib/daemon.md][turn to the documentation]] for this. Essentially, we
 need to have a user-level systemd socket file and service for ~lorri~.
 
+#+attr_html: :title ~/.config/systemd/user/lorri.socket
 #+BEGIN_SRC bash
-# ~/.config/systemd/user/lorri.socket
 [Unit]
 Description=Socket for Lorri Daemon
 
@@ -3308,8 +3322,8 @@ RuntimeDirectory=lorri
 WantedBy=sockets.target
 #+END_SRC
 
+#+attr_html: :title ~/.config/systemd/user/lorri.service
 #+BEGIN_SRC bash
-# ~/.config/systemd/user/lorri.service
 [Unit]
 Description=Lorri Daemon
 Requires=lorri.socket
@@ -3338,8 +3352,8 @@ it, we will need to define the ~rethinking~ package in a way so we can pass it
 to the ~buildInputs~ for ~tidybayes.rethinking~. We will modify new ~shell.nix~
 as follows:
 
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix :tangle tryRnix/shell.nix
-# shell.nix
 let
   sources = import ./nix/sources.nix;
   pkgs = import sources.nixpkgs { };
@@ -3402,6 +3416,7 @@ create here, i.e. we need to use ~inputsFrom~ and NOT ~buildInputs~ for ~rEnv~.
 
 Let us try to get a nice graphic for the conclusion.
 
+#+attr_html: :title tesPlot.R
 #+BEGIN_SRC R :tangle tryRnix/tesPlot.R
 library(magrittr)
 library(dplyr)
@@ -3549,8 +3564,8 @@ Specifically ~doom-emacs~. Naturally, this is the most optimal way to work with
 *** System Configuration
 After experimenting with a per-project layout, I decided to use the full system
 configuration instead of the per-project layout. So I simply set:
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+BEGIN_SRC nix
-# $HOME/.config/nixpkgs/config.nix
 {
   packageOverrides = super:
     let
@@ -3626,13 +3641,13 @@ an elegant solution still exists, which leverages ~firestarter~ and
 *** Firestarter
 [[https://depp.brause.cc/firestarter/][Firestarter]] is my favorite method of working with shell commands after saving
 things. My setup is simply:
+#+attr_html: :title packages.el
 #+begin_src emacs-lisp
-; packages.el
 (package! firestarter)
 #+end_src
 This is coupled with a simple configuration.
+#+attr_html: :title config.el
 #+begin_src emacs-lisp
-; config.el
 (use-package! firestarter
   :init
   (firestarter-mode)
@@ -3645,6 +3660,7 @@ To finalize this setup, we will need to modify our system configuration
 slightly. For brevity, we simply note the following local variables (placed at
 the end of the file, where Emacs reads ~Local Variables:~ blocks):
 
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+BEGIN_SRC nix
 # ... end of $HOME/.config/nixpkgs/config.nix
 # Local Variables:
@@ -4000,9 +4016,9 @@ xinput --list
 
 At this point we will leverage ~autorandr~ to ensure that these devices are mapped to the primary (touch-enabled) screen with an executable (~chmod +x ~/.config/autorandr/postswitch~) ~postswitch~ script (check ~xrandr --query~ for whether your panel is ~eDP1~ or ~eDP-1~):
 
+#+attr_html: :title ~/.config/autorandr/postswitch
 #+BEGIN_SRC bash
 #!/bin/sh
-# ~/.config/autorandr/postswitch
 xinput --map-to-output 'Wacom Pen and multitouch sensor Finger touch' eDP1
 xinput --map-to-output 'Wacom Pen and multitouch sensor Pen stylus' eDP1
 xinput --map-to-output 'Wacom Pen and multitouch sensor Pen eraser' eDP1
@@ -4208,8 +4224,8 @@ sudo ddcutil getvcp 10
 sudo ddcutil setvcp 10 70
 #+END_SRC
 One of the obvious caveats of this technique is that ~sudo~ access or a dedicated ~polkit~ agent is required. My preferred method of loading this comes from [[https://aur.archlinux.org/packages/ddcci-driver-linux-dkms/][a comment]] on the ~ddcci-driver-linux-dkms~ page of the AUR:
+#+attr_html: :title /etc/systemd/system/ddcci-backlight.service
 #+BEGIN_SRC systemd
-# Put in /etc/systemd/system/ddcci-backlight.service:
 # https://aur.archlinux.org/packages/ddcci-driver-linux-dkms/
 # Placing "ddcci_backlight" into /etc/modules-load.d
 # leads to hang on boot with external (HDMI) monitor
@@ -4323,6 +4339,7 @@ micromamba activate ~/.mamba_venvs/intBase
 #+end_src
 **** Configuration
 A simple ~.condarc~ will suffice for the above.
+#+attr_html: :title .condarc
 #+begin_src yaml
 channels:
   - conda-forge
@@ -5564,6 +5581,7 @@ Here ~niv~ provides ~nix/sources.nix~ and ~nix/sources.json~ as in
 
 This is to be in conjunction with the following ~shell.nix~ file [fn:whythis].
 
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix
 { sources ? import ./nix/sources.nix }:
 let
@@ -5849,6 +5867,7 @@ git apply 8d3cb66d22f348341d7afa626acfa53b40584fdd.patch
 - Also [[https://nixos.wiki/wiki/Nix_Installation_Guide][this one]]
 
 Remove the following ~ifdef~ stuff from  ~src/libutil/compression.cc~, leaving only the contents of the ~else~ statement.
+#+attr_html: :title src/libutil/compression.cc
 #+BEGIN_SRC c++
 #ifdef HAVE_LZMA_MT
             lzma_mt mt_options = {};
@@ -5873,6 +5892,7 @@ Remove the following ~ifdef~ stuff from  ~src/libutil/compression.cc~, leaving o
 If there is trouble with the bzip2 library, set ~$HOME/.hpc/bzip2/1.0.8/include/bzlib.h~ in ~src/libutil/compression.cc~, but expand ~$HOME~.
 
 Finally, you will need edit ~nixpkgs~.
+#+attr_html: :title pkgs/os-specific/linux/busybox/default.nix
 #+BEGIN_SRC nix
 # vim pkgs/os-specific/linux/busybox/default.nix
   debianName = "busybox_1.30.1-6";
@@ -5921,6 +5941,7 @@ confDir = "$HOME/.nix/etc";
 #+END_SRC
 
 Essentially, the ~$HOME/.config/nixpkgs/config.nix~ should look like (incorporating both the patches and also the full directory we will be using):
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+begin_src nix
 {
   packageOverrides = pkgs:
@@ -5986,6 +6007,7 @@ many cores it may use. Run the compilation on a compute node, with
 the limits of the job enforced by the scheduler.
 
 If ~curl 429~ rate limits are encountered for ~musl~ sources, the solution is to replace the source (put the following in a file, say ~no429.patch~):
+#+attr_html: :title no429.patch
 #+begin_src nix
 diff --git a/pkgs/os-specific/linux/musl/default.nix b/pkgs/os-specific/linux/musl/default.nix
 index ae175a3..1a6f6c7 100644
@@ -6081,6 +6103,7 @@ index 7eda5ae..91bf1b8 100644
        passthru = {
 #+end_src
 We also need to update our ~config.nix~:
+#+attr_html: :title config.nix
 #+begin_src nix
 nixUnstable = nixUnstable.overrideAttrs (oldAttrs: {
     storeDir = "/users/home/jdoe/.nix/store";
@@ -6103,8 +6126,8 @@ Now we can finally get to the installation of a newer version. I prefer to live 
 nix-env -iA nixUnstable -f $HOME/Git/Github/nixpkgs -j1 --keep-going --show-trace --cores "${SLURM_CPUS_PER_TASK:-1}" 2>&1 | tee nix-install-base.log
 #+end_src
 We are now able activate flakes and other features like ~nix shell~ (note the space!).
+#+attr_html: :title ~/.config/nix/nix.conf
 #+begin_src conf
-# ~/.config/nix/nix.conf
 experimental-features = nix-command flakes
 #+end_src
 **** Bonus: Fixing Documentation
@@ -6258,6 +6281,7 @@ To put that in context, however, before attempting a fix, we will start at the b
 
 ** RStudio and Nix
 Similar to the environment created with ~rWrapper~ we will set up a global environment in our ~config.nix~.
+#+attr_html: :title config.nix
 #+BEGIN_SRC nix
 {
   packageOverrides = super:
@@ -6385,6 +6409,7 @@ poetry run sphinx-quickstart --sep --makefile docs/Sphinx \
     --language "en"
 #+END_SRC
 This allows us to generate the Sphinx documentation we require, with some changes to the ~docs/Sphinx/source/conf.py~ file (lifted from the [[https://github.com/svenevs/exhale][exhale documentation]]):
+#+attr_html: :title docs/Sphinx/source/conf.py
 #+BEGIN_SRC python
 extensions = [
     'breathe',
@@ -6418,6 +6443,7 @@ primary_domain = 'cpp'
 highlight_language = 'cpp'
 #+END_SRC
 We also need to add the output to ~docs/Sphinx/source/index.rst~ using the following:
+#+attr_html: :title docs/Sphinx/source/index.rst
 #+BEGIN_SRC rst
 .. toctree::
    :maxdepth: 2
@@ -6441,6 +6467,7 @@ With this we now beautify the documentation (with the [[https://github.com/execu
 poetry add sphinx-book-theme
 #+END_SRC
 We need to set the theme as well (in the Sphinx ~conf.py~ file):
+#+attr_html: :title conf.py
 #+BEGIN_SRC python
 html_theme = 'sphinx_book_theme'
 #+END_SRC
@@ -6532,6 +6559,7 @@ Thus we will look to the [[https://github.com/nix-community/poetry2nix#mkPoetryE
 *** Shell Environment
 We prep our sources in the usual way, by running ~niv init~ in the project root to generate the ~nix/~ folder and the sources therein. With all that in mind, the ~shell.nix~ file at this point is fairly standard, keeping the general ~niv~ setup in mind (described in a [[A Tutorial Introduction to Nix][previous Nix tutorial]]):
 
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix
 # -*- mode: nix-mode -*-
 let
@@ -6546,6 +6574,7 @@ in pkgs.mkShell {
 Where the most interesting aspect is that the ~projectDir~ is to be the location of the project root, though both ~poetrylock~ and ~pyproject~ variables are supported.
 ** Refactoring
 We consider the problem of refactoring the ~build.sh~ script:
+#+attr_html: :title build.sh
 #+BEGIN_SRC bash
 #!/usr/bin/env bash
 cd docs/Doxygen
@@ -6577,6 +6606,7 @@ mv build/html ../../public
 
 This calls on a ~deps.nix~[fn:whatshebang] which we shall generate in a manner very reminiscent of the ~shell.nix~ [fn:whybother] as follows:
 
+#+attr_html: :title deps.nix
 #+BEGIN_SRC nix
 let
   sources = import ./../nix/sources.nix;
@@ -6739,6 +6769,7 @@ end
 #+END_SRC
 *** Final Form
 The final ~Rakefile~ shall be (with a default task defined):
+#+attr_html: :title Rakefile
 #+BEGIN_SRC ruby
 require 'rake'
 
@@ -6792,12 +6823,14 @@ end
 #+END_SRC
 *** Travis
 We are now in a position to fix our ~travis~ build configuration. Simply replace the old and fragile ~build.sh~ script section with the following:
+#+attr_html: :title .travis.yml
 #+BEGIN_SRC yaml
 script:
   - nix-shell --run "rake mkNixDoc" --show-trace --verbose --pure
 #+END_SRC
 *** Direnv
 As a bonus section, consider the addition of the following ~.envrc~ for those who keep multiple ~ruby~ versions:
+#+attr_html: :title .envrc
 #+BEGIN_SRC bash
 eval "$(rbenv init -)"
 rbenv shell 2.6.2 # 2020 pin (Ruby 2.6 is EOL; use a current supported version)
@@ -6958,6 +6991,7 @@ For ~Sphinx~ to process the generated RST correctly, it needs to load the
 subdirectory, we must explicitly update the python path in ~docs/source/conf.py~ so
 Sphinx can find it.
 
+#+attr_html: :title docs/source/conf.py
 #+begin_src python
 import os
 import sys
@@ -7379,6 +7413,7 @@ niv add cachix/ghcide-nix
 
 With that out of the way, we will start working on a ~default.nix~ [fn:whyverbose].
 
+#+attr_html: :title default.nix
 #+begin_src nix :tangle ~/Git/Github/Haskell/learn4haskell/default.nix :comments link
 let
   # Variables
@@ -7406,6 +7441,7 @@ in pkgs.haskell-nix.project {
 
 Now for a nice development environment in a ~shell.nix~ file.
 
+#+attr_html: :title shell.nix
 #+begin_src nix :tangle ~/Git/Github/Haskell/learn4haskell/shell.nix :comments link
 let
   hsPkgs = import ./default.nix { inherit pkgs; };
@@ -8047,6 +8083,7 @@ With this, we can configure a general IMAP account in ~$HOME/.mbsyncrc~ (or ~$HO
 [fn:: an IITK webmail in this instance, but it could be anything].
 
 
+#+attr_html: :title ~/.mbsyncrc
 #+begin_src tcl
 IMAPAccount rgoswami.iitk
 Host qasid.iitk.ac.in
@@ -8084,6 +8121,7 @@ davmail ~/.davmail.properties
 #+end_src
 
 Use the following properties in the ~.davmail.properties~ file to prevent timeout errors:
+#+attr_html: :title ~/.davmail.properties
 #+begin_src bash
 davmail.folderSizeLimit=50
 davmail.clientSoTimeout=0
@@ -8109,6 +8147,7 @@ Further information is available at [[https://davmail.sourceforge.net/faq.html][
 [[file:images/InSync/2020-12-29_21-54-20_screenshot.png]]
 
 Now we can configure the ~.mbsyncrc~ in a manner analogous to the standard IMAP setup, but with the port and host where ~davmail~ is running.
+#+attr_html: :title ~/.mbsyncrc
 #+begin_src tcl
 IMAPAccount rog32
 Host localhost
@@ -8153,6 +8192,7 @@ gmi init personal@gmail.com
 However, there was an additional step for the IEEE account.
 *** IEEE
 Some issues with tags led to the following changes in the ~.gmailieer.json~ file
+#+attr_html: :title .gmailieer.json
 #+begin_src js
 {"replace_slash_with_dot": false, "account": "rgoswami@ieee.org", "timeout": 600, "drop_non_existing_label": false, "ignore_empty_history": false, "ignore_tags": ["TODO","new"], "ignore_remote_labels": ["CATEGORY_SOCIAL", "CATEGORY_FORUMS", "CATEGORY_PROMOTIONS", "CATEGORY_PERSONAL", "CATEGORY_UPDATES"], "remove_local_messages": true, "file_extension": ""}
 #+end_src
@@ -8161,6 +8201,7 @@ Essentially just the addition of two new ~ignore_tags~.
 At this point, we have all mail synced into local directories, but we have no
 access to view or interact with them. We will start by setting up ~notmuch~ to
 search and index our mail. This is pretty basic for now, in ~$HOME/.notmuch-config~.
+#+attr_html: :title ~/.notmuch-config
 #+begin_src toml
 [database]
 path=/run/media/Storage/.mail/
@@ -8185,6 +8226,7 @@ notmuch new
 
 ** Sending Email
 At this stage we need a way to actually send email. A simple configuration in =~/.config/msmtp/config= is given below (where we use ~pass~ again):
+#+attr_html: :title ~/.config/msmtp/config
 #+begin_src tcl
 defaults
 port 587
@@ -8227,12 +8269,14 @@ vim ~/.config/astroid/config
 #+end_src
 
 The relevant sections are:
+#+attr_html: :title ~/.config/astroid/config
 #+begin_src json
 "notmuch_config": "\/home\/whoever\/.notmuch-config",
 #+end_src
 
 The accounts section is fairly self explanatory, but we will need to use the following ~sendmail~ line as well:
 
+#+attr_html: :title ~/.config/astroid/config
 #+begin_src json
             "sendmail": "msmtp --read-envelope-from -i -t",
 #+end_src
@@ -8267,6 +8311,7 @@ for proc in procs:
     proc.wait()
 #+end_src
 This needs to be coupled with the standard ~nix~ shebang in the ~poll.sh~ file (the 2020 original pinned ~python38~):
+#+attr_html: :title poll.sh
 #+begin_src bash
 #!/usr/bin/env nix-shell
 #!nix-shell -i python3 -p "python3.withPackages(ps: [ ps.sh ])"
@@ -8286,6 +8331,7 @@ For working with HTML emails, we need to highlight the notice about potentially 
 
 Note that since most email is actually sent with ~text/html~ it might make more sense to configure the ~thread_view~ in the configuration file.
 
+#+attr_html: :title ~/.config/astroid/config
 #+begin_src json :hl_lines 3
     "thread_view": {
         "open_html_part_external": "false",
@@ -8683,8 +8729,8 @@ sudo ./install-system.sh && ./scripts/install-xcompose.sh
 
 *** Compose Keychords
 It turns out there are really only two left (include ~%L~ so system defaults are preserved):
+#+attr_html: :title ~/.XCompose
 #+begin_src conf
-# ~/.XCompose
 include "%L"
 <Multi_key> <a> <e> : "æ"
 <Multi_key> <A> <E> : "Æ"
@@ -8799,8 +8845,8 @@ transforms key events directly.
 *** Colemak with Extend and AltGr
 A kanata config equivalent to my ~klfc~ setup:
 
+#+attr_html: :title ~/.config/kanata/config.kbd
 #+begin_src lisp :eval never
-;; ~/.config/kanata/config.kbd
 (defcfg
   process-unmapped-keys yes
 )
@@ -8868,14 +8914,14 @@ pacman -S kanata
 Kanata needs access to ~/dev/uinput~, which requires either running as root or
 adding a udev rule:
 
+#+attr_html: :title /etc/udev/rules.d/99-kanata.rules
 #+begin_src bash :eval never
-# /etc/udev/rules.d/99-kanata.rules
 KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"
 #+end_src
 
 Then a systemd user service:
+#+attr_html: :title ~/.config/systemd/user/kanata.service
 #+begin_src ini :eval never
-# ~/.config/systemd/user/kanata.service
 [Unit]
 Description=Kanata keyboard remapper
 
@@ -9136,6 +9182,7 @@ The standard ~niv~ setup, as described in the [[A Tutorial Introduction to Nix][
 niv init -b master
 #+end_src
 Since the bindings were for ~python~, ~mach-nix~ was leveraged for the ~shell.nix~; reasons for which [[Niv and Mach-Nix for Nix Python][have been outlined elsewhere]]. This led to the following expression:
+#+attr_html: :title shell.nix
 #+begin_src nix :hl_lines 4
 let
   sources = import ./nix/sources.nix;
@@ -9170,6 +9217,7 @@ nix-instantiate --eval -E '(import <nixpkgs> {}).symengine.meta.position'
 # Copy the reported .../pkgs/development/libraries/symengine/default.nix into nix/nsymengine.nix
 #+end_src
 Which gives us:
+#+attr_html: :title nix/nsymengine.nix
 #+begin_src nix
 { lib, stdenv
 , fetchFromGitHub
@@ -9268,6 +9316,7 @@ Some project-specific notes:
 - ~symengine-version.txt~ was already being used by the CI setup for cloning the right commit, and though a text file for hash storage is inelegant, it is a valid approach without ~nix~
 ** GH-Actions and Deployment
 Having obtained an environment; the penultimate step involved a trivial shell script at ~bin/docbuilder.sh~ (marked executable) which uses the fantastic ~nix-shell~:
+#+attr_html: :title bin/docbuilder.sh
 #+begin_src bash
 #!/usr/bin/env nix-shell
 #!nix-shell ../shell.nix -i bash
@@ -9276,6 +9325,7 @@ python setup.py build_ext --inplace
 sphinx-build docs/ genDocs/
 #+end_src
 Finally an action definition in ~.github/workflows/mkdocs.yaml~ (showing the original 2020 pins; on current runners use ~actions/checkout@v7~, ~cachix/install-nix-action@v32~, and ~peaceiris/actions-gh-pages@v4~):
+#+attr_html: :title .github/workflows/mkdocs.yaml
 #+begin_src yaml
 on:
   push:
@@ -9782,6 +9832,7 @@ micromamba activate "$HOME/.mamba_venvs/intBase"
 What we need ~micromamba~ for is really the ~openssl~ library.
 **** Configuration
 A simple ~.condarc~ will suffice for the above.
+#+attr_html: :title .condarc
 #+begin_src yaml
 channels:
   - conda-forge
@@ -9844,8 +9895,8 @@ spacktivate interactive # After setting the environment
 #+end_src
 *** Environments
 This step is not required if one uses my ~dotfiles~.
+#+attr_html: :title $SPACK_ROOT/var/spack/environments/interactive/spack.yaml
 #+begin_src yaml
-# $SPACK_ROOT/var/spack/environments/interactive/spack.yaml
 spack:
   definitions:
     - compilers: ['gcc@10.2.0']
@@ -10066,6 +10117,7 @@ niv update nixpkgs -b nixpkgs-unstable
 #+END_SRC
 
 This is to be in conjunction with the following ~shell.nix~ file [fn:whythis].
+#+attr_html: :title shell.nix
 #+BEGIN_SRC nix
 let
   sources = import ./nix/sources.nix;
@@ -10318,6 +10370,7 @@ tree .
 4 directories, 8 files
 #+end_src
 This is correspondingly linked via the following snippet in ~bombadil.toml~.
+#+attr_html: :title bombadil.toml
 #+begin_src toml
 # Shells #
 # POSIX
@@ -10332,6 +10385,7 @@ posix_prog_conf = { source = "common/shell/posix/06_prog_conf.sh", target = ".co
 bashrc =  { source = "common/shell/bash/bashrc", target = ".bashrc" }
 #+end_src
 The same concept (folder structure) is used for specific machines as well (e.g. ~archlinux~).
+#+attr_html: :title bombadil.toml
 #+begin_src toml
 [profiles.archlinux.dots]
 archlinux_warn = { source = "archlinux/shell/posix/07_00_warnings.sh", target = ".config/shellrc/shell.d/07_00_warnings.sh" }
@@ -10343,6 +10397,7 @@ archlinux_paths = { source = "archlinux/shell/posix/07_05_paths.sh", target = ".
 archlinux_prog_conf = { source = "archlinux/shell/posix/07_06_prog_conf.sh", target = ".config/shellrc/shell.d/07_06_prog_conf.sh" }
 #+end_src
 Note the way in which the files are saved to ensure the correct loading order. For ~zsh~ the list is a little different:
+#+attr_html: :title bombadil.toml
 #+begin_src toml
 zshrc = { source = "common/shell/zshrc.zsh", target = ".zshrc" }
 zshenv = { source = "common/shell/zsh/zshenv.zsh", target = ".zshenv" }
@@ -10566,6 +10621,7 @@ Apparently it is possible to overload the keyboard system with a "Hyper" key [fn
 
 This is setup through a ~karabiner.json~ file, since it appears that the "Complex modifications" referred to in the GUI (Fig. [[fig:stdcolmk]]) don't really allow for more than downloading rules off of the internet [fn:whathidden], like the one below.
 
+#+attr_html: :title karabiner.json
 #+begin_src json
 "complex_modifications": {
                 "rules": [
@@ -10700,6 +10756,7 @@ Note that we *do not* need to define the ~hyper~ key to be a series of keystroke
 Not that an operating system should need a scripting engine, but apparently [[https://www.hammerspoon.org/][Hammerspoon]] is worth looking into for better control over the entire OS [fn:whyhammmer]. This made it more attractive than writing a hidden configuration file for Karabiner.
 
 The first thing we will need in our ~init.lua~ after installing the Hammerspoon application is one to reload the configuration automatically:
+#+attr_html: :title ~/.hammerspoon/init.lua
 #+begin_src lua
 -- Reload config when any lua file in config directory changes
 -- From https://gist.github.com/prenagha/1c28f71cb4d52b3133a4bff1b3849c3e
@@ -10719,9 +10776,9 @@ hs.alert.show('Config loaded')
 #+end_src
 
 An alternative to using ~Karabiner~ to map ~f19~ is to use the [[https://github.com/hetima/hammerspoon-foundation_remapping][foundation remapping plugin]] which needs to be placed in ~$HOME/.hammerspoon~ with the following added to our ~init.lua~:
+#+attr_html: :title ~/.hammerspoon/init.lua
 #+begin_src lua
 -- cd ~/.hammerspoon/ && wget https://raw.githubusercontent.com/hetima/hammerspoon-foundation_remapping/master/foundation_remapping.lua
--- init.lua
 local FRemap = require('foundation_remapping')
 local remapper = FRemap.new()
 
@@ -10731,8 +10788,8 @@ remapper:register()
 The only problem with this is that it must be ~unregistered~ carefully. The Karabiner method is easier overall.
 
 Anyway, once ~f19~ has been bound, one way or another, we need to setup the hyper key itself[fn:sayzwho]:
+#+attr_html: :title ~/.hammerspoon/init.lua
 #+begin_src lua
--- init.lua
 -- A global variable for the Hyper Mode
 hyper = hs.hotkey.modal.new({}, 'F18')
 
@@ -10800,6 +10857,7 @@ hyper:bind({}, 'w', word, nil, word)
 These can be extended further into whole pseudo-VIM approach.
 ** All together
 For this post, we opted for a minimal Hammerspoon setup which ended up with a monolithic setup defined in ~init.lua~ files as follows:
+#+attr_html: :title ~/.hammerspoon/init.lua
 #+begin_src lua
 -- Reload config when any lua file in config directory changes
 -- From https://gist.github.com/prenagha/1c28f71cb4d52b3133a4bff1b3849c3e
@@ -11128,6 +11186,7 @@ I recently started a [[https://ipam21.netlify.app/][set of notes]] using ~jupyte
 I have been happily exporting my giant bibliography with [[https://www.zotero.org/][Zotero]] (and [[https://retorque.re/zotero-better-bibtex/][better bibtex]], synced via [[https://turtletech.us/zotero][WebDAV]]) as ~biblatex~ while ~sphinx~ started choking dreadfully. Better BibTeX can also export BibTeX directly when a single ~biblatex~ source isn't required, but this post describes converting an existing ~biblatex~ source without manual intervention.
 ** Input
 The input file was an innocuous looking tiny neat ~biblatex~ file:
+#+attr_html: :title references.bib
 #+begin_src bibtex
 @online{grasedyckParameterdependentSmootherMultigrid2020,
   title = {A Parameter-Dependent Smoother for the Multigrid Method},
@@ -11306,6 +11365,7 @@ Now we can also add some pretty printing (before the ~sourcemap~):
 #+end_src
 
 Putting it all together:
+#+attr_html: :title biberConf.xml
 #+begin_src xml
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Got the date from https://gist.githubusercontent.com/mkouhia/f00fea7fc8d4effd9dfd/raw/500e9dbc6aa43a47e39c45ba230738ff4544709f/biblatex-to-bibtex.conf -->
@@ -11357,6 +11417,7 @@ However, we have not yet mapped ~journaltitle~ and ~location~. These are now eas
 biber --tool --configfile=biberConf.xml references.bib --output-file refsTmp.bib --output-legacy-dates --output-field-replace=location:address,journaltitle:journal
 #+end_src
 This gives a ~sphinx~ compatible file:
+#+attr_html: :title refsTmp.bib
 #+begin_src bibtex
 @misc{grasedyckParameterdependentSmootherMultigrid2020,
   author = {Grasedyck, Lars and Klever, Maren and L\"{o}bbert, Christian and Werthmann, Tim A.},
@@ -12012,8 +12073,8 @@ Traceback (most recent call last):
 Segfault: Signal SIGSEGV (segmentation fault) received
 #+end_src
 With a rather simple test problem I was using for my ~allocatable length~ character feature.
+#+attr_html: :title character_array.f90
 #+begin_src fortran
-! character_array.f90
 program character_array
   implicit none
 
@@ -12551,8 +12612,8 @@ Thankfully testing this is trivial with Sollya. Since it does not have a termina
 nix-shell -p sollya rlwrap
 #+end_src
 Consider a trial implementation:
+#+attr_html: :title lfortran_intrinsic_sin.f90
 #+begin_src fortran
-! lfortran_intrinsic_sin.f90
 module lfortran_intrinsic_sin
 use, intrinsic :: iso_fortran_env, only: sp => real32, dp => real64
 implicit none
@@ -12582,8 +12643,8 @@ end function
 ! Implement kernel_dsin with Sollya (read post)
 #+end_src
 The general approach to testing this is then:
+#+attr_html: :title test_sina.f90
 #+begin_src fortran
-! test_sina.f90
 program main
   use :: lfortran_intrinsic_sin, only: sin2 => dsin
   real(kind=8) :: x,y
@@ -12910,6 +12971,7 @@ timings for comparison.
 ** The Fibonacci example
 Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
 #+name: fib-fixed-source
+#+attr_html: :title fib1.f
 #+begin_src fortran
 C FILE: FIB1.F
       SUBROUTINE FIB(A,N)
@@ -12940,6 +13002,7 @@ with ~gfortran~ at warning level 3. Hence the rather innocuous
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+name: fib-free-source
+#+attr_html: :title fib1.f90
 #+begin_src f90
 module fib1
   implicit none
@@ -12962,6 +13025,7 @@ end module fib1
 #+end_src
 Note that this program in its current form is not really an executable, as it is essentially a subprogram; and needs to be coupled to a ~main~ program to work from ~fortran~. This does not concern us really since we will be primarily using ~python~ to drive user interaction. However, for completeness (~gfortran main.f fib1.f~):
 #+name: fib-fixed-test
+#+attr_html: :title main.f
 #+begin_src fortran
       PROGRAM MAIN
       INTEGER, PARAMETER :: N=7
@@ -12973,6 +13037,7 @@ Note that this program in its current form is not really an executable, as it is
 
 Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
 #+name: fib-free-test
+#+attr_html: :title main.f90
 #+begin_src f90
 program main
   use fib1, only: fib
@@ -13040,6 +13105,7 @@ blah
 #+end_src
 
 The corresponding ~setup.py~ was
+#+attr_html: :title setup.py
 #+begin_src python
 from numpy.distutils.core import Extension, setup
 fibby = Extension(name = 'fib',
@@ -13087,6 +13153,7 @@ cp "$inc/fortranobject.c" "$inc/fortranobject.h" .
 ~fib~ has to agree with the name we give ~extension_module~ in ~meson.build~.
 The file containing the subroutine can, of course, still be called ~fib1.f~.
 #+name: fib-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
@@ -13135,6 +13202,7 @@ Not something we'd probably like to mess around with. Standardization reduces th
 ** Standard Bindings
 The standard compliant approach was aptly covered almost a decade ago by [[https://ondrejcertik.com/][Ondřej Čertík]] and codified in his [[https://www.fortran90.org/src/best-practices.html#python-interface][fortran90 best practices guide]]. We start by updating our free-form code to be compliant with newer ~ISO_C_BINDING~ guidelines.
 #+name: fib-bind-source
+#+attr_html: :title fib1.f90
 #+begin_src f90
 module fib1
   use iso_c_binding
@@ -13158,8 +13226,8 @@ end module fib1
 #+end_src
 The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~ attribute. Also, to reduce the number of pointers for easy to copy types, we used ~value~; which causes behavior similar to the pass-by-value model. With this, the a ~C~ driver can be as simple as:
 #+name: fib-c-test
+#+attr_html: :title fibby.c
 #+begin_src C
-/* fibby.c */
 #include<stdlib.h>
 #include<stdio.h>
 
@@ -13213,8 +13281,8 @@ For the sake of comparison I will keep the Python call ~fibby.fib(a)~.
 Here I only use the length of ~a~ and return a new array. The [[https://cython.readthedocs.io/en/latest/src/userguide/memoryviews.html][memoryview]]
 gives me the address of its first element, provided there is one.
 #+name: fib-cython
+#+attr_html: :title fibby.pyx
 #+begin_src cython
-# fibby.pyx
 from libc.limits cimport INT_MAX
 import numpy as np
 
@@ -13234,6 +13302,7 @@ def fib(double[::1] a):
 
 This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html][Cython is supported]].
 #+name: fib-cython-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
@@ -13280,6 +13349,7 @@ I find it easier to ask [[https://numpy.org/doc/stable/reference/c-api/array.htm
 from ~fibbyhand.c~. ~c_int~ on the Fortran side is why I have to bother
 with ~INT_MAX~ at all.
 #+name: fib-extension
+#+attr_html: :title fibbyhand.c
 #+begin_src C
 #define PY_SSIZE_T_CLEAN
 #define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
@@ -13323,6 +13393,7 @@ PyMODINIT_FUNC PyInit_fibby(void)
 #+end_src
 Compiling this with ~meson~ is a snap.
 #+name: fib-extension-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('test_builds', 'c',
   version : '0.1',
@@ -13526,6 +13597,7 @@ nix --version
 
 To enable ~flakes~ we need some things set up:
 - In ~$HOME/.config/nix/nix.conf~:
+#+attr_html: :title ~/.config/nix/nix.conf
 #+begin_src toml
 # Nix Flakes
 experimental-features = nix-command flakes
@@ -13544,6 +13616,7 @@ nix flake init
 #+end_src
 
 This creates a single ~flake.nix~ file, shown below with some minor comments, and running ~nix flake lock~ to get ~lockfile~ with all the details.
+#+attr_html: :title flake.nix
 #+begin_src nix
 {
   description = "A very basic flake";
@@ -13598,6 +13671,7 @@ Let us consider a stand-alone package; with a ~default.nix~ and ~shell.nix~. We 
 Just like with the standard workflow, we have some tools which can help matters move along. Additionally, the Nix User Repository is also distributed in a flake-friendly manner, which we can use to our advantage.
 *** Flake Utilities
 For migrating existing package derivations, the ~flake-utils~ [[https://github.com/numtide/flake-utils][of numtide]] are a fantastic.
+#+attr_html: :title flake.nix
 #+begin_src nix
 {
   description = "Flake utils demo";
@@ -13615,6 +13689,7 @@ For migrating existing package derivations, the ~flake-utils~ [[https://github.c
 #+end_src
 *** NUR Usage
 A basic flake using the NUR is then:
+#+attr_html: :title flake.nix
 #+begin_src nix
 {
   description = "A NUR test flake";
@@ -13709,9 +13784,9 @@ tree /nix/var/nix/profiles/per-user/rg/channels
 #+end_src
 
 Now we can use the ~<nur>~ channel to write a relatively straightforward ~config.nix~ as follows (note that ~packageOverrides~ receives ~pkgs~ directly from the ~nixpkgs~ instance being evaluated):
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+begin_src nix
 # Uses the channel form of the installation
-# Goes in ~/.config/nixpkgs/config.nix
 {
   # NUR setup
   packageOverrides = pkgs: {
@@ -13738,8 +13813,8 @@ hello
 To mitigate the impurity introduced by ~nix-channel --update~ we can opt to instead pin both ~nixpkgs~ and ~nur~ to a particular commit hash. The benefit is that we can dispense with any ~channel~ management and still be guaranteed to have the same behavior across different machines.
 
 The star snippet here is focused around ~builtins.fetchTarball~, which takes a ~url~ and a ~sha256~ hash. Using this, our ~config.nix~ pins ~nur~ while ~nixpkgs~ itself is passed via ~-I nixpkgs=...~ (or pinned inside a ~default.nix~ / ~flake.nix~):
+#+attr_html: :title ~/.config/nixpkgs/config.nix
 #+begin_src nix
-# ~/.config/nixpkgs/config.nix
 {
   packageOverrides = pkgs: {
     nur = import (builtins.fetchTarball {
@@ -13770,6 +13845,7 @@ nix-env -e hello # not hello-nur
 *** Bonus
 **** Locale Errors
 For some, dropping into ~nix-shell~ causes ~bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8)~ ([[/snippets/nix-shell-locale/][also collected as a snippet]]). In this case add the following to the ~.bashrc~ or its equivalent ~rc~ file.
+#+attr_html: :title ~/.bashrc
 #+begin_src bash
 export LOCALE_ARCHIVE="$(nix-build --no-out-link "<nixpkgs>" -A glibcLocales)/lib/locale/locale-archive"
 #+end_src
@@ -13805,8 +13881,8 @@ The things I really need, which both provide are:
 - Indexing and lookup for symbol definitions and usage
 ** Eglot
 Getting started with ~eglot~ was surprisingly pleasant, for ~doom~ ships a pretty out-of the box configuration anyway.
+#+attr_html: :title init.el
 #+begin_src emacs-lisp
-;; init.el
 (lsp +eglot) ;; Activate eglot
 (python +lsp) ;; Python with pyls by default
 (cc +lsp) ;; C++ with clangd by default
@@ -13859,6 +13935,7 @@ micromamba activate lsp
 micromamba install python pip -c conda-forge
 #+end_src
 Note that for this to work out well, we need to activate this environment by default, with something like ~micromamba activate lsp~ added to your ~.bashrc~. In fact, it is best to also add the full path, since ~eglot~ doesn't seem to pick it up after ~micromamba activate~.
+#+attr_html: :title ~/.bashrc
 #+begin_src bash
 export PATH="$HOME/.micromamba/envs/lsp/bin:$PATH"
 #+end_src
@@ -13906,6 +13983,7 @@ micromamba install python-lsp-server -c conda-forge
 # pip install 'python-lsp-server[all]'
 #+end_src
 For working with this in an optimal manner the ~eglot~ [[https://github.com/joaotavora/eglot][readme]] suggests using ~.dir-locals.el~ files. For example:
+#+attr_html: :title .dir-locals.el
 #+begin_src emacs-lisp
 ((python-mode
   . ((eglot-workspace-configuration
@@ -13929,6 +14007,7 @@ nvm use node
 npm i -g bash-language-server
 #+end_src
 Along with:
+#+attr_html: :title init.el
 #+begin_src emacs-lisp
 (sh +lsp) ;; in the init.el file
 #+end_src
@@ -14441,6 +14520,7 @@ end subroutine unit_move
 #+end_src
 Now we can wrap these into a nice little module:
 #+name: cart-source
+#+attr_html: :title vec.f90
 #+begin_src f90
 module vec
   use, intrinsic :: iso_c_binding
@@ -14465,8 +14545,8 @@ end module vec
 
 Call it with a simple ~main~.
 #+name: cart-fortran
+#+attr_html: :title main.f90
 #+begin_src f90
-! main.f90
 program main
   use, intrinsic :: iso_c_binding
   use vec
@@ -14480,8 +14560,8 @@ end program main
 #+end_src
 
 Finally we need a build system, lets say ~meson~.
+#+attr_html: :title meson.build
 #+begin_src meson
-# meson.build
 project('fcbase', 'fortran',
   version : '0.1',
   default_options : ['warning_level=3'])
@@ -14507,6 +14587,7 @@ This probably surprised no one. So let's get to something more interesting.
 *** C and Fortran
 We can start with a simple ~C~ header.
 #+name: cart-header
+#+attr_html: :title vecfc.h
 #+begin_src C
 #ifndef VECFC_H
 #define VECFC_H
@@ -14519,8 +14600,8 @@ typedef struct {
 #+end_src
 Along with its associated translation unit.
 #+name: cart-c
+#+attr_html: :title vecfc.c
 #+begin_src C
-/* vecfc.c */
 #include<stdlib.h>
 #include<stdio.h>
 #include<vecfc.h>
@@ -14546,6 +14627,7 @@ too. The calling semantics are equally transparent, creating an instance of the
 ~struct~ and then passing it by reference.
 
 The meson extension is fairly trivial, we only need to add the right file and declare the project language correctly.
+#+attr_html: :title meson.build
 #+begin_src meson
 project('cderived', 'c', 'fortran',
   version : '0.1',
@@ -14577,6 +14659,7 @@ So far so good. Let's get to something slightly more interesting. Although in
 the long run ~cython~ isn't really the approach ~numpy~ is going towards at the
 moment, it still makes sense to give it a shot as a first approximation.
 #+name: cart-cython
+#+attr_html: :title veccyf.pyx
 #+begin_src cython
 cdef struct cartesian:
     double x,y,z
@@ -14600,6 +14683,7 @@ work with this, but it will do for now.
 The ~meson~ update follows from the explanation in the previous post, namely,
 that we need to include our ~Python~ sources.
 #+name: cart-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('pointeuc', 'c', 'fortran',
   version : '0.1',
@@ -14981,8 +15065,8 @@ We would like to understand the effect of the intrinsic ~iso_c_binding~ module.
 So, we will re-use at first, the basic cartesian type of the previous post,
 along with a *non-type-bound* procedure which is to be called from ~C~.
 
+#+attr_html: :title vec.f90
 #+begin_src fortran
-! vec.f90
 module vec
   implicit none
   integer, parameter :: dd = selected_real_kind(15,9)
@@ -15012,8 +15096,8 @@ The associated ~C~ driver is exactly the same, though in this
 particular situation the function signature is optional.
 
 #+name: bind-c
+#+attr_html: :title vecfc.c
 #+begin_src cpp
-/* vecfc.c */
 #include<stdlib.h>
 #include<stdio.h>
 #include<vecfc.h>
@@ -15036,6 +15120,7 @@ To complete the translation unit, our header contains the ~struct~
 definition.
 
 #+name: bind-header
+#+attr_html: :title vecfc.h
 #+begin_src cpp
 #ifndef VECFC_H
 #define VECFC_H
@@ -15181,8 +15266,8 @@ end-user, the ability to provide a single binding label. Recall the
 ~bind(c)~ variant of the [[Simple Fortran Derived Types and Python][previous post]].
 
 #+name: bind-fortran
+#+attr_html: :title vec_bind.f90
 #+begin_src fortran
-! vec_bind.f90
 module vec
   use, intrinsic :: iso_c_binding
   implicit none
@@ -15239,8 +15324,8 @@ procedures, which are not supported by the standard. We will begin by
 a suitable modification of our code. In an ideal world, we would
 simply annotate the type-bound procedure.
 
+#+attr_html: :title vec_typeb.f90
 #+begin_src fortran
-! vec_typeb.f90
 module vec
   use, intrinsic :: iso_c_binding
   implicit none
@@ -15636,8 +15721,8 @@ mangling conventions for the functions we call from Fortran. The complete
 Fortran code of interest is:
 
 #+name: class-source
+#+attr_html: :title vec.f90
 #+begin_src fortran
-! vec.f90
   module vec
     use, intrinsic :: iso_c_binding
     implicit none
@@ -15660,8 +15745,8 @@ For a source to source translation from the ~Python~ code, we will start with a
 header file containing the basic C-Fortran structures and function declarations:
 
 #+name: class-header
+#+attr_html: :title vecf.h
 #+begin_src C
-// vecf.h
 #ifndef VECF_H_
 #define VECF_H_
 
@@ -15789,6 +15874,7 @@ static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
 *** Boilerplate and Builds
 We round off the extension by adding some doc-strings and also setting up the module itself. The code for the module itself is then:
 #+name: class-c
+#+attr_html: :title pyclassderived.c
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
@@ -15907,6 +15993,7 @@ PyMODINIT_FUNC PyInit_pycart(void) {
 #+end_src
 Which is coupled with a ~meson.build~ file:
 #+name: class-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('pyclass_bindc', 'c', 'fortran',
         version : '0.1',
@@ -16074,6 +16161,7 @@ There isn't much to say about these, and they are rather mechanically derived.
 For the toy point we have:
 
 #+name: point-source
+#+attr_html: :title point.f90
 #+begin_src fortran
 module point_module
    implicit none
@@ -16131,6 +16219,7 @@ end module point_module
 Now these can be tested from a simple driver:
 
 #+name: point-fortran
+#+attr_html: :title ftest.f90
 #+begin_src fortran
 program test_point_module
    use point_module
@@ -16190,6 +16279,7 @@ Personally I use ~meson~ for everything, but this is trivially compiled anyway:
 
 Just to build on for when it gets less trivial, the ~meson~ equivalent is:
 #+name: point-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('pyclass_bindc', 'c', 'fortran',
         version : '0.1',
@@ -16257,6 +16347,7 @@ Put these declarations in ~point.h~ as well. The Python extension will
 need them.
 
 #+name: point-header
+#+attr_html: :title point.h
 #+begin_src C
 extern void *c_new_point(double x, double y);
 extern void c_delete_point(void **p);
@@ -16274,8 +16365,8 @@ extern void c_set_y(void **p, double y);
 :END:
 The additional wrapper file is:
 #+name: point-wrapper
+#+attr_html: :title cwrappers.f90
 #+begin_src fortran
-! cwrappers.f90
 ! C interoperable wrappers
 module c_wrappers
    use, intrinsic :: iso_c_binding, only: c_ptr, c_double, c_null_ptr, &
@@ -16356,6 +16447,7 @@ end module c_wrappers
 #+end_src
 With the corresponding ~C~ file to test:
 #+name: point-c
+#+attr_html: :title testc.c
 #+begin_src C
 #include <stdio.h>
 
@@ -16395,6 +16487,7 @@ int main() {
 
 Which can be compiled and run with the following addition to the existing ~meson.build~:
 #+name: point-meson-c
+#+attr_html: :title meson.build
 #+begin_src meson
 executable('ctestf',
            'testc.c',
@@ -16478,6 +16571,7 @@ of the C-Python API, we will move onto the building and testing phase.
 :END:
 The full file, including boilerplate defining the module (detailed in earlier posts) is:
 #+name: point-extension
+#+attr_html: :title pointcapsule.c
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
@@ -16634,6 +16728,7 @@ PyMODINIT_FUNC PyInit_point(void) {
 
 Which needs some additions to the ~meson.build~ [fn:yaymeson]
 #+name: point-meson-python
+#+attr_html: :title meson.build
 #+begin_src meson
 py_mod = import('python')
 py3 = py_mod.find_installation('python3')
@@ -16652,6 +16747,7 @@ py3.extension_module('point',
 
 With a simple ~pytest~ in ~tests/test_simple.py~:
 #+name: point-test
+#+attr_html: :title tests/test_simple.py
 #+begin_src python
 from point import Point
 
@@ -16870,6 +16966,7 @@ Also random observations.
   - ~volume~ in a manual stanza selects the boot/ESP partition (or filesystem) where the kernel and initramfs live
 **** Network and Time
 Networking with ~iwd~ is very well [[https://wiki.archlinux.org/title/Iwd][described on the ArchWiki]], with the exception of its interaction with NetworkManager which essentially involves configuring it to use the IWD backend via ~/etc/NetworkManager/NetworkManager.conf~:
+#+attr_html: :title /etc/NetworkManager/NetworkManager.conf
 #+begin_src conf
 [device]
 wifi.backend=iwd
@@ -16883,6 +16980,7 @@ sudo systemctl enable --now NetworkManager
 Personally I combine this with the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
 ***** Eduroam
 For the most part, auto configuration works. However, for ~eduroam~ I needed to setup ~/var/lib/iwd/eduroam.8021x~ with the following:
+#+attr_html: :title /var/lib/iwd/eduroam.8021x
 #+begin_src toml
 [Security]
 EAP-Method=TTLS
@@ -16922,6 +17020,7 @@ sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is
 **** Audio
 As [[https://grimoire.science/working-with-wayland-and-sway/][discussed earlier]], no special requirements need to be considered beyond
 setting up ~/etc/libao.conf~ which in itself is only needed for [[https://github.com/PromyLOPh/pianobar][pianobar]].
+#+attr_html: :title /etc/libao.conf
 #+begin_src conf
 default_driver=pulse
 # dev=default
@@ -16944,8 +17043,8 @@ Following along the [[https://wiki.archlinux.org/title/Intel_graphics#Enable_GuC
 sudo systool -m i915 -av
 #+end_src
 The ~i915~ module options go in ~/etc/modprobe.d/i915.conf~ (note that ~fastboot=1~ became the default and was deprecated on newer kernels; ~intel_iommu=on,igfx_off~ is a kernel command-line parameter for ~/boot/refind_linux.conf~, not a ~modprobe.d~ option):
+#+attr_html: :title /etc/modprobe.d/i915.conf
 #+begin_src conf
-# /etc/modprobe.d/i915.conf
 options i915 enable_fbc=1 fastboot=1
 #+end_src
 ** Window / Session Management
@@ -16992,6 +17091,7 @@ pleasant setup is with ~greetd-tuigreet~.
 
 More importantly, the session itself should include the appropriate environment
 variables as [[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][described here]] and reproduced below. Essentially this involves using a runner script, ~/usr/local/bin/sway-run.sh~ which ensures the correct variables are setup.
+#+attr_html: :title /usr/local/bin/sway-run.sh
 #+begin_src bash
 #!/bin/sh
 
@@ -17029,6 +17129,7 @@ otherwise ~zotero~ and others might fail with ~Error: cannot open display: :0~.
 This still breaks for a bunch of special cases for which I went with a
 specialized ~.desktop~ file in ~$HOME/.local/share/applications/enpass-xcb.desktop~. For example, consider the ~enpass~ file (since it only supports ~xcb~):
 
+#+attr_html: :title ~/.local/share/applications/enpass-xcb.desktop
 #+begin_src ini
 [Desktop Entry]
 Type=Application
@@ -17096,6 +17197,7 @@ DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" simplescreenrecorder
 I've been a ~zotero~ user for many years now (with [[https://turtletech.us/zotero][WebDAV sync]]), however it suffers from the same
 UI scaling issues and cannot be fixed either by forcing ~xwayland~ execution nor
 by trying other scaling methods. The last resort is to set up a ~user.js~ file in ~$HOME/.zotero/zotero/$PROFILE/user.js~ with:
+#+attr_html: :title ~/.zotero/zotero/$PROFILE/user.js
 #+begin_src js
 user_pref('layout.css.devPixelsPerPx', '2');
 user_pref("extensions.zotero.fontSize", "0.3");
@@ -17129,6 +17231,7 @@ As of this post the stable branch of ~google-chrome~ does indeed support Wayland
 google-chrome-stable --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
 The stable branch is rather boring anyway, on Arch Linux at least, the launchers support ~$XDG_CONFIG_HOME/chrome-dev-flags.conf~ or its equivalents.
+#+attr_html: :title $XDG_CONFIG_HOME/chrome-dev-flags.conf
 #+begin_src conf
 --enable-features=UseOzonePlatform
 --ozone-platform=wayland
@@ -17228,6 +17331,7 @@ spack -e . config edit # Make changes
 For ease of manual customization, it is best to lightly edit the ~spack.yaml~
 file to have each dependency on its own line. At this point a bare-minimum
 near-empty environment is ready.
+#+attr_html: :title spack.yaml
 #+begin_src yaml :hl_lines 5
 spack:
   specs:
@@ -17267,6 +17371,7 @@ spack compiler find $(spack location -i gcc@11.2.0)
 spack compilers # should now list GCC 11.2.0
 #+end_src
 Finally we can edit our ~spack.yaml~ environment to reflect the new compiler toolchain.
+#+attr_html: :title spack.yaml
 #+begin_src yaml :hl_lines 2-3
 spack:
   definitions:
@@ -17422,6 +17527,7 @@ One caveat of CUDA installations (which cannot be dealt with here) is that
 a [[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][ridiculous upstream bug]].
 
 Finally we update the ~spack.yaml~ to reflect our new changes:
+#+attr_html: :title spack.yaml
 #+begin_src yaml
 spack:
   definitions:
@@ -18006,6 +18112,7 @@ The granularity of these rules is really neat, and in general, even the
 ~tailnet~ connections should be validated against attacks, so for example, a
 ~tln-ssh.json~ might be:
 
+#+attr_html: :title tln-ssh.json
 #+begin_src json
 {
     "description": "Rate limit incoming SSH access over the tailnet (TCP/22)",
@@ -18054,6 +18161,7 @@ however ~mosh~ expects a range of ports, by default starting at ~60001~ and
 ending at ~61000~.  So we define a custom
 ~/etc/awall/private/custom-services.json~ for it:
 
+#+attr_html: :title /etc/awall/private/custom-services.json
 #+begin_src json
 {
   "service": {
@@ -18201,6 +18309,7 @@ environment will suffice. We will prefer to install and manage ~python~
 dependencies through ~pdm~, but ~C++~ libraries and ~python~ versions are best
 handled separately here. This is to (attempt to) establish a system-agnostic
 build development toolchain.
+#+attr_html: :title environment.yml
 #+begin_src yaml
 # To use:
 #
@@ -18282,6 +18391,7 @@ introduction to using ~archiso~ [fn:whydisclaim].
 ** Makepkg tweaks
 When building system images, I tend to modify my ~/etc/makepkg.conf~ to use all
 cores and also use the faster ~mold~ linker (detailed on the [[https://wiki.archlinux.org/title/Makepkg#Parallel_compilation][ArchWiki]]):
+#+attr_html: :title /etc/makepkg.conf
 #+begin_src bash
 MAKEFLAGS="-j$(nproc)"
 GITFLAGS="--filter=tree:0"
@@ -18535,8 +18645,8 @@ sudo pacman -Rns mkinitcpio-archiso
 The ~initramfs~ hooks need to be modified for ~swap~ and to recognize ~btrfs~
 (also to remove all the ~archiso~ hooks), then regenerate with ~mkinitcpio -P~:
 
+#+attr_html: :title /etc/mkinitcpio.conf
 #+begin_src bash
-# /etc/mkinitcpio.conf
 HOOKS=(base keyboard udev kms autodetect modconf block keymap encrypt btrfs filesystems resume)
 #+end_src
 
@@ -18554,6 +18664,7 @@ My dotfiles expect ~nix~ for a variety of additional reasons.
 With ~sddm~ however, the default installation adds all ~nixbld~ users to the
 login screen. To prevent this, it is best to set the ~MaximumUid~, for
 example in ~/etc/sddm.conf.d/08_nix_uid.conf~:
+#+attr_html: :title /etc/sddm.conf.d/08_nix_uid.conf
 #+begin_src conf
 [Users]
 MaximumUid=30000
@@ -18612,6 +18723,7 @@ implementation are:
 - ~main.f90~ uses file I/O to read ~tmp.con~ and write to ~energy.out~ and ~forces.out~, and signals that it is ready by writing $1$ to ~eam.tmp~
 - ~eamroutines.f90~ reads in ~pot.par~, which has parameters used in a space separated file:
 
+#+attr_html: :title pot.par
 #+begin_src bash
    6.10000   6.30000
     .000000E+00  .000000E+00  .000000E+00
@@ -18832,6 +18944,7 @@ repositories which depend on each other, but I found ~meson~ [[https://mesonbuil
 less finicky if the library and bindings are all compatible with ~meson~. The
 documentation omits setting up a ~.wrap~ file for a project, so consider the
 following (from ~pypotlib~):
+#+attr_html: :title subprojects/potlib.wrap
 #+begin_src ini
 [wrap-git]
 directory = potlib
@@ -18970,6 +19083,7 @@ structured approach, consider the layout below:
 #+end_src
 Which mirrors the library design.
 - Declare ~void py_newthing(py::module_ &m);~ in ~py_wrapper.hpp~, and register it in ~py_wrapper.cc~:
+#+attr_html: :title py_wrapper.cc
 #+begin_src c++
 PYBIND11_MODULE(eonclient, m) {
     ...
@@ -18977,6 +19091,7 @@ PYBIND11_MODULE(eonclient, m) {
 }
 #+end_src
 - Make ~py_newthing.cc~
+#+attr_html: :title py_newthing.cc
 #+begin_src c++
 // clang-format off
 #include "py_wrapper.hpp"
@@ -19667,6 +19782,7 @@ The only things to keep in mind other than the standard workflow rules are:
 
 This makes the triggered workflow rather simplistic (in the upstream repository,
 as for example [[https://github.com/airspeed-velocity/asv/blob/master/.github/workflows/triggered.yml][in asv]]):
+#+attr_html: :title .github/workflows/triggered.yml
 #+begin_src yaml
 name: Triggered
 
@@ -19818,6 +19934,7 @@ Also remember to add ~.pixi/~ to ~.Rbuildignore~ otherwise local checks will
 parse the entire contents of the rather substantial folder.
 *** Pre-commit hooks
 For my packages, I tend to use a ~pre-commit-hook~ configured with ~.pre-commit-config.yaml~:
+#+attr_html: :title .pre-commit-config.yaml
 #+begin_src yaml
 repos:
 - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -19844,6 +19961,7 @@ pipx run pre-commit install
 
 Also worth noting is the CI configuration for the same especially useful for
 contributors, ~.github/workflows/pre-commit.yml~:
+#+attr_html: :title .github/workflows/pre-commit.yml
 #+begin_src yaml
 name: pre-commit
 on:
@@ -19906,6 +20024,7 @@ jobs:
 #+end_src
 ** Using ~cpp11~
 Even after ~usethis::use_package("cpp11")~ one must link to it explicitly in the ~DESCRIPTION~:
+#+attr_html: :title DESCRIPTION
 #+begin_src diff
  SystemRequirements: C++17
  Encoding: UTF-8
@@ -19919,6 +20038,7 @@ Even after ~usethis::use_package("cpp11")~ one must link to it explicitly in the
 
 One of the other things which tripped me up is that the functions are not
 automatically exported, and so one needs to create, in ~R/$PKGNAME-package.R~:
+#+attr_html: :title R/$PKGNAME-package.R
 #+begin_src R
 ## usethis namespace: start
 #' @useDynLib your-package-name, .registration = TRUE
@@ -19936,6 +20056,7 @@ devtools::load_all()
 #+end_src
 
 I never understood why the ~R~ community commits so many generated files, personally I like to prepend my ~gitignore~ with:
+#+attr_html: :title .gitignore
 #+begin_src gitignore
 ## Generated files
 R/cpp11.R
@@ -20077,6 +20198,7 @@ implementation used by ~push_back()~. The [[https://github.com/r-lib/cpp11/issue
 ** The fix
 The one-line fix in ~DESCRIPTION~:
 
+#+attr_html: :title DESCRIPTION
 #+begin_src yaml
 LinkingTo:
     cpp11 (>= 0.5.0)
@@ -20099,6 +20221,7 @@ One gotcha with the move: ~header.hpp~ in the vendored library uses
 resolution. After moving to ~src/fast_matrix_market/~, the same resolution
 requires ~-I.~ so that ~src/~ itself is on the include search path:
 
+#+attr_html: :title src/Makevars
 #+begin_src makefile
 CXX_STD = CXX17
 PKG_CPPFLAGS = -D_LIBCPP_DISABLE_AVAILABILITY -I.
@@ -20227,6 +20350,7 @@ Things that produce NOTEs but do not block:
 This file goes into the submission form. For a resubmission of an archived
 package, we state the archival reason and the fix directly:
 
+#+attr_html: :title cran-comments.md
 #+begin_src markdown
 ## Resubmission
 
@@ -20348,6 +20472,7 @@ Personally I'm not super fond of the ~src~ layout, but I'd rather not quibble
 with [[https://hatch.pypa.io/latest/config/project-templates/#src-layout][the defaults]]. That being said, it is a better idea to move away from the
 default versioning method and use [[https://github.com/ofek/hatch-vcs][hatch-vcs]] instead. Also it is important to setup the ~include~ keys:
 
+#+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.hatch.build]
 include = [
@@ -20387,6 +20512,7 @@ Some things which should be a part of every repository:
 - Readme :: This needs to be present, either generated from an ~orgmode~ source or directly in markdown / REsT.
 *** Pre-commit hooks
 As [[https://rgoswami.me/snippets/local-precommit-dependencies/][noted elsewhere]], local pre-commit hooks are superior to hosted ones. For ~CPP~ projects I generally have:
+#+attr_html: :title .pre-commit-config.yaml
 #+begin_src yaml
 repos:
 - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -20429,8 +20555,8 @@ cd doc/apidocs
 doxygen -g Doxyfile.cfg
 #+end_src
 This needs to be coupled with a minimal project specific configuration file:
+#+attr_html: :title Doxyfile-proj.cfg
 #+begin_src conf
-# Doxyfile-proj.cfg
 @INCLUDE                = "doc/apidocs/Doxyfile.cfg"
 # XML
 GENERATE_XML            = NO
@@ -20764,6 +20890,7 @@ It can be made more fancy if necessary, but should ideally just be customized
 for each machine. In any case the script is mostly to be used from a ~.desktop~
 file, e.g. in =~/.local/share/applications/CaliSync.desktop=.
 
+#+attr_html: :title ~/.local/share/applications/CaliSync.desktop
 #+begin_src ini
 [Desktop Entry]
 Type=Application
@@ -20973,6 +21100,7 @@ If the main (~sway~) server is restarted to apply a configuration update it will
 not propagate to the scratchpad unless those are also restarted, and ~sway~
 isn't meant to handle long running processes. Essentially, applying a change of
 theme via ~foot.ini~ ([[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/foot][current config here]]):
+#+attr_html: :title foot.ini
 #+begin_src conf
 # include = ~/.config/foot/foot.d/theme-acario-light.ini
 include = ~/.config/foot/foot.d/theme-solarized-dark-normal-brights.ini
@@ -21111,6 +21239,7 @@ set $term footclient --server-socket=$XDG_RUNTIME_DIR/foot-server.sock
 #+end_src
 *** Systemd services
 **** ~foot~ setup
+#+attr_html: :title foot-server.service
 #+begin_src systemd
 [Unit]
 Description=Foot terminal server
@@ -21154,6 +21283,7 @@ WantedBy=graphical-session.target
 #+end_src
 
 **** ~tmux~ setup
+#+attr_html: :title tmux-server.service
 #+begin_src systemd
 [Unit]
 Description=Tmux server
@@ -21170,6 +21300,7 @@ RemainAfterExit=yes
 WantedBy=default.target
 #+end_src
 
+#+attr_html: :title tmux-session-ms.service
 #+begin_src systemd
 [Unit]
 Description=Tmux session mS
@@ -21186,6 +21317,7 @@ ExecStop=/usr/bin/tmux kill-session -t mS
 WantedBy=default.target
 #+end_src
 
+#+attr_html: :title tmux-session-subfloat.service
 #+begin_src systemd
 [Unit]
 Description=Tmux session subFloat
@@ -22179,6 +22311,7 @@ CMD ["/usr/local/bin/entrypoint.sh"]
 Normally, I'm a fan of using ~tinyssh~ [[TinySSH for Docker Development Environments][for basic containers]] but since this is
 meant to be a jump server, we need ~AllowTcpForwarding~ and so ~openssh~ is
 simpler. Combined with this ~entrypoint.sh~:
+#+attr_html: :title entrypoint.sh
 #+begin_src bash
 #!/usr/bin/env sh
 
@@ -22391,6 +22524,7 @@ Naming follows a conventional scheme[fn:: Though as always, a full ~grep~
 through is recommended], so the ~src/driver/driver_input.F~ is the first port of
 call. The implementation involves setting defaults and then looping through
 remaining fields on the line to check for overrides.
+#+attr_html: :title src/driver/driver_input.F
 #+begin_src f90
 ! socket ipi_client ip:port [retries <int>] [delay <int>]
 max_retries = 30
@@ -22423,6 +22557,7 @@ the type (~mt_int~).
 *** Retrieval and usage
 Where the values are to be retrieved, say, here in ~src/driver/socket_driver.F~,
 defaults are used if the key is missing.
+#+attr_html: :title src/driver/socket_driver.F
 #+begin_src f90
  if (.not. rtdb_get(rtdb, 'driver:socket_retries', mt_int, 1, max_retries)) then
     max_retries = 30
@@ -22507,6 +22642,7 @@ git subrepo clone git@github.com:$GITHUB_ID/$MY_TOOL_NAME.git subrepos/$MY_TOOL_
 git commit --amend # rename to something like MAINT: Pin $MY_TOOL_NAME locally with git-subrepo
 #+end_src
 Additionally, within the ~pixi.toml~:
+#+attr_html: :title pixi.toml
 #+begin_src toml
 [pypi-dependencies]
 $MY_TOOL_NAME = { path = "./subrepos/$MY_TOOL_NAME", editable=true}
@@ -23521,6 +23657,7 @@ they use a format ~link.exe~ does not accept.
 ~build.bat~ forces MSVC as the C/C++ tools and ~lib.exe~ as the archiver
 while flang still compiles the Fortran sources:
 
+#+attr_html: :title build.bat
 #+begin_src bat
 set "CC=cl.exe"
 set "CXX=cl.exe"
@@ -23719,6 +23856,7 @@ Let's start with something small. ~DataVec~ holds a tag and a dynamically-sized
 array:
 
 #+name: data-source
+#+attr_html: :title datavec_mod.f90
 #+begin_src f90
 module datavec_mod
   use iso_c_binding, only: c_float
@@ -23749,6 +23887,7 @@ each mechanically derived from the type definition:
 #+end_export
 
 #+name: data-wrapper
+#+attr_html: :title datavec_wrappers.f90
 #+begin_src f90
 module datavec_wrappers
   use datavec_mod
@@ -23840,6 +23979,7 @@ We can test these from a Fortran driver to make sure the wrappers work before we
 touch C:
 
 #+name: data-fortran
+#+attr_html: :title test_wrappers.f90
 #+begin_src f90
 program test_datavec_wrappers
   use datavec_wrappers
@@ -23887,8 +24027,8 @@ read the numbers out and resize the array.
 #+end_export
 
 #+name: data-c
+#+attr_html: :title test_c.c
 #+begin_src c
-/* test_c.c */
 #include <stdio.h>
 #include <stdbool.h>
 
@@ -23935,6 +24075,7 @@ int main() {
 As usual I use ~meson~ to build both tests:
 
 #+name: data-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('datavec_test', 'c', 'fortran',
         version : '0.1',
@@ -24179,6 +24320,7 @@ passed in. NumPy handles the reordering transparently.
 *** A 2D example
 
 #+name: matrix-source
+#+attr_html: :title matrix_mod.f90
 #+begin_src f90
 module matrix_mod
   implicit none
@@ -24234,6 +24376,7 @@ accessors. The scalar members pass through the constructor; the allocatables are
 set and read via Python properties after construction.
 
 #+name: mixed-source
+#+attr_html: :title mixedalloc_mod.f90
 #+begin_src f90
 module mixedalloc_mod
   implicit none
@@ -24315,6 +24458,7 @@ Save this as ~pointer_member_mod.f90~. A ~DataView~ holds a label and a pointer 
 has the ~target~ attribute (F2018 8.5.17):
 
 #+name: view-source
+#+attr_html: :title pointer_member_mod.f90
 #+begin_src f90
 module pointer_member_mod
   use iso_c_binding
@@ -24369,6 +24513,7 @@ The wrappers use ~associated()~ (F2018 16.9.16) instead of ~allocated()~:
 #+end_export
 
 #+name: view-wrapper
+#+attr_html: :title dataview_wrappers.f90
 #+begin_src f90
 module dataview_wrappers
   use pointer_member_mod
@@ -24454,8 +24599,8 @@ difference is ~associated()~ instead of ~allocated()~, and there is no setter.
 #+end_export
 
 #+name: view-c
+#+attr_html: :title test_ptr.c
 #+begin_src c
-/* test_ptr.c */
 #include <stdio.h>
 #include <stdbool.h>
 
@@ -24498,6 +24643,7 @@ As usual I use ~meson~ to build both tests (the character test shares this
 build file):
 
 #+name: view-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('pointer_char_test', 'c', 'fortran',
         version : '0.1',
@@ -24609,6 +24755,7 @@ A deferred-length allocatable character uses a colon for the length type
 parameter (F2018 7.4.4.2):
 
 #+name: label-source
+#+attr_html: :title deferred_char_mod.f90
 #+begin_src f90
 module deferred_char_mod
   use iso_c_binding
@@ -24637,6 +24784,7 @@ copies character-by-character, and a setter that does typed allocation:
 #+end_export
 
 #+name: label-wrapper
+#+attr_html: :title nameditem_wrappers.f90
 #+begin_src f90
 module nameditem_wrappers
   use deferred_char_mod
@@ -24728,8 +24876,8 @@ in the type-spec.
 #+end_export
 
 #+name: label-c
+#+attr_html: :title test_char.c
 #+begin_src c
-/* test_char.c */
 #include <stdio.h>
 #include <string.h>
 #include <stdbool.h>
@@ -24952,6 +25100,7 @@ level.
 *** The Fortran type
 
 #+name: final-source
+#+attr_html: :title finalizer_mod.f90
 #+begin_src f90
 module finalizer_mod
   use iso_c_binding
@@ -24986,6 +25135,7 @@ The wrappers are the same create/destroy pattern. The important thing is the
 destructor:
 
 #+name: final-wrapper
+#+attr_html: :title tracked_wrappers.f90
 #+begin_src f90
 module tracked_wrappers
   use finalizer_mod
@@ -25032,8 +25182,8 @@ standard does the work.
 #+end_export
 
 #+name: final-c
+#+attr_html: :title test_finalizer.c
 #+begin_src c
-/* test_finalizer.c */
 #include <stdio.h>
 
 extern void *tracked_create(int val);
@@ -25125,6 +25275,7 @@ not runtime polymorphism.
 *** Two ways of scaling a number
 
 #+name: scale-source
+#+attr_html: :title generic_tbp_mod.f90
 #+begin_src f90
 module generic_tbp_mod
   use iso_c_binding
@@ -25162,6 +25313,7 @@ sits downstream of that[fn:pydispatch].
 #+end_export
 
 #+name: scale-wrapper
+#+attr_html: :title scaler_wrappers.f90
 #+begin_src f90
 module scaler_wrappers
   use generic_tbp_mod
@@ -25222,8 +25374,8 @@ end module
 #+end_export
 
 #+name: scale-c
+#+attr_html: :title test_generic.c
 #+begin_src c
-/* test_generic.c */
 #include <stdio.h>
 
 extern void *scaler_create(double val);
@@ -25249,6 +25401,7 @@ int main() {
 #+end_src
 
 #+name: final-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('finalizer_generic_test', 'c', 'fortran',
         version : '0.1',
@@ -25353,6 +25506,7 @@ Take the following parameterized derived type (PDT, F2018 7.5.3)[fn:f18part9].
 I have put it in ~pdt_mod.f90~ for the benefit of the C example.
 
 #+name: pdt-source
+#+attr_html: :title pdt_mod.f90
 #+begin_src f90
 module pdt_mod
   implicit none
@@ -25386,6 +25540,7 @@ sets for each KIND value:
 #+end_export
 
 #+name: pdt-wrapper
+#+attr_html: :title realvec_wrappers.f90
 #+begin_src f90
 module realvec_wrappers
   use pdt_mod
@@ -25466,8 +25621,8 @@ Testing from C:
 #+end_export
 
 #+name: pdt-c
+#+attr_html: :title test_pdt.c
 #+begin_src c
-/* test_pdt.c */
 #include <stdio.h>
 
 extern void *realvec_k8_create(double x, double y, double z, int len);
@@ -25497,6 +25652,7 @@ I used the following ~meson.build~ with ~pdt_mod.f90~,
 ~realvec_wrappers.f90~ and ~test_pdt.c~.
 
 #+name: pdt-meson
+#+attr_html: :title meson.build
 #+begin_src meson
 project('pdt', 'c', 'fortran')
 executable('test_pdt', 'pdt_mod.f90', 'realvec_wrappers.f90', 'test_pdt.c')
@@ -25649,6 +25805,7 @@ tells me precious little about the type.
 
 Here is the relevant bit of ~_get_member_ctype~ in ~_dt_helpers.py~.
 
+#+attr_html: :title _dt_helpers.py
 #+begin_src python
 result = _FORTRAN_TO_C.get((typespec, kind))
 if result is not None or kind is None:
@@ -25709,6 +25866,7 @@ fortrantypes = r'...|type(?=\s*\([\w\s,=(*)]*\))|...'
 Which character in that expression is going to match it?
 Compare this with the corresponding bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/crackfortran.py][~crackfortran.py~]].
 
+#+attr_html: :title crackfortran.py
 #+begin_src python
 fortrantypes = r'...|type(?=\s*\([\w\s,=(*).+-]*\))|...'
 #+end_src
@@ -26205,8 +26363,8 @@ Testing from C:
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+attr_html: :title test_dio.c
 #+begin_src c
-/* test_dio.c */
 #include <stdio.h>
 #include <string.h>
 
