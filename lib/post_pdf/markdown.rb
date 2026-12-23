@@ -29,6 +29,10 @@ module PostPdf
       | \{\{[<%]\s*(?:rel)?ref\s+"(?<page>[\w.\/-]*)(?<anchor>\#[^"\s]*)?"\s*[>%]\}\}
     /mx
     SHORTCODE_OR_CODE_RE = /#{CODE_PAT}|(?<shortcode>\{\{[<%].*?[>%]\}\})/mx
+    BOX_OR_CODE_RE = /
+      #{CODE_PAT}
+      | \{\{[<%]\s*(?<box_end>\/\s*)?(?<box>tab|sidenote)\b(?<box_attrs>.*?)[>%]\}\}
+    /mx
     EMBED_OR_CODE_RE = /
       #{CODE_PAT}
       | \{\{[<%]\s*youtube\s+(?:id=)?"?(?<video>[\w-]+)"?.*?[>%]\}\}
@@ -54,6 +58,7 @@ module PostPdf
       )
       body = link_embeds(body)
       body = resolve_page_refs(body, root: root, base_url: base_url)
+      body = unfold_boxes(body)
       body = scrub_remaining_shortcodes(body)
       body = rewrite_markdown_images(
         body,
@@ -184,6 +189,21 @@ module PostPdf
 
         url = Pages.find(match[:page], root: root, base_url: base_url)
         url ? "#{url}#{match[:anchor]}" : token
+      end
+    end
+
+    # Paper has room for the code of all tabs, one below the other with its label, and for a
+    # sidenote as a box between the paragraphs.
+    def unfold_boxes(text)
+      text.gsub(BOX_OR_CODE_RE) do |token|
+        match = Regexp.last_match
+        next token if match[:code]
+        next match[:box] == "tab" ? "" : "\n</details>\n\n" if match[:box_end]
+
+        label = attr_value(match[:box_attrs], "label")
+        next %(<p class="code-title">#{CGI.escapeHTML(label || "Tab")}</p>\n\n) if match[:box] == "tab"
+
+        %(<details class="sidenote">\n<summary>#{CGI.escapeHTML(label || "Note")}</summary>\n\n)
       end
     end
 

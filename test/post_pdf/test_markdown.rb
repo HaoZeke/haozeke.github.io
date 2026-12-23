@@ -173,6 +173,77 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "<p><code>one</code> and <code>two</code></p>"
   end
 
+  def test_code_blocks_keep_the_names_of_their_files
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      ```nix { title="nix/shell.nix", hl_lines=["4"] }
+      x = 1;
+      ```
+
+      1.  Then:
+
+          ```sh { class="wide" title="build <all>.sh" }
+          make
+          ```
+
+      ````markdown
+      ```nix { title="inner.nix" }
+      ```
+      ````
+
+      ```sh
+      echo { title="text" }
+      ```
+    MD
+    assert_equal ["nix/shell.nix", "build &lt;all&gt;.sh"], html.scan(%r{<p class="code-title">(.*?)</p>\s*<pre>}).flatten
+    assert_equal 2, html.scan("code-title").size
+    assert_includes html, %(<pre><code class="language-nix">x = 1;\n</code></pre>)
+    assert_includes html, %(<pre><code class="language-sh">make\n</code></pre>)
+  end
+
+  def test_paper_shows_every_tab_with_its_label
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      {{< code-tabs group="os" label="System" >}}
+      {{< tab label="Linux" key="linux" >}}
+
+      ```bash
+      apt install ninja
+      ```
+
+      {{< /tab >}}
+      {{< tab key="macos" label="macOS > 14" >}}
+
+      ```bash
+      brew install ninja
+      ```
+
+      {{< /tab >}}
+      {{< /code-tabs >}}
+
+      Write `{{< tab label="x" >}}` for a tab.
+    MD
+    assert_equal [["Linux", "apt install ninja\n"], ["macOS &gt; 14", "brew install ninja\n"]],
+                 html.scan(%r{<p class="code-title">(.*?)</p>\s*<pre><code class="language-bash">(.*?)</code></pre>}m)
+    refute_match(/System|\{\{&lt; \//, html)
+    assert_includes html, "<code>{{&lt; tab label=\"x\" &gt;}}</code>"
+  end
+
+  def test_a_sidenote_is_a_box_between_the_paragraphs
+    html = PostPdf::Markdown.to_html(<<~'MD')
+      Before.
+
+      {{< sidenote label="An aside" open="true" >}}
+      A *remark* with `code`.
+
+      And more.
+      {{< /sidenote >}}
+
+      After.
+    MD
+    assert_equal '<p>Before.</p><details open class="sidenote"><summary>An aside</summary>' \
+                 "<p>A <em>remark</em> with <code>code</code>.</p><p>And more.</p></details><p>After.</p>",
+                 html.gsub(/>\s+</, "><").strip
+  end
+
   def test_doubled_asterisks_are_bold_text
     html = PostPdf::Markdown.to_html("****UPDATE:**** see ****two\nlines****, `****` and\n\n****\n")
     assert_includes html, "<p><strong>UPDATE:</strong> see <strong>two\nlines</strong>, <code>****</code> and</p>"

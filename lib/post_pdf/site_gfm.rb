@@ -26,6 +26,9 @@ module Kramdown
         (.*?)^[ ]{0,3}\1\2*\s*?\n
       /mx
 
+      # One of the attributes is the name of the file that the code is from: ```nix { title="shell.nix" }
+      CODE_TITLE = /\A[^\n]*?[{\s]title="((?:[^"\\\n]|\\.)*)"/
+
       # A table has a row of dashes under its head. Kramdown makes one of every line with a pipe.
       TABLE_HEAD = /[^\n]*\n(?=[^\n]*\|)[|: \t-]*-[|: \t-]*\n/
 
@@ -37,6 +40,17 @@ module Kramdown
 
       def parse_table
         @src.match?(TABLE_HEAD) ? super : false
+      end
+
+      # The name of a file stands over its code, as in the bar on the page.
+      def parse_codeblock_fenced
+        title = @src.check(self.class::FENCED_CODEBLOCK_MATCH)&.slice(CODE_TITLE, 1)
+        if title
+          name = Element.new(:p, nil, { "class" => "code-title" })
+          name.children << Element.new(:text, title.gsub(/\\(.)/, '\1'))
+          @tree.children << name
+        end
+        super
       end
 
       def handle_kramdown_html_tag(el, closed, handle_body)
