@@ -53,14 +53,16 @@ jobs:
             https://github.com/NixOS/nixpkgs.git /tmp/nixpkgs-scan
           cd /tmp/nixpkgs-scan
           git sparse-checkout set maintainers pkgs
-      - name: Scan registries vs catalog
-        id: scan
-        continue-on-error: true
+      - name: Scan registries vs catalog, and open, update or close the drift issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Fails when there is drift, and when a registry cannot be read.
         run: |
           python scripts/scan_package_registries.py \
             --nixpkgs-root /tmp/nixpkgs-scan \
-            --json /tmp/packages-scan-report.json
-          echo "exit=$?" >> "$GITHUB_OUTPUT"
+            --json /tmp/packages-scan-report.json \
+            --open-issue \
+            --repo "${{ github.repository }}"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v7
@@ -68,15 +70,3 @@ jobs:
           name: packages-scan-report
           path: /tmp/packages-scan-report.json
           if-no-files-found: ignore
-      - name: Open or update drift issue
-        if: steps.scan.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python scripts/scan_package_registries.py \
-            --nixpkgs-root /tmp/nixpkgs-scan \
-            --json /tmp/packages-scan-report.json \
-            --open-issue \
-            --repo "${{ github.repository }}"
-          # still fail the job so the run is red when drift exists
-          exit 1

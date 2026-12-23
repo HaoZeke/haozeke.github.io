@@ -8,7 +8,7 @@ auto-edit the catalog. Exit codes:
   2  usage / config / hard failure
 
 Optional: --open-issue creates (or comments on) a GitHub issue when drift
-exists, if GITHUB_TOKEN / gh is available.
+exists, and closes it when there is none, if GITHUB_TOKEN / gh is available.
 
 Examples:
   python scripts/scan_package_registries.py
@@ -579,10 +579,9 @@ def format_issue_body(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def open_or_update_issue(repo: str, body: str) -> None:
+def find_open_issue(repo: str) -> int | None:
     if not isinstance(repo, str) or not REPO_RE.fullmatch(repo):
         raise ValueError(f"invalid repository slug: {repo!r}")
-    # find open issue with title
     list_cmd = [
         "gh",
         "issue",
@@ -597,12 +596,14 @@ def open_or_update_issue(repo: str, body: str) -> None:
         "number,title",
     ]
     raw = subprocess.check_output(list_cmd, text=True, timeout=SUBPROCESS_TIMEOUT)
-    items = json.loads(raw)
-    num = None
-    for it in items:
+    for it in json.loads(raw):
         if it.get("title") == ISSUE_TITLE:
-            num = it["number"]
-            break
+            return it["number"]
+    return None
+
+
+def open_or_update_issue(repo: str, body: str) -> None:
+    num = find_open_issue(repo)
     if num is None:
         cmd = [
             "gh",
@@ -655,6 +656,27 @@ def open_or_update_issue(repo: str, body: str) -> None:
         print(f"commented on issue #{num}")
 
 
+def close_issue(repo: str) -> None:
+    num = find_open_issue(repo)
+    if num is None:
+        return
+    subprocess.run(
+        [
+            "gh",
+            "issue",
+            "close",
+            str(num),
+            "--repo",
+            repo,
+            "--comment",
+            "The catalog matches the registries again.",
+        ],
+        check=True,
+        timeout=SUBPROCESS_TIMEOUT,
+    )
+    print(f"closed issue #{num}")
+
+
 def _write_text_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     existing_mode: int | None = None
@@ -692,7 +714,9 @@ def main(argv: list[str] | None = None) -> int:
         "--nixpkgs-root", type=Path, help="Local nixpkgs tree for retired scan"
     )
     ap.add_argument(
-        "--open-issue", action="store_true", help="Open/comment GitHub issue on drift"
+        "--open-issue",
+        action="store_true",
+        help="Open/comment GitHub issue on drift, and close it when there is none",
     )
     ap.add_argument(
         "--repo",
@@ -747,6 +771,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print("OK: no registry drift against catalog")
+    # A scan that skipped a registry does not know whether drift is left there.
+    skipped = any(eco.get("skipped") for eco in report["ecosystems"].values())
+    if args.open_issue and not skipped:
+        try:
+            close_issue(args.repo)
+        except Exception as exc:  # noqa: BLE001
+            print(f"issue close failed: {exc}", file=sys.stderr)
+            return 2
     return 0
 
 

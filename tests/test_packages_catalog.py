@@ -6,6 +6,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -233,6 +234,66 @@ class TestCranScan(unittest.TestCase):
     def test_an_error_reply_is_not_an_empty_registry(self):
         with self.assertRaises(RuntimeError):
             self._scan({"error": "not_found", "reason": "missing"})
+
+
+class TestDriftIssue(unittest.TestCase):
+    """What a scan does with the issue about drift. A stand-in for gh writes down its calls."""
+
+    GH = """#!/bin/sh
+case $3 in [0-9]*) number=" $3" ;; *) number= ;; esac
+echo "$1 $2$number" >> "$GH_CALLS"
+if [ "$1 $2" = "issue list" ]; then echo "$GH_ISSUES"; fi
+"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_script("scan_package_registries")
+
+    def _scan(self, report, issues="[]", args=("--open-issue",)):
+        report = {"ecosystems": {}, "drift": False, "errors": {}, **report}
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp) / "calls"
+            calls.touch()
+            gh = Path(tmp) / "gh"
+            gh.write_text(self.GH, encoding="utf-8")
+            gh.chmod(0o755)
+            env = {
+                "PATH": os.pathsep.join([tmp, os.environ["PATH"]]),
+                "GH_CALLS": str(calls),
+                "GH_ISSUES": issues,
+            }
+            with (
+                mock.patch.dict(os.environ, env),
+                mock.patch.object(self.mod, "run_scans", return_value=report),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = self.mod.main([*args, "--repo", "ada/site"])
+            return code, calls.read_text(encoding="utf-8").splitlines()
+
+    def test_the_issue_is_open_as_long_as_there_is_drift(self):
+        ours = f'[{{"number": 7, "title": "{self.mod.ISSUE_TITLE}"}}]'
+        other = '[{"number": 8, "title": "Something else"}]'
+        drift = {"drift": True, "ecosystems": {"crates": {"missing_from_catalog": ["new"]}}}
+        create = ["issue list", "label create", "issue create"]
+        cases = [
+            ("drift opens an issue", drift, "[]", (1, create)),
+            ("another issue does not count", drift, other, (1, create)),
+            ("drift is added to the open issue", drift, ours, (1, ["issue list", "issue comment 7"])),
+            ("no drift closes it", {}, ours, (0, ["issue list", "issue close 7"])),
+            ("no drift and no issue", {}, "[]", (0, ["issue list"])),
+            ("another issue stays open", {}, other, (0, ["issue list"])),
+        ]
+        for name, report, issues, expected in cases:
+            with self.subTest(name):
+                self.assertEqual(self._scan(report, issues), expected)
+
+    def test_a_scan_that_did_not_see_everything_leaves_the_issue_alone(self):
+        failed = {"errors": {"crates": "HTTP 503"}}
+        skipped = {"ecosystems": {"retired/nixpkgs": {"ok": True, "skipped": True}}}
+        self.assertEqual(self._scan(failed), (2, []))
+        self.assertEqual(self._scan(skipped), (0, []))
+        self.assertEqual(self._scan({}, args=()), (0, []))
 
 
 if __name__ == "__main__":

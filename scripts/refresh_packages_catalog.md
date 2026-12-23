@@ -33,7 +33,8 @@ python scripts/scan_package_registries.py --nixpkgs-root /path/to/nixpkgs --open
 CI workflow: `.github/workflows/packages_catalog_scan.yml`
 - Offline check on catalog edits
 - Weekly scan; on drift, opens/comments issue titled
-  `packages catalog: registry scan found drift` (label `packages-catalog`)
+  `packages catalog: registry scan found drift` (label `packages-catalog`), and
+  closes it once the catalog matches again
 - A registry that cannot be read fails the run and opens no issue, because an
   unanswered lookup is not drift
 
@@ -60,7 +61,8 @@ nightly schedule) and does not commit the catalog.
 1. Confirm it is yours on the registry.
 2. Edit `data/packages.yaml` (active `ecosystems` or `retired.registries`).
 3. Run offline check.
-4. Close or resolve the drift issue.
+4. Push. The scan runs on each push that changes the catalog, and closes the
+   drift issue when nothing is left.
 
 ## UI
 
