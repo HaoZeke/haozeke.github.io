@@ -195,6 +195,16 @@ jobs:
           path: ${{ runner.temp }}/webmentions
           key: webmentions-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # data/link_previews.json has what the pages say that articles link to. What an earlier build has
+      # learnt about links that are newer than this file is in the cache, until the file changes.
+      - name: Restore the previews of new links
+        id: link-previews
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/link_previews.json
+          key: link-previews-${{ hashFiles('data/link_previews.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: link-previews-${{ hashFiles('data/link_previews.json') }}-
+
       - name: Build site with Hugo
         # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
         env:
@@ -250,6 +260,22 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy ./public --project-name=rgoswami-me --branch=src
+
+      - name: Ask the pages of new links what they are about
+        # The next build shows the answers.
+        id: new-previews
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: pixi run fetch-link-previews
+
+      - name: Keep the previews of new links for the next build
+        if: steps.new-previews.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/link_previews.json
+          key: ${{ steps.link-previews.outputs.cache-primary-key }}
 
       - name: Send arXiv Trackbacks
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
