@@ -9,7 +9,7 @@ Fetch the theme submodules first:
 git submodule update --init
 #+end_src
 
-[[file:pixi.toml][pixi.toml]] pins the build toolchain used in [[file:.github/workflows/site_builder.yml][CI]]: Hugo (~0.148.x~), Emacs (~30.x~), Pandoc (~3.6+~), Ruby (~3.4+~), Node.js (~24.x~), Python (~3.13.x~), ~uv~, ~git~, ~curl~, and ~panflute~.
+[[file:pixi.toml][pixi.toml]] pins the build toolchain used in [[file:.github/workflows/site_builder.yml][CI]]: Hugo (~0.172.x~), Emacs (~30.x~), Pandoc (~3.6+~), Ruby (~3.4+~), Node.js (~24.x~), Python (~3.13.x~), ~uv~, ~git~, ~curl~, and ~panflute~.
 Install the Node and Ruby dependencies inside the Pixi environment:
 #+begin_src bash
 pixi run setup
@@ -40,12 +40,14 @@ To build the pinned Snapper WebAssembly formatter (as CI does before Hugo):
 pixi run snapper-wasm
 # bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm
 #+end_src
-During ~hugo server~, the browser loads ~/snapper-wasm/snapper_fmt.js~ on demand for paragraphs without precomputed offsets; without it, the reading toggle still works on paragraphs already broken one sentence per line.
+During ~hugo server~, the browser loads ~/snapper-wasm/snapper_fmt.js~ to find the sentences; without it, the theme finds them with simple rules. The published pages have the marks in them, so no reader downloads it there.
 
 For a production build matching CI:
 #+begin_src bash
 pixi run build            # HUGO_ENVIRONMENT=production bundle exec rake hugoBuild
-pixi run prepare-reading  # node scripts/prepare-reading.mjs public (needs static/snapper-wasm)
+pixi run pagefind         # search index in public/pagefind
+pixi run epub             # books of the series in public/epub
+pixi run prepare-snapper  # marks where each sentence starts (last, needs static/snapper-wasm)
 #+end_src
 ~rake hugoBuild~ runs ~md~, ~postPdf~ (restoring ~post-pdfs~, exporting public write-access counts, and rendering changed light/dark PDFs), ~postPdfMintLinks~ (skipped unless ~ANTICS_API_KEY~ is set), and ~hugo --minify --enableGitInfo --gc --buildFuture --cacheDir $(pwd)/cacheDir/images~.
 Afterwards it packs the search index into ~search-index.capnp.gz~ and ~search-text.capnp.gz~, and the list of repositories into ~data/write-access.capnp.gz~ ([[file:rakelib/site_data.rake][rakelib/site_data.rake]]).
@@ -84,10 +86,10 @@ Every check below mirrors [[file:.github/workflows/site_builder.yml][.github/wor
    pixi run check-packages
    #+end_src
 
-5. Reading-mode and site-checker unit tests, followed by paragraph offset annotation:
+5. Unit tests of the site checker:
    #+begin_src bash
-   pixi run test-js          # npm test (node --test tests/*.test.mjs)
-   pixi run prepare-reading  # node scripts/prepare-reading.mjs public
+   pixi run test-js
+   # npm test (node --test tests/*.test.mjs)
    #+end_src
 
 6. Rendered HTML, links, anchors, series order, bylines, math, search index, and JSON Feed checks (no live server required):

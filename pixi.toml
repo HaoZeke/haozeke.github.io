@@ -46,10 +46,6 @@ description = "Build pinned Snapper WebAssembly formatter into static/snapper-wa
 cmd = "HUGO_ENVIRONMENT=production bundle exec rake hugoBuild"
 description = "Build production site (Org export, figures, PDFs, Hugo)"
 
-[tasks.prepare-reading]
-cmd = "node scripts/prepare-reading.mjs public"
-description = "Precompute Snapper sentence-break offsets in public/"
-
 [tasks.pagefind]
 cmd = "bash themes/hello-friend-ng-hz/scripts/build-pagefind.sh public --force-language en"
 description = "Build pinned Pagefind offline search index in public/pagefind"
@@ -57,6 +53,10 @@ description = "Build pinned Pagefind offline search index in public/pagefind"
 [tasks.epub]
 cmd = "uv run --no-project python themes/hello-friend-ng-hz/scripts/build_epub.py --site public --all-series --out-dir public/epub"
 description = "Build EPUB 3 books from rendered series in public/"
+
+[tasks.prepare-snapper]
+cmd = "node themes/hello-friend-ng-hz/scripts/prepare-snapper.ts public"
+description = "Mark where each sentence starts in public/ (last, after pagefind and epub)"
 
 [tasks.check-snapper]
 cmd = "git ls-files -z 'content-org/*.org' | xargs -0 snapper --check"
@@ -76,7 +76,7 @@ description = "Unit tests for Org links, package versions and arXiv trackbacks (
 
 [tasks.test-js]
 cmd = "npm test"
-description = "Run Node tests for reading-mode preparation and site checks"
+description = "Run Node tests for the site checks"
 
 [tasks.check-site]
 cmd = "node scripts/check-site.mjs public"

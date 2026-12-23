@@ -154,10 +154,8 @@ jobs:
           ANTICS_API_KEY: ${{ github.event_name != 'pull_request' && secrets.ANTICS_API_KEY || '' }}
         run: pixi run bundle exec rake hugoBuild
 
-      - name: Prepare reading mode with the same formatter as the browser
-        run: |
-          pixi run npm test
-          pixi run node scripts/prepare-reading.mjs public
+      - name: Test the site checker
+        run: pixi run test-js
 
       - name: Build Pagefind offline search index
         # Uses the theme's pinned, SHA-256-verified Pagefind runner.
@@ -165,6 +163,10 @@ jobs:
 
       - name: Build EPUB 3 series books
         run: pixi run epub
+
+      - name: Mark where each sentence starts
+        # Comes after the search index and the books, which read the text of the pages.
+        run: pixi run prepare-snapper
 
       - name: Compare rendered checkout commands with the pinned revisions
         run: pixi run uv run --no-project python scripts/check_post_code.py --site public
