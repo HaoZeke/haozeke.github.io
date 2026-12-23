@@ -32,6 +32,7 @@ jobs:
         with:
           submodules: true
           fetch-depth: 0
+          persist-credentials: false # Only the steps that push get the token.
 
       - name: Check semantic line breaks with Snapper
         # Pinned release asset, verified before it runs. Config and the
@@ -230,6 +231,8 @@ jobs:
 
       - name: Update and Push Bot Metrics Branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
+        env:
+          PUSH_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail
           METRICS_TMP="$(mktemp -d "${RUNNER_TEMP}/bot-metrics.XXXXXX")"
@@ -306,7 +309,7 @@ jobs:
               -c user.email="github-actions[bot]@users.noreply.github.com" \
               commit -m "Update metrics and trackbacks (CI)"
 
-            if git -C "${WT_DIR}" push origin HEAD:refs/heads/bot-metrics; then
+            if git -C "${WT_DIR}" push "${PUSH_URL}" HEAD:refs/heads/bot-metrics; then
               echo "Pushed bot-metrics on attempt ${attempt}"
               break
             fi
