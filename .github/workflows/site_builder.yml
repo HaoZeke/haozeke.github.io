@@ -68,8 +68,12 @@ jobs:
       - name: Install Dependencies
         run: pixi run npm ci && pixi run bundle install
 
-      - name: Install dart-sass
-        uses: dw-labs-org/dart-sass-gha@v1
+      - name: Put Dart Sass from package-lock.json on the path
+        run: |
+          set -euo pipefail
+          sass="${PWD}/node_modules/sass-embedded-linux-x64/dart-sass"
+          "${sass}/sass" --version
+          echo "${sass}" >> "${GITHUB_PATH}"
 
       - name: Install Graphviz for diagrams and Chromium for PDF export
         run: |
