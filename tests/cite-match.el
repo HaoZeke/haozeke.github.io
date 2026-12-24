@@ -16,6 +16,16 @@
 (defvar rg-cite-roundc-dir nil
   "Directory for export fixtures. Set to a temporary directory.")
 
+(defvar rg-cite-roundc-made nil
+  "The temporary directory this file made, or nil.")
+
+(defun rg-cite-roundc-cleanup ()
+  "Delete the temporary directory this file made, and no other."
+  (when (and rg-cite-roundc-made (file-directory-p rg-cite-roundc-made))
+    (delete-directory rg-cite-roundc-made t)))
+
+(add-hook 'kill-emacs-hook #'rg-cite-roundc-cleanup)
+
 (defun rg-cite-roundc-body (file)
   "Return the markdown body of FILE, after the closing front matter.
 Ox-hugo writes either YAML or TOML fences."
@@ -225,7 +235,8 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
 (defun rg-cite-roundc-prepare ()
   "Create the fixture directory and a three-work bibliography."
   (unless rg-cite-roundc-dir
-    (setq rg-cite-roundc-dir (make-temp-file "cite-match-" t)))
+    (setq rg-cite-roundc-made (make-temp-file "cite-match-" t))
+    (setq rg-cite-roundc-dir rg-cite-roundc-made))
   (make-directory rg-cite-roundc-dir t)
   (make-directory (expand-file-name "out" rg-cite-roundc-dir) t)
   (with-temp-file (expand-file-name "works.bib" rg-cite-roundc-dir)
