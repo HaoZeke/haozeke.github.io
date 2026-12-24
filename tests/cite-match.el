@@ -3,8 +3,9 @@
 ;;; Commentary:
 
 ;; Load setup/setup-ox-hugo.el first, then this file, then
-;; ert-run-tests-batch-and-exit. The export cases write under
-;; /tmp/work/cite-roundc and are not part of the site tree.
+;; ert-run-tests-batch-and-exit. npm test does that. The export
+;; cases write under a temporary directory and are not part of the
+;; site tree.
 
 ;;; Code:
 
@@ -12,7 +13,8 @@
 (setq debug-on-error nil)
 (defun ask-user-about-supersession-threat (_file))
 
-(defvar rg-cite-roundc-dir "/tmp/work/cite-roundc")
+(defvar rg-cite-roundc-dir nil
+  "Directory for export fixtures. Set to a temporary directory.")
 
 (defun rg-cite-roundc-body (file)
   "Return the markdown body of FILE, after the closing front matter.
@@ -163,6 +165,8 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
 
 (defun rg-cite-roundc-prepare ()
   "Create the fixture directory and a three-work bibliography."
+  (unless rg-cite-roundc-dir
+    (setq rg-cite-roundc-dir (make-temp-file "cite-match-" t)))
   (make-directory rg-cite-roundc-dir t)
   (make-directory (expand-file-name "out" rg-cite-roundc-dir) t)
   (with-temp-file (expand-file-name "works.bib" rg-cite-roundc-dir)
