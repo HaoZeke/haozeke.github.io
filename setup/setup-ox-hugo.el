@@ -81,8 +81,21 @@
 ;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
 ;; MELPA.
 (use-package citeproc)
+;; The default CSL style, one setting for both citation routes: the file
+;; name of a style in content-org/biblio/csl/. To switch the whole site,
+;; change this one line. A post can still name its own style with
+;; #+cite_export: ookcite STYLE.csl (Org route) or :csl STYLE in its front
+;; matter (Pandoc route).
+;; The current style is Chicago author-date with every author named in
+;; full, instead of a repeated-author dash.
+(defvar rg-default-csl-style "chicago-author-date-full-names.csl"
+  "File name, in content-org/biblio/csl/, of the default CSL style.")
 (let* ((setup-dir (file-name-directory load-file-name))
-       (vendor-ookcite (expand-file-name "vendor/ookcite" setup-dir)))
+       (vendor-ookcite (expand-file-name "vendor/ookcite" setup-dir))
+       (default-csl (expand-file-name
+                     rg-default-csl-style
+                     (expand-file-name "../content-org/biblio/csl/"
+                                       setup-dir))))
   ;; Org posts cite from the author's own bibliography as well as the file
   ;; named by #+bibliography:, which the Pandoc route reads on its own.
   (setq org-cite-global-bibliography
@@ -90,7 +103,28 @@
   (when (file-directory-p vendor-ookcite)
     (add-to-list 'load-path vendor-ookcite)
     (require 'oc-ookcite)
-    (oc-ookcite-setup-ox-hugo-pandoc)))
+    (oc-ookcite-setup-ox-hugo-pandoc))
+  ;; Org route: with no style named, oc-csl falls back to the file in
+  ;; org-cite-csl--fallback-style-file (oc-csl.el, org-cite-csl--style-file).
+  (with-eval-after-load 'oc-csl
+    (unless (boundp 'org-cite-csl--fallback-style-file)
+      (error "oc-csl has no default style to replace"))
+    (setq org-cite-csl--fallback-style-file default-csl))
+  ;; Pandoc route: default-csl.lua copies the metadata field default-csl
+  ;; into csl unless the post has one, before --citeproc reads it.
+  (with-eval-after-load 'ox-hugo-pandoc-cite
+    (let ((new (list (concat "--lua-filter="
+                             (expand-file-name "default-csl.lua" setup-dir))
+                     (concat "--metadata=default-csl:" default-csl)))
+          (args org-hugo-pandoc-cite-pandoc-args-list))
+      (unless (member (car new) args)
+        (unless (member "--citeproc" args)
+          (error "ox-hugo's Pandoc arguments have no --citeproc"))
+        (setq org-hugo-pandoc-cite-pandoc-args-list
+              (append (seq-take-while (lambda (x) (not (equal x "--citeproc")))
+                                      args)
+                      new
+                      (member "--citeproc" args)))))))
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets
 ;; of links to other posts, and ox-hugo only finds those that are on one line.
