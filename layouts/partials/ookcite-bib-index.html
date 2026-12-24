@@ -1,19 +1,25 @@
-{{- /* Return the entries of one bibliography file, found by key and by doi: a dict of two scratches, key and doi. The text of each entry is stored as written. The caller leaves out a file, annote, or annotation field with ookcite-bib-omit.html when it publishes an entry, so that only the entries a page shows pay for that. The first entry with a key, and the first with a doi, wins. The result does not depend on the page, so the caller gets it from partialCached. */ -}}
-{{- $key := newScratch -}}
-{{- $doi := newScratch -}}
-{{- range findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` (readFile .) -}}
-  {{- $entry := . -}}
-  {{- with findRESubmatch `(?i)^@[a-zA-Z]+\{([^,\s]+),` $entry 1 -}}
-    {{- $k := index . 0 1 -}}
-    {{- if not ($key.Get $k) -}}
-      {{- $key.Set $k $entry -}}
+{{- /* Return the entries of one bibliography file, found by key and by doi. The maps are plain dicts. site.Store keeps the dict for the rest of the build, because partialCached does not keep a dict of scratches. The text of each entry is stored as written. The caller leaves out a file, annote, or annotation field with ookcite-bib-omit.html when it publishes an entry. The first entry with a key, and the first with a doi, wins. */ -}}
+{{- $storeKey := printf "ookcite-bib-index:%s" . -}}
+{{- $out := site.Store.Get $storeKey -}}
+{{- if not $out -}}
+  {{- $keys := dict -}}
+  {{- $dois := dict -}}
+  {{- range findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` (readFile .) -}}
+    {{- $entry := . -}}
+    {{- with findRESubmatch `(?i)^@[a-zA-Z]+\{([^,\s]+),` $entry 1 -}}
+      {{- $k := index . 0 1 -}}
+      {{- if not (index $keys $k) -}}
+        {{- $keys = merge $keys (dict $k $entry) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- with findRESubmatch `(?im)^[ \t]*doi = \{([^{}\s]+)\},?\s*$` $entry 1 -}}
+      {{- $d := lower (index . 0 1) -}}
+      {{- if not (index $dois $d) -}}
+        {{- $dois = merge $dois (dict $d $entry) -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
-  {{- with findRESubmatch `(?im)^[ \t]*doi = \{([^{}\s]+)\},?\s*$` $entry 1 -}}
-    {{- $d := lower (index . 0 1) -}}
-    {{- if not ($doi.Get $d) -}}
-      {{- $doi.Set $d $entry -}}
-    {{- end -}}
-  {{- end -}}
+  {{- $out = dict "key" $keys "doi" $dois -}}
+  {{- site.Store.Set $storeKey $out -}}
 {{- end -}}
-{{- return (dict "key" $key "doi" $doi) -}}
+{{- return $out -}}
