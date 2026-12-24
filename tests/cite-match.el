@@ -1,0 +1,285 @@
+;;; cite-match.el --- match data, bracket unescape, and style export
+
+;;; Commentary:
+
+;; Load setup/setup-ox-hugo.el first, then this file, then
+;; ert-run-tests-batch-and-exit. The export cases write under
+;; /tmp/work/cite-roundc and are not part of the site tree.
+
+;;; Code:
+
+(require 'ert)
+(setq debug-on-error nil)
+(defun ask-user-about-supersession-threat (_file))
+
+(defvar rg-cite-roundc-dir "/tmp/work/cite-roundc")
+
+(defun rg-cite-roundc-body (file)
+  "Return the markdown body of FILE, after the closing front matter.
+Ox-hugo writes either YAML or TOML fences."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (goto-char (point-min))
+    (unless (looking-at "\\(?:---\\|\\+\\+\\+\\)\n")
+      (error "no front matter in %s" file))
+    (forward-line 1)
+    (unless (re-search-forward "^\\(?:---\\|\\+\\+\\+\\)\n" nil t)
+      (error "front matter does not close in %s" file))
+    (buffer-substring-no-properties (point) (point-max))))
+
+(defun rg-cite-roundc-style (file)
+  "Return the csl or citation-style scalar in FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (goto-char (point-min))
+    (unless (re-search-forward "^\\(?:csl\\|citation-style\\):[ \t]*\\(.+\\)$" nil t)
+      (error "no style line in %s" file))
+    (let ((raw (match-string 1)))
+      (when (and (>= (length raw) 2)
+                 (eq (aref raw 0) ?\")
+                 (eq (aref raw (1- (length raw))) ?\"))
+        (setq raw (substring raw 1 -1)))
+      raw)))
+
+(defun rg-cite-roundc-write (name route style sentence)
+  "Write an Org fixture NAME for ROUTE, STYLE and SENTENCE.
+ROUTE is pandoc or org. STYLE nil uses the site default."
+  (let ((file (expand-file-name (concat name ".org") rg-cite-roundc-dir))
+        (bib (expand-file-name "works.bib" rg-cite-roundc-dir)))
+    (with-temp-file file
+      (insert (format "#+title: %s\n#+author: Rohit Goswami\n#+date: 2026-12-20\n" name))
+      (insert (format "#+hugo_base_dir: %s\n#+hugo_section: posts\n#+options: toc:nil num:nil\n"
+                      (expand-file-name "out" rg-cite-roundc-dir)))
+      (insert (format "#+bibliography: %s\n" bib))
+      (cond
+       ((eq route 'pandoc)
+        (insert "#+hugo_pandoc_citations: t\n")
+        (when style
+          (insert (format "#+hugo_custom_front_matter: :%s %s\n"
+                          (car style) (cdr style)))))
+       ((eq route 'org)
+        (insert (format "#+cite_export: ookcite%s\n"
+                        (if style (concat " " style) ""))))
+       (t (error "unknown route %s" route)))
+      (insert "\n")
+      (insert sentence)
+      (when (eq route 'org)
+        (insert "\n\n#+print_bibliography:\n")))
+    file))
+
+(defun rg-cite-roundc-export (name route style sentence)
+  "Export one fixture and return its markdown path."
+  (let ((org (rg-cite-roundc-write name route style sentence)))
+    (with-current-buffer (find-file-noselect org)
+      (org-hugo-export-all-wim-to-md)
+      (kill-buffer))
+    (expand-file-name (concat "content/posts/" name ".md")
+                      (expand-file-name "out" rg-cite-roundc-dir))))
+
+(ert-deftest rg-csl-rewrite-keeps-match-data-and-body ()
+  (let ((file (make-temp-file "rg-csl" nil ".md"))
+        (body "Body stays whole.\n"))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "---\ncsl: \"ieee.csl\"\n---\n" body))
+          (string-match "x" "x")
+          (let ((before (match-data)))
+            (rg-csl-rewrite-pandoc-file file)
+            (should (equal (match-data) before)))
+          (let ((text (with-temp-buffer
+                        (insert-file-contents file)
+                        (buffer-string))))
+            (should (equal (rg-cite-roundc-body file) body))
+            (should-not (string-match-p "^sl\"" (rg-cite-roundc-body file)))
+            (should (file-name-absolute-p (rg-cite-roundc-style file)))
+            (should (file-exists-p (rg-cite-roundc-style file)))
+            (should (string-match-p "ieee\\.csl\\'" (rg-cite-roundc-style file)))
+            (should (string-prefix-p "---\n" text))))
+      (delete-file file))))
+
+(ert-deftest rg-csl-resolve-keeps-match-data ()
+  (string-match "x" "x")
+  (let ((before (match-data))
+        (path (rg-csl-resolve "apa")))
+    (should (equal (match-data) before))
+    (should (file-name-absolute-p path))
+    (should (file-exists-p path))))
+
+(ert-deftest haozeke-insert-cite-bib-keeps-match-data-and-body ()
+  (string-match "x" "x")
+  (let* ((before (match-data))
+         (text "---\ntitle: T\n---\nThe body stays.\n")
+         (out (haozeke-insert-cite-bib text '("content-org/biblio/Website.bib"))))
+    (should (equal (match-data) before))
+    (should (string-prefix-p "---\ntitle: T\ncite_bib: [\"content-org/biblio/Website.bib\"]\n---\nThe body stays.\n" out))))
+
+(ert-deftest rg-unescape-square-brackets-pairs ()
+  (should (equal (rg-unescape-square-brackets "See [\\[1\\]](#ref-workA).")
+                 "See [[1]](#ref-workA)."))
+  (should (equal (rg-unescape-square-brackets
+                  "See [\\[1\\]](#ref-workA) and [\\[2\\]](#ref-workB).")
+                 "See [[1]](#ref-workA) and [[2]](#ref-workB)."))
+  ;; The pair holds two backslash characters. They are inserted as text.
+  (should (equal (rg-unescape-square-brackets "Keep [\\[a\\\\b\\]] here.")
+                 "Keep [[a\\\\b]] here."))
+  ;; A display-math pair is the same spelling, so it is unescaped too.
+  (should (equal (rg-unescape-square-brackets "\\[E = mc^2\\]")
+                 "[E = mc^2]"))
+  (should (equal (rg-unescape-square-brackets "A lone \\[ stays.")
+                 "A lone \\[ stays."))
+  (string-match "x" "x")
+  (let ((before (match-data)))
+    (rg-unescape-square-brackets "See [\\[1\\]](#ref-workA).")
+    (should (equal (match-data) before))))
+
+(ert-deftest rg-advised-fix-accepts-two-links ()
+  (require 'ox-hugo-pandoc-cite)
+  (let ((lib (replace-regexp-in-string
+              "\\.elc\\'" ".el" (locate-library "ox-hugo-pandoc-cite"))))
+    (with-temp-buffer
+      (insert-file-contents lib)
+      (should (re-search-forward
+               "(defun org-hugo-pandoc-cite--fix-pandoc-output (content loffset info)"
+               nil t))))
+  (let ((out (org-hugo-pandoc-cite--fix-pandoc-output
+              "See [\\[1\\]](#ref-workA) and [\\[2\\]](#ref-workB)."
+              1 '(:hugo-goldmark t))))
+    (should (stringp out))
+    (should (string-match-p "\\[1\\]" out))
+    (should (string-match-p "\\[2\\]" out)))
+  (let ((n 0))
+    ;; The site's wrapped-link advice and this series' bracket advice both
+    ;; sit on this function.
+    (advice-mapc (lambda (&rest _) (setq n (1+ n)))
+                 'org-hugo-pandoc-cite--fix-pandoc-output)
+    (should (= n 2))
+    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :filter-args
+                #'rg-unescape-square-brackets-args)
+    (setq n 0)
+    (advice-mapc (lambda (&rest _) (setq n (1+ n)))
+                 'org-hugo-pandoc-cite--fix-pandoc-output)
+    (should (= n 2))))
+
+(defun rg-cite-roundc-prepare ()
+  "Create the fixture directory and a three-work bibliography."
+  (make-directory rg-cite-roundc-dir t)
+  (make-directory (expand-file-name "out" rg-cite-roundc-dir) t)
+  (with-temp-file (expand-file-name "works.bib" rg-cite-roundc-dir)
+    (insert "@article{workA,\n  title = {Alpha},\n  author = {Lovelace, Ada},\n  year = {2020},\n  doi = {10.1000/aaa},\n}\n")
+    (insert "@article{workB,\n  title = {Beta},\n  author = {Hopper, Grace},\n  year = {2021},\n  doi = {10.1000/bbb},\n}\n")
+    (insert "@article{workC,\n  title = {Gamma},\n  author = {Hamilton, Margaret},\n  year = {2022},\n  doi = {10.1000/ccc},\n}\n")))
+
+(defun rg-cite-roundc-same-body (name key raw)
+  "Export NAME with KEY set to RAW, and again with the absolute file.
+The two bodies must match, and no body line may start with a cut tail."
+  (let* ((path (rg-csl-resolve (rg-csl--yaml-scalar raw)))
+         (sentence "See [@workA] and [@workB].\n")
+         (md (rg-cite-roundc-export name 'pandoc (cons key raw) sentence))
+         (body (rg-cite-roundc-body md))
+         (abs (rg-cite-roundc-export (concat name "-abs") 'pandoc
+                                     (cons key (format "%S" path))
+                                     sentence)))
+    (should (file-name-absolute-p path))
+    (should (file-exists-p path))
+    (should (equal body (rg-cite-roundc-body abs)))
+    (should-not (string-match-p "^sl\"\\|^re\"\\|^ns\"\\|^te\"" body))
+    (message "STYLE %s %s" name path)
+    md))
+
+(ert-deftest rg-pandoc-style-rewrite-leaves-the-body ()
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-same-body "ieee-quoted" "csl" "\"ieee.csl\"")
+  (rg-cite-roundc-same-body "ieee-plain" "csl" "ieee.csl")
+  (rg-cite-roundc-same-body "apa-quoted" "csl" "\"apa\"")
+  (rg-cite-roundc-same-body "apa-plain" "csl" "apa")
+  (rg-cite-roundc-same-body "nature-quoted" "csl" "\"nature\"")
+  (rg-cite-roundc-same-body "nature-plain" "csl" "nature")
+  (rg-cite-roundc-same-body "cite-style-quoted" "citation-style" "\"nature\"")
+  (rg-cite-roundc-same-body "cite-style-plain" "citation-style" "nature"))
+
+(ert-deftest rg-numeric-links-on-one-line ()
+  (rg-cite-roundc-prepare)
+  (dolist (case '(("two" "See [@workA] and [@workB].\n" "\\[1\\]" "\\[2\\]")
+                  ("three" "See [@workA], [@workB], and [@workC].\n" "\\[1\\]" "\\[3\\]")
+                  ("start" "[@workA] opens the sentence.\n" "\\[1\\]" nil)
+                  ("end" "The sentence closes on [@workA].\n" "\\[1\\]" nil)
+                  ("list" "- One item cites [@workA] and [@workB].\n" "\\[1\\]" "\\[2\\]")))
+    (let* ((md (rg-cite-roundc-export (concat "num-" (nth 0 case)) 'pandoc nil (nth 1 case)))
+           (body (rg-cite-roundc-body md)))
+      (message "NUM %s\n%s" (nth 0 case) body)
+      (should (string-match-p (nth 2 case) body))
+      (when (nth 3 case)
+        (should (string-match-p (nth 3 case) body))))))
+
+(ert-deftest rg-author-date-two-cites-export ()
+  (rg-cite-roundc-prepare)
+  (let ((sentence "See [@workA] and [@workB].\n"))
+    (dolist (style '(("apa" "csl" "apa")
+                     ("chicago" "csl" "chicago-author-date")))
+      (let ((body (rg-cite-roundc-body
+                   (rg-cite-roundc-export
+                    (concat "pandoc-" (nth 0 style))
+                    'pandoc
+                    (cons (nth 1 style) (nth 2 style))
+                    sentence))))
+        (message "AUTHORDATE %s\n%s" (nth 0 style) body)
+        (should (string-match-p "Lovelace" body))))))
+
+(ert-deftest rg-style-matrix-both-routes ()
+  "default, apa, nature, nature-communications, chicago, ieee, missing."
+  (rg-cite-roundc-prepare)
+  (let ((sentence "See [@workA] and [@workB].\n")
+        (org-sentence "See [cite:@workA;@workB].\n"))
+    (let ((body (rg-cite-roundc-body (rg-cite-roundc-export "one-default" 'pandoc nil sentence))))
+      (message "MATRIX pandoc default\n%s" body)
+      (should (string-match-p "Ada Lovelace" body))
+      (should (string-match-p "\\[1\\]" body)))
+    (let ((body (rg-cite-roundc-body (rg-cite-roundc-export "org-default" 'org nil org-sentence))))
+      (message "MATRIX org default\n%s" body)
+      (should (string-match-p "Ada Lovelace" body))
+      (should (string-match-p "\\[1\\]" body)))
+    (let ((ieee (rg-cite-roundc-body
+                 (rg-cite-roundc-export "one-ieee" 'pandoc '("csl" . "ieee.csl") sentence))))
+      (message "MATRIX one-ieee\n%s" ieee)
+      (should (string-match-p "A\\. Lovelace" ieee))
+      (should-not (string-match-p "Ada Lovelace" ieee)))
+    (dolist (style '("apa" "nature" "nature-communications" "chicago-author-date"))
+      (let ((pandoc (rg-cite-roundc-body
+                     (rg-cite-roundc-export (concat "pandoc-" style) 'pandoc
+                                            (cons "csl" style) sentence)))
+            (org (rg-cite-roundc-body
+                  (rg-cite-roundc-export (concat "org-" style) 'org style org-sentence))))
+        (message "MATRIX pandoc %s\n%s" style pandoc)
+        (message "MATRIX org %s\n%s" style org)
+        (should (string-match-p "Lovelace" pandoc))
+        (should (string-match-p "Lovelace" org))))
+    (let ((nature (rg-cite-roundc-body
+                   (rg-cite-roundc-export "nature-pandoc" 'pandoc '("csl" . "nature") sentence)))
+          (ncomm (rg-cite-roundc-body
+                  (rg-cite-roundc-export "ncomm-pandoc" 'pandoc
+                                         '("csl" . "nature-communications") sentence))))
+      (should (equal nature ncomm)))
+    (let ((chicago (rg-cite-roundc-body
+                    (rg-cite-roundc-export "sentence-chicago" 'pandoc
+                                           '("csl" . "chicago-author-date") sentence))))
+      (message "MATRIX sentence-chicago\n%s" chicago)
+      (should (string-match-p "Lovelace, Ada" chicago))
+      (should (string-match-p "https://doi.org/" chicago)))
+    (dolist (route '(pandoc org))
+      (let ((file (rg-cite-roundc-write (format "missing-id-%s" route) route
+                                        (if (eq route 'pandoc)
+                                            '("csl" . "not-a-real-style-zzz")
+                                          "not-a-real-style-zzz")
+                                        (if (eq route 'pandoc) sentence org-sentence))))
+        (condition-case err
+            (progn
+              (with-current-buffer (find-file-noselect file)
+                (org-hugo-export-all-wim-to-md)
+                (kill-buffer))
+              (error "missing id exported on %s" route))
+          (error
+           (should (string-match-p "rg-csl:" (error-message-string err)))))))))
+
+(provide 'cite-match)
+;;; cite-match.el ends here
