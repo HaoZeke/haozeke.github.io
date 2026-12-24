@@ -56,7 +56,8 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- range findRESubmatch `(?s)(<div id="(ref-[^"]+)"\s+class="csl-entry">.*?)(</div>)` $html -}}
+{{- /* An IEEE entry wraps the number and the text in two inner divs. Consume those before the entry's own close, so the button follows the text. */ -}}
+{{- range findRESubmatch `(?s)(<div id="(ref-[^"]+)"\s+class="csl-entry">(?:\s*<div class="csl-left-margin">.*?</div>\s*<div class="csl-right-inline">.*?</div>)?.*?)(</div>)` $html -}}
   {{- $piece := . -}}
   {{- $doi := "" -}}
   {{- $remote := "" -}}
