@@ -284,8 +284,9 @@ A private-use character that no post text holds.")
   "Return escaped square-bracket pairs in TEXT as (OPEN . CLOSE) indexes.
 A bracket is escaped when the character before it is a backslash.
 Pairs nest, so an inner escaped bracket closes the inner pair and not
-the outer one. Two pairs on one line stay separate. An escaped bracket
-with no mate is not a pair."
+the outer one. Two pairs on one line stay separate. A pair may wrap
+across a line, as Pandoc does when it wraps a long org link. An escaped
+bracket with no mate is not a pair."
   (let ((stack nil)
         (pairs nil)
         (i 0)

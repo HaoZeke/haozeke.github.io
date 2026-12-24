@@ -140,6 +140,12 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
                  "[E = mc^2]"))
   (should (equal (rg-unescape-square-brackets "A lone \\[ stays.")
                  "A lone \\[ stays."))
+  ;; Pandoc wraps a long org link and puts one backslash before each
+  ;; bracket. The pair may sit on two lines. Dropping that backslash
+  ;; leaves a markdown link.
+  (should (equal (rg-unescape-square-brackets
+                  "in \\[a\nprevious post\\]({{< relref \"cython-derivedtype-f2py\" >}})")
+                 "in [a\nprevious post]({{< relref \"cython-derivedtype-f2py\" >}})"))
   (string-match "x" "x")
   (let ((before (match-data)))
     (rg-unescape-square-brackets "See [\\[1\\]](#ref-workA).")
