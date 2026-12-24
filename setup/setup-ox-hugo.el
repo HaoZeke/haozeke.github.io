@@ -81,9 +81,9 @@
 ;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
 ;; MELPA.
 (use-package citeproc)
-;; Site default: change this variable. The file is Chicago author-date with no repeated-author dashes.
-;; Per post: #+cite_export: ookcite style.csl, or a csl key in Pandoc front matter.
-(defvar rg-default-csl-style "chicago-author-date-full-names.csl"
+;; Site default: change this variable. It names ieee.csl.
+;; Per post, either route, chicago-author-date-full-names.csl: #+cite_export: ookcite chicago-author-date-full-names.csl, or a csl key in Pandoc front matter.
+(defvar rg-default-csl-style "ieee.csl"
   "File name, in content-org/biblio/csl/, of the default CSL style.")
 
 (defvar haozeke-site-root nil
