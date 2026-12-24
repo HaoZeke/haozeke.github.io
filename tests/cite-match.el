@@ -210,7 +210,12 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
                    ;; Two citation links and an equation on one line.
                    (cons (concat "[\\[1\\]](#ref-workA) [\\[2\\]](#ref-workB)"
                                  " \\\\\\[E = mc\\^2\\\\\\]")
-                         "[[1]](#ref-workA) [[2]](#ref-workB) \\\\[E = mc\\^2\\\\]")))
+                         "[[1]](#ref-workA) [[2]](#ref-workB) \\\\[E = mc\\^2\\\\]")
+                   ;; The body holds an escaped pair, so the outer pair
+                   ;; must keep both of its backslashes.
+                   (cons "\\\\\\[a\\[i\\]\\\\\\]" "\\\\[a[i]\\\\]")
+                   ;; Inner brackets with no backslash stay plain.
+                   (cons "\\\\\\[a[i]\\\\\\]" "\\\\[a[i]\\\\]")))
       (let ((out (org-hugo-pandoc-cite--fix-pandoc-output
                   (car case) 1 '(:hugo-goldmark t))))
         (should (equal out (cdr case)))
@@ -224,12 +229,28 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
                   ("math-apa" ("csl" . "apa") "See [@workA].\n\n$$E = mc^2$$\n")
                   ("math-bracket" nil "See [@workA].\n\n\\[E = mc + 2\\]\n")
                   ("math-two-cites" nil
-                   "See [@workA] and [@workB].\n\n$$E = mc^2$$\n")))
+                   "See [@workA] and [@workB].\n\n$$E = mc^2$$\n")
+                  ("math-nested-brackets" nil
+                   "See [@workA].\n\n\\[a[i]\\]\n")
+                  ("math-nested-escaped" nil
+                   "See [@workA].\n\n\\[a\\[i\\]\\]\n")))
     (let ((body (rg-cite-roundc-body
                  (rg-cite-roundc-export (nth 0 case) 'pandoc (nth 1 case)
                                         (nth 2 case)))))
       (message "MATH %s\n%s" (nth 0 case) body)
-      (should (string-match-p "E = mc" body))
+      (cond
+       ((string-equal (nth 0 case) "math-nested-brackets")
+        ;; Pandoc hands three backslash bytes on each side and one
+        ;; before each inner bracket. The markdown keeps two and zero.
+        (should (string-search "\\\\[a[i]\\\\]" body))
+        (should-not (string-search "\\\\[a[i]\\]" body)))
+       ((string-equal (nth 0 case) "math-nested-escaped")
+        ;; The org line already escapes the inner brackets, so Pandoc
+        ;; hands three backslash bytes on every bracket. Two remain.
+        (should (string-search "\\\\[a\\\\[i\\\\]\\\\]" body))
+        (should-not (string-search "\\\\[a\\\\[i\\]\\\\]" body)))
+       (t
+        (should (string-match-p "E = mc" body))))
       (should-not (string-match-p "[\xE000\xE001]" body)))))
 
 (defun rg-cite-roundc-prepare ()

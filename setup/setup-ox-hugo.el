@@ -273,38 +273,70 @@ A private-use character that no post text holds.")
 (defconst rg-bracket-mark-close (string #xE001)
   "Stands for the closing bracket of an escaped pair while ox-hugo runs.")
 
-(defconst rg-escaped-bracket-pair-regexp "\\\\\\[\\(.+?\\)\\\\\\]"
-  "One escaped pair, a backslash and a bracket on each side of a body.
-The body is as short as it can be, so each pair is matched alone.")
+(defun rg-escaped-bracket-p (text index)
+  "Non-nil when the bracket in TEXT at INDEX has a backslash before it."
+  (and (> index 0)
+       (let ((ch (aref text index)))
+         (and (or (= ch ?\[) (= ch ?\]))
+              (= (aref text (1- index)) ?\\)))))
+
+(defun rg-escaped-bracket-pairs (text)
+  "Return escaped square-bracket pairs in TEXT as (OPEN . CLOSE) indexes.
+A bracket is escaped when the character before it is a backslash.
+Pairs nest, so an inner escaped bracket closes the inner pair and not
+the outer one. Two pairs on one line stay separate. An escaped bracket
+with no mate is not a pair."
+  (let ((stack nil)
+        (pairs nil)
+        (i 0)
+        (n (length text)))
+    (while (< i n)
+      (when (rg-escaped-bracket-p text i)
+        (if (= (aref text i) ?\[)
+            (push i stack)
+          (when stack
+            (push (cons (pop stack) i) pairs))))
+      (setq i (1+ i)))
+    (nreverse pairs)))
+
+(defun rg-rewrite-escaped-brackets (text open-mark close-mark)
+  "Return TEXT with each paired escaped bracket written as a mark.
+One backslash before each paired bracket is dropped. OPEN-MARK replaces
+the opening bracket and CLOSE-MARK the closing one. A backslash in the
+body is kept. An escaped bracket with no mate is left as it is."
+  (let ((drop (make-hash-table))
+        (marks (make-hash-table))
+        (out ""))
+    (dolist (pair (rg-escaped-bracket-pairs text))
+      (puthash (1- (car pair)) t drop)
+      (puthash (1- (cdr pair)) t drop)
+      (puthash (car pair) open-mark marks)
+      (puthash (cdr pair) close-mark marks))
+    (dotimes (i (length text))
+      (unless (gethash i drop)
+        (setq out (concat out (or (gethash i marks)
+                                  (substring text i (1+ i)))))))
+    out))
 
 (defun rg-unescape-square-brackets (content)
   "Return CONTENT with each escaped square-bracket pair unescaped.
 Pandoc writes a numeric citation as a link whose text is the number
 between escaped brackets, and a display equation on one line the same
-way. The pair body may hold backslashes, as in an equation. The
-replacement is inserted as text and not as a template, so a backslash
-in the body is kept as it is."
-  (save-match-data
-    (replace-regexp-in-string
-     rg-escaped-bracket-pair-regexp
-     (lambda (pair) (concat "[" (substring pair 2 -2) "]"))
-     content t t)))
+way. The pair body may hold backslashes, as in an equation, and may
+hold another escaped pair. The brackets are replaced as text and not
+as a template, so a backslash in the body is kept as it is."
+  (rg-rewrite-escaped-brackets content "[" "]"))
 
 (defun rg-hide-square-brackets (content)
   "Return CONTENT with each escaped pair written between marker characters.
-No escaped pair is left, so the step in
-`org-hugo-pandoc-cite--fix-pandoc-output' that unescapes them finds
-nothing. That step matches greedily and passes the match to
+No escaped pair is left, including a pair nested in another, so the
+step in `org-hugo-pandoc-cite--fix-pandoc-output' that unescapes them
+finds nothing. That step matches greedily and passes the match to
 `replace-match' as a template, so a backslash in the body, or two
 pairs on one line, ends the export with the error \"Invalid use of
 backslash in replacement text\"."
-  (save-match-data
-    (replace-regexp-in-string
-     rg-escaped-bracket-pair-regexp
-     (lambda (pair)
-       (concat rg-bracket-mark-open (substring pair 2 -2)
-               rg-bracket-mark-close))
-     content t t)))
+  (rg-rewrite-escaped-brackets content rg-bracket-mark-open
+                               rg-bracket-mark-close))
 
 (defun rg-show-square-brackets (content)
   "Return CONTENT with each marker from `rg-hide-square-brackets' a bracket."
