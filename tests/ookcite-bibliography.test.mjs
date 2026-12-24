@@ -52,18 +52,33 @@ const textareas = html => [...html.matchAll(/<textarea id="([^"]+)"[^>]*>([^<]*)
 test("each cited entry gets the BibTeX of the first file that has it", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
   const html = render(t);
   const found = Object.fromEntries(textareas(html).map(x => [x.id, x.text]));
-  assert.deepEqual(Object.keys(found).sort(), ["bib-ref-dupe", "bib-ref-keyA", "bib-ref-nokey"]);
+  assert.deepEqual(Object.keys(found).sort(), [
+    "bib-ref-KeyCase",
+    "bib-ref-dupe",
+    "bib-ref-keyA",
+    "bib-ref-nokey",
+    "bib-ref-nomatch",
+    "bib-ref-realtrap",
+  ]);
   assert.match(found["bib-ref-keyA"], /KEEP_A_TITLE/);
   assert.match(found["bib-ref-dupe"], /KEEP_DUPE_FIRST/);
   assert.match(found["bib-ref-nokey"], /KEEP_DOI_FIRST/);
+  assert.match(found["bib-ref-KeyCase"], /KEEP_CASE/);
+  assert.match(found["bib-ref-realtrap"], /RIGHT_FROM_DOI_FIELD/);
+  assert.match(found["bib-ref-nomatch"], /RIGHT_FROM_DOI_FIELD/);
   assert.doesNotMatch(html, /LOSES_/);
+  assert.doesNotMatch(html, /LOSE_CASE/);
+  assert.doesNotMatch(html, /WRONG_FROM_ANNOTE/);
+  assert.doesNotMatch(html, /WRONG_FROM_FILE/);
 });
 
 test("an entry that no file answers gets no button, and the page keeps its markup", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
   const html = render(t);
-  assert.equal((html.match(/class="ook-copy/g) || []).length, 3);
+  assert.equal((html.match(/class="ook-copy/g) || []).length, 6);
   assert.match(html, /<div id="ref-nowhere" class="csl-entry">/);
-  assert.equal((html.match(/<div id="ref-/g) || []).length, 4);
+  assert.match(html, /<div id="ref-keycase" class="csl-entry">/);
+  assert.match(html, /<div id="ref-nofile" class="csl-entry">/);
+  assert.equal((html.match(/<div id="ref-/g) || []).length, 9);
 });
 
 test("a published entry leaves out its file, annote and annotation fields", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
