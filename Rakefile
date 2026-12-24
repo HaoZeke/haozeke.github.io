@@ -116,6 +116,7 @@ task :writeAccessExport do
     puts "writeAccessExport: skipped (#{result[:reason]})"
   else
     puts "writeAccessExport: #{result[:total]} total · #{result[:public_total]} public · #{result[:private_total]} private → #{result[:public_path]}"
+    puts "writeAccessExport: new on the list: #{result[:new_owners].join(", ")}" if result[:new_owners].any?
   end
 end
 

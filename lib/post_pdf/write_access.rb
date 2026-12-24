@@ -21,6 +21,9 @@ module PostPdf
       ".tmp/write-access.full.json"
     ].freeze
 
+    # Owners that stay off the public list, one "forge:owner" per line. Local, like the inventory.
+    UNLISTED_RELATIVE = "data/write-access.unlisted.txt"
+
     PUBLIC_RELATIVE = "static/data/write-access.json"
     PACKAGES_YAML = "data/packages.yaml"
 
@@ -51,6 +54,39 @@ module PostPdf
 
     def default_public_path(root)
       File.join(root, PUBLIC_RELATIVE)
+    end
+
+    def unlisted_owners(root)
+      path = File.join(root, UNLISTED_RELATIVE)
+      return [] unless File.file?(path)
+
+      File.readlines(path, encoding: "UTF-8", chomp: true).map { |line| line.strip.downcase }
+          .reject { |line| line.empty? || line.start_with?("#") }
+    end
+
+    def owner_id(forge, owner)
+      "#{forge}:#{owner}".downcase
+    end
+
+    def owner_ids(inventory)
+      Array(inventory["forges"]).flat_map do |forge|
+        Array(forge["orgs"]).map { |org| owner_id(forge["id"], org["org"]) }
+      end
+    end
+
+    # The inventory without some owners. Their repositories are in none of the figures.
+    def without_owners(full, owners)
+      return full if owners.empty?
+
+      full.merge(
+        "notables" => Array(full["notables"]).reject do |n|
+          full_name = (n["full_name"] || n["name"]).to_s
+          owners.include?(owner_id(n["forge"] || "github", full_name.rpartition("/").first))
+        end,
+        "forges" => Array(full["forges"]).map do |forge|
+          forge.merge("orgs" => Array(forge["orgs"]).reject { |org| owners.include?(owner_id(forge["id"], org["org"])) })
+        end
+      )
     end
 
     # Pure transform: full inventory Hash → public inventory Hash.
@@ -188,6 +224,7 @@ module PostPdf
     end
 
     # Write public JSON. Optionally sync the figures in data/packages.yaml.
+    # Says which owners are new on the public list.
     def export!(root:, full_path: nil, public_path: nil, sync_yaml: true)
       root = File.expand_path(root)
       full_path ||= find_full_path(root)
@@ -195,7 +232,8 @@ module PostPdf
 
       public_path ||= default_public_path(root)
       full = JSON.parse(File.read(full_path, encoding: "UTF-8"))
-      payload = public_payload(full)
+      payload = public_payload(without_owners(full, unlisted_owners(root)))
+      before = File.file?(public_path) ? owner_ids(JSON.parse(File.read(public_path, encoding: "UTF-8"))) : []
 
       atomic_write(public_path, JSON.pretty_generate(payload) + "\n")
 
@@ -210,7 +248,8 @@ module PostPdf
         public_total: payload["public_total"],
         private_total: payload["private_total"],
         org_count: payload["org_count"],
-        forge_count: payload["forge_count"]
+        forge_count: payload["forge_count"],
+        new_owners: owner_ids(payload) - before
       }
     end
 

@@ -96,6 +96,20 @@ class TestWriteAccess < Minitest::Test
     assert_equal [%w[github HaoZeke/anneal], %w[gitlab HaoZeke/ST_secret]], notables.map { |n| [n["forge"], n["name"]] }
   end
 
+  def test_an_unlisted_owner_is_in_neither_the_list_nor_the_figures
+    full = full_sample
+    full["forges"][0]["orgs"] << {
+      "org" => "Quiet",
+      "repos" => [{ "name" => "open", "private" => false }, { "name" => "closed", "private" => true }]
+    }
+    full["notables"] << { "name" => "Quiet/open", "forge" => "github" }
+    listed = PostPdf::WriteAccess.public_payload(full)
+    assert_equal [8, 2, 6, 3], listed.values_at("total", "public_total", "private_total", "org_count")
+
+    kept = PostPdf::WriteAccess.without_owners(full, ["github:quiet"])
+    assert_equal PostPdf::WriteAccess.public_payload(full_sample), PostPdf::WriteAccess.public_payload(kept)
+  end
+
   def test_assert_public_checks_notables_and_does_not_leak_private_names
     leaked_repo = {
       "notables" => [],
@@ -229,6 +243,27 @@ class TestWriteAccess < Minitest::Test
       assert_match(/^updated: '2026-08-01'$/, yaml, "the date of the versions is not the date of these figures")
     ensure
       FileUtils.remove_entry(root)
+    end
+  end
+
+  def test_export_keeps_unlisted_owners_out_and_says_who_is_new
+    Dir.mktmpdir("wa-unlisted") do |root|
+      full = full_sample
+      %w[Quiet Loud].each do |owner|
+        full["forges"][0]["orgs"] << { "org" => owner, "repos" => [{ "name" => "open", "private" => false }] }
+      end
+      unlisted = File.join(root, "data/write-access.unlisted.txt")
+      FileUtils.mkdir_p(File.dirname(unlisted))
+      File.write(File.join(root, "data/write-access.full.json"), JSON.generate(full))
+      File.write(unlisted, "# stays off\n\nGitHub:quiet\n")
+
+      result = PostPdf::WriteAccess.export!(root: root)
+      assert_equal %w[github:haozeke github:loud], result[:new_owners].sort
+      assert_equal 7, result[:total]
+      refute_match(/quiet/i, File.read(result[:public_path]))
+
+      File.delete(unlisted)
+      assert_equal ["github:quiet"], PostPdf::WriteAccess.export!(root: root)[:new_owners]
     end
   end
 

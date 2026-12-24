@@ -81,6 +81,10 @@ Writes `static/data/write-access.json` with:
 - **aggregates**: `total`, `public_total`, `private_total`, `org_count` (and per-org counts)
 - **names**: public repositories, and the owners that have at least one
 
+To keep an owner off the list, write it as `forge:owner` on a line of `data/write-access.unlisted.txt`
+(gitignored). Its repositories are then in none of the figures. The export says which owners are
+new on the list.
+
 PDF and site UI both consume the public file. Private names never ship, and an owner whose
 repositories are all private is part of the aggregates only.
 The totals and their date also go into `upstream` in `data/packages.yaml`, where the page reads them.
