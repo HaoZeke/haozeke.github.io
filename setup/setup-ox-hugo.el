@@ -266,24 +266,67 @@ Extra arguments are ignored so this can run before Pandoc."
                           nil file nil 'silent)))))
     nil))
 
+(defconst rg-bracket-mark-open (string #xE000)
+  "Stands for the opening bracket of an escaped pair while ox-hugo runs.
+A private-use character that no post text holds.")
+
+(defconst rg-bracket-mark-close (string #xE001)
+  "Stands for the closing bracket of an escaped pair while ox-hugo runs.")
+
+(defconst rg-escaped-bracket-pair-regexp "\\\\\\[\\(.+?\\)\\\\\\]"
+  "One escaped pair, a backslash and a bracket on each side of a body.
+The body is as short as it can be, so each pair is matched alone.")
+
 (defun rg-unescape-square-brackets (content)
   "Return CONTENT with each escaped square-bracket pair unescaped.
 Pandoc writes a numeric citation as a link whose text is the number
-between escaped brackets. The step in
-`org-hugo-pandoc-cite--fix-pandoc-output' that undoes this matches
-greedily and passes the match to `replace-match' as a template, so two
-citations on one line (the numeric styles) end in the error \"Invalid
-use of backslash in replacement text\". Match each pair alone here and
-insert it literally, so that no pair is left for that step."
+between escaped brackets, and a display equation on one line the same
+way. The pair body may hold backslashes, as in an equation. The
+replacement is inserted as text and not as a template, so a backslash
+in the body is kept as it is."
   (save-match-data
-    (replace-regexp-in-string "\\\\\\[\\(.+?\\)\\\\\\]" "[\\1]" content)))
+    (replace-regexp-in-string
+     rg-escaped-bracket-pair-regexp
+     (lambda (pair) (concat "[" (substring pair 2 -2) "]"))
+     content t t)))
 
-(defun rg-unescape-square-brackets-args (args)
-  "Apply `rg-unescape-square-brackets' to the content in ARGS.
-ARGS are those of `org-hugo-pandoc-cite--fix-pandoc-output'."
-  (if (stringp (car args))
-      (cons (rg-unescape-square-brackets (car args)) (cdr args))
-    args))
+(defun rg-hide-square-brackets (content)
+  "Return CONTENT with each escaped pair written between marker characters.
+No escaped pair is left, so the step in
+`org-hugo-pandoc-cite--fix-pandoc-output' that unescapes them finds
+nothing. That step matches greedily and passes the match to
+`replace-match' as a template, so a backslash in the body, or two
+pairs on one line, ends the export with the error \"Invalid use of
+backslash in replacement text\"."
+  (save-match-data
+    (replace-regexp-in-string
+     rg-escaped-bracket-pair-regexp
+     (lambda (pair)
+       (concat rg-bracket-mark-open (substring pair 2 -2)
+               rg-bracket-mark-close))
+     content t t)))
+
+(defun rg-show-square-brackets (content)
+  "Return CONTENT with each marker from `rg-hide-square-brackets' a bracket."
+  (save-match-data
+    (replace-regexp-in-string
+     (concat rg-bracket-mark-open "\\|" rg-bracket-mark-close)
+     (lambda (mark)
+       (if (equal mark rg-bracket-mark-open) "[" "]"))
+     content t t)))
+
+(defun rg-fix-pandoc-output-around (orig content &rest args)
+  "Run ORIG on CONTENT with its escaped bracket pairs held back.
+ORIG is `org-hugo-pandoc-cite--fix-pandoc-output' and ARGS are its other
+arguments. The pairs come back as plain brackets in the result."
+  (let ((out (apply orig
+                    (if (stringp content)
+                        (rg-hide-square-brackets content)
+                      content)
+                    args)))
+    (if (stringp out)
+        (rg-show-square-brackets out)
+      out)))
 
 (defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
   "Record the bibliography files this post exported.
@@ -348,8 +391,8 @@ after this filter returns, so that copy is updated too."
                       (member "--citeproc" args)))))
     (advice-add 'org-hugo-pandoc-cite--run-pandoc :before
                 #'rg-csl-rewrite-pandoc-file)
-    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :filter-args
-                #'rg-unescape-square-brackets-args))
+    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :around
+                #'rg-fix-pandoc-output-around))
   (advice-add 'org-hugo-body-filter :around #'haozeke-add-cite-bib-front-matter))
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets

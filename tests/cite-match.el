@@ -156,12 +156,71 @@ ROUTE is pandoc or org. STYLE nil uses the site default."
     (advice-mapc (lambda (&rest _) (setq n (1+ n)))
                  'org-hugo-pandoc-cite--fix-pandoc-output)
     (should (= n 2))
-    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :filter-args
-                #'rg-unescape-square-brackets-args)
+    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :around
+                #'rg-fix-pandoc-output-around)
     (setq n 0)
     (advice-mapc (lambda (&rest _) (setq n (1+ n)))
                  'org-hugo-pandoc-cite--fix-pandoc-output)
     (should (= n 2))))
+
+(ert-deftest rg-hide-square-brackets-leaves-no-pair ()
+  "The upstream step needs a backslash, a bracket, text, a backslash, a bracket."
+  (dolist (text (list "\\[E = mc\\^2\\]"
+                      "\\\\\\[E = mc\\^2\\\\\\]"
+                      "\\\\\\[E = mc + 2\\\\\\]"
+                      "\\\\[E = mc\\^2\\\\]"
+                      "See [\\[1\\]](#ref-workA) and [\\[2\\]](#ref-workB)."
+                      "See [\\[1\\]](#ref-workA) and \\\\\\[E = mc\\^2\\\\\\] here."))
+    (let ((hidden (rg-hide-square-brackets text)))
+      (should-not (string-match-p "\\\\\\[.+\\\\\\]" hidden))
+      (should (equal (rg-show-square-brackets hidden)
+                     (rg-unescape-square-brackets text)))))
+  (string-match "x" "x")
+  (let ((before (match-data)))
+    (rg-hide-square-brackets "See [\\[1\\]](#ref-workA).")
+    (rg-show-square-brackets "x")
+    (should (equal (match-data) before))))
+
+(ert-deftest rg-advised-fix-accepts-display-math ()
+  "Each spelling of a one-line display equation passes through whole."
+  (require 'ox-hugo-pandoc-cite)
+  (let ((marks (concat "[" rg-bracket-mark-open rg-bracket-mark-close "]")))
+    (dolist (case (list
+                   ;; Pandoc writes three backslashes before each bracket.
+                   (cons "\\\\\\[E = mc\\^2\\\\\\]" "\\\\[E = mc\\^2\\\\]")
+                   (cons "\\\\\\[E = mc + 2\\\\\\]" "\\\\[E = mc + 2\\\\]")
+                   ;; One backslash before each bracket.
+                   (cons "\\[E = mc\\^2\\]" "[E = mc\\^2]")
+                   (cons "\\[E = mc + 2\\]" "[E = mc + 2]")
+                   ;; Two backslashes before each bracket.
+                   (cons "\\\\[E = mc\\^2\\\\]" "\\[E = mc\\^2\\]")
+                   ;; A citation link and an equation on one line.
+                   (cons "See [\\[1\\]](#ref-workA) and \\\\\\[E = mc\\^2\\\\\\]."
+                         "See [[1]](#ref-workA) and \\\\[E = mc\\^2\\\\].")
+                   ;; Two citation links and an equation on one line.
+                   (cons (concat "[\\[1\\]](#ref-workA) [\\[2\\]](#ref-workB)"
+                                 " \\\\\\[E = mc\\^2\\\\\\]")
+                         "[[1]](#ref-workA) [[2]](#ref-workB) \\\\[E = mc\\^2\\\\]")))
+      (let ((out (org-hugo-pandoc-cite--fix-pandoc-output
+                  (car case) 1 '(:hugo-goldmark t))))
+        (should (equal out (cdr case)))
+        (should-not (string-match-p marks out))))))
+
+(ert-deftest rg-display-math-with-a-citation-exports ()
+  "A one-line display equation next to a citation exports on the Pandoc route."
+  (rg-cite-roundc-prepare)
+  (dolist (case '(("math-dollars" nil "See [@workA].\n\n$$E = mc + 2$$\n")
+                  ("math-caret" nil "See [@workA].\n\n$$E = mc^2$$\n")
+                  ("math-apa" ("csl" . "apa") "See [@workA].\n\n$$E = mc^2$$\n")
+                  ("math-bracket" nil "See [@workA].\n\n\\[E = mc + 2\\]\n")
+                  ("math-two-cites" nil
+                   "See [@workA] and [@workB].\n\n$$E = mc^2$$\n")))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-export (nth 0 case) 'pandoc (nth 1 case)
+                                        (nth 2 case)))))
+      (message "MATH %s\n%s" (nth 0 case) body)
+      (should (string-match-p "E = mc" body))
+      (should-not (string-match-p "[\xE000\xE001]" body)))))
 
 (defun rg-cite-roundc-prepare ()
   "Create the fixture directory and a three-work bibliography."
