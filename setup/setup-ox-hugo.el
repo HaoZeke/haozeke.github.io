@@ -264,6 +264,25 @@ Extra arguments are ignored so this can run before Pandoc."
                           nil file nil 'silent)))))
     nil))
 
+(defun rg-unescape-square-brackets (content)
+  "Return CONTENT with each escaped square-bracket pair unescaped.
+Pandoc writes a numeric citation as a link whose text is the number
+between escaped brackets. The step in
+`org-hugo-pandoc-cite--fix-pandoc-output' that undoes this matches
+greedily and passes the match to `replace-match' as a template, so two
+citations on one line (the numeric styles) end in the error \"Invalid
+use of backslash in replacement text\". Match each pair alone here and
+insert it literally, so that no pair is left for that step."
+  (save-match-data
+    (replace-regexp-in-string "\\\\\\[\\(.+?\\)\\\\\\]" "[\\1]" content)))
+
+(defun rg-unescape-square-brackets-args (args)
+  "Apply `rg-unescape-square-brackets' to the content in ARGS.
+ARGS are those of `org-hugo-pandoc-cite--fix-pandoc-output'."
+  (if (stringp (car args))
+      (cons (rg-unescape-square-brackets (car args)) (cdr args))
+    args))
+
 (defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
   "Record the bibliography files this post exported.
 ORIG-FUN is `org-hugo-body-filter'. BODY, BACKEND and INFO are
@@ -326,7 +345,9 @@ after this filter returns, so that copy is updated too."
                       new
                       (member "--citeproc" args)))))
     (advice-add 'org-hugo-pandoc-cite--run-pandoc :before
-                #'rg-csl-rewrite-pandoc-file))
+                #'rg-csl-rewrite-pandoc-file)
+    (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :filter-args
+                #'rg-unescape-square-brackets-args))
   (advice-add 'org-hugo-body-filter :around #'haozeke-add-cite-bib-front-matter))
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets
