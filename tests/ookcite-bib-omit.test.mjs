@@ -45,6 +45,21 @@ const expected = {
   lastbare: lines("@misc{lastbare,", "  title = {KEEP_LASTB_TITLE},", "}"),
   lastcomma: lines("@misc{lastcomma,", "  title = {KEEP_LASTC_TITLE},", "}"),
   concat: lines("@misc{concat,", "  title = {KEEP_CONCAT_TITLE}", "}"),
+  // A name split from its equals sign by a newline, in any case.
+  splitname: lines("@misc{splitname,", "  title = {KEEP_SPLIT_TITLE},", "  note = {KEEP_SPLIT_NOTE}", "}"),
+  // Fields that follow another field on the same line. The space before a
+  // removed field stays, so two lines end in a space or a comma and a brace.
+  sameline: lines("@misc{sameline,", "  title = {KEEP_SAME_TITLE}, ", "  year = {2026}, note = {KEEP_SAME_NOTE},", "  publisher = {KEEP_SAME_PUB}, }"),
+  // A line that starts with file = inside another field's value is text.
+  insidevalue: lines("@misc{insidevalue,", "  abstract = {KEEP_ABS_BEFORE", "file = {not a field KEEP_ABSFILE}", "KEEP_ABS_AFTER},", "}"),
+  // A brace inside a quoted value, and a quote inside braces inside it.
+  quotedbrace: lines("@misc{quotedbrace,", "  title = {KEEP_QB_TITLE}", "}"),
+  // Braces count the way BibTeX counts them, so a backslash does not hide
+  // one. The second value ends at its first closing brace, as it does in
+  // Emacs, and the text after it is outside the field.
+  escapedbrace: lines("@misc{escapedbrace,", "KEEP_ESCCLOSE},", "  title = {KEEP_ESC_TITLE}", "}"),
+  // A value that never ends is dropped with the rest of the entry.
+  unclosed: lines("@misc{unclosed,", "  title = {KEEP_UNCLOSED_TITLE},", ""),
 };
 
 test("file, annote and annotation fields are omitted in every value form", { skip: hugo.status !== 0 && "hugo is not installed" }, () => {

@@ -1,89 +1,213 @@
-{{- /* Return the BibTeX entry in . without its file, annote and annotation fields, whatever the value looks like: braces that nest, a quoted string with escaped quotes, a bare word or number, or parts joined by #. A field name is matched without regard to case, with any whitespace around the equals sign, and only as the whole name, so fileX and annotations stay. A value ends at its own comma or, for the last field, before the closing brace of the entry. A value that never ends is dropped to the end of the entry and leaves nothing of it in the page. */ -}}
-{{- $head := `(?im)^[ \t]*(?:file|annote|annotation)[ \t]*=` -}}
+{{- /* Return the BibTeX entry in . without its file, annote and annotation fields. The entry is read as bibtex-parse-entry reads it, one character at a time, so a field is found wherever it starts: after another field on the same line, with its name and its equals sign on different lines, or in any case. A value is braces that nest to any depth, a quoted string (escaped quotes and braces inside it are honored), a bare word or number, or such parts joined by #. A line that starts with file = inside another field's value is part of that value and stays. Only whole names match, so fileX and annotations stay. A value ends at its own comma or, for the last field, before the closing brace of the entry. A value that never ends is dropped to the end of the entry and leaves nothing of it in the page. An entry with none of the three names is returned as it is. */ -}}
 {{- $out := . -}}
-{{- if findRE $head . 1 -}}
-  {{- $mark := "\uE000" -}}
-  {{- $parts := split (replaceRE $head $mark .) $mark -}}
-  {{- $out = index $parts 0 -}}
-  {{- range $part := after 1 $parts -}}
-    {{- $chars := split $part "" -}}
-    {{- $total := len $chars -}}
-    {{- $n := $total -}}
-    {{- $st := "pre" -}}
-    {{- $depth := 0 -}}
-    {{- $skip := false -}}
-    {{- range $i, $c := $chars -}}
-      {{- $ws := in " \t\r\n" $c -}}
-      {{- $end := -1 -}}
-      {{- if eq $st "pre" -}}
-        {{- if $ws -}}
-        {{- else if eq $c "{" -}}
-          {{- $st = "brace" -}}
-          {{- $depth = 1 -}}
-        {{- else if eq $c "\"" -}}
-          {{- $st = "quote" -}}
-          {{- $depth = 0 -}}
-        {{- else if eq $c "," -}}
-          {{- $st = "tail" -}}
-        {{- else if eq $c "}" -}}
-          {{- $end = $i -}}
-        {{- else -}}
-          {{- $st = "bare" -}}
-        {{- end -}}
-      {{- else if eq $st "brace" -}}
-        {{- if eq $c "{" -}}
-          {{- $depth = add $depth 1 -}}
-        {{- else if eq $c "}" -}}
-          {{- $depth = sub $depth 1 -}}
-          {{- if eq $depth 0 -}}
-            {{- $st = "post" -}}
+{{- if findRE `(?i)(?:file|annote|annotation)[ \t\r\n]*=` . 1 -}}
+  {{- $chars := split . "" -}}
+  {{- $total := len $chars -}}
+  {{- $close := sub (len (split (replaceRE `\s+$` "" .) "")) 1 -}}
+  {{- $cuts := slice -}}
+  {{- $st := "top" -}}
+  {{- $depth := 0 -}}
+  {{- $skip := false -}}
+  {{- $name := "" -}}
+  {{- $fstart := 0 -}}
+  {{- $nameStart := 0 -}}
+  {{- $ls := false -}}
+  {{- $lsIdx := 0 -}}
+  {{- $fieldLs := false -}}
+  {{- $pend := false -}}
+  {{- $pendStart := 0 -}}
+  {{- $pendEnd := 0 -}}
+  {{- $pendLs := false -}}
+  {{- range $i, $c := $chars -}}
+    {{- $ws := in " \t\r\n" $c -}}
+    {{- $fin := "" -}}
+    {{- if eq $st "top" -}}
+      {{- if eq $c "{" -}}
+        {{- $st = "key" -}}
+      {{- end -}}
+    {{- else if eq $st "key" -}}
+      {{- if eq $c "," -}}
+        {{- $st = "fstart" -}}
+        {{- $ls = false -}}
+      {{- end -}}
+    {{- else if eq $st "fstart" -}}
+      {{- $handled := false -}}
+      {{- if $pend -}}
+        {{- if in " \t\r" $c -}}
+          {{- $pendEnd = add $i 1 -}}
+          {{- $handled = true -}}
+        {{- else if eq $c "\n" -}}
+          {{- if $pendLs -}}
+            {{- $pendEnd = add $i 1 -}}
           {{- end -}}
-        {{- end -}}
-      {{- else if eq $st "quote" -}}
-        {{- if $skip -}}
-          {{- $skip = false -}}
-        {{- else if eq $c "\\" -}}
-          {{- $skip = true -}}
-        {{- else if eq $c "{" -}}
-          {{- $depth = add $depth 1 -}}
-        {{- else if and (eq $c "}") (gt $depth 0) -}}
-          {{- $depth = sub $depth 1 -}}
-        {{- else if and (eq $c "\"") (eq $depth 0) -}}
-          {{- $st = "post" -}}
-        {{- end -}}
-      {{- else if eq $st "bare" -}}
-        {{- if $ws -}}
-          {{- $st = "post" -}}
-        {{- else if eq $c "#" -}}
-          {{- $st = "pre" -}}
-        {{- else if eq $c "," -}}
-          {{- $st = "tail" -}}
-        {{- else if eq $c "}" -}}
-          {{- $end = $i -}}
-        {{- end -}}
-      {{- else if eq $st "post" -}}
-        {{- if $ws -}}
-        {{- else if eq $c "#" -}}
-          {{- $st = "pre" -}}
-        {{- else if eq $c "," -}}
-          {{- $st = "tail" -}}
+          {{- $cuts = $cuts | append (dict "s" $pendStart "e" $pendEnd) -}}
+          {{- $pend = false -}}
+          {{- $handled = true -}}
+          {{- $ls = true -}}
+          {{- $lsIdx = add $i 1 -}}
         {{- else -}}
-          {{- $end = $i -}}
-        {{- end -}}
-      {{- else -}}
-        {{- if eq $c "\n" -}}
-          {{- $end = add $i 1 -}}
-        {{- else if not (in " \t\r" $c) -}}
-          {{- $end = $i -}}
+          {{- $cuts = $cuts | append (dict "s" $pendStart "e" $pendEnd) -}}
+          {{- $pend = false -}}
         {{- end -}}
       {{- end -}}
-      {{- if ge $end 0 -}}
-        {{- $n = $end -}}
-        {{- break -}}
+      {{- if not $handled -}}
+        {{- if eq $c "\n" -}}
+          {{- $ls = true -}}
+          {{- $lsIdx = add $i 1 -}}
+        {{- else if $ws -}}
+        {{- else if eq $c "}" -}}
+          {{- if eq $i $close -}}
+            {{- $st = "done" -}}
+          {{- end -}}
+        {{- else -}}
+          {{- $name = $c -}}
+          {{- $nameStart = $i -}}
+          {{- $fieldLs = $ls -}}
+          {{- $fstart = $nameStart -}}
+          {{- if $ls -}}
+            {{- $fstart = $lsIdx -}}
+          {{- end -}}
+          {{- $st = "name" -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else if eq $st "name" -}}
+      {{- if $ws -}}
+        {{- $st = "eqwait" -}}
+      {{- else if eq $c "=" -}}
+        {{- $st = "pre" -}}
+      {{- else if eq $c "," -}}
+        {{- $st = "fstart" -}}
+        {{- $ls = false -}}
+      {{- else if and (eq $c "}") (eq $i $close) -}}
+        {{- $st = "done" -}}
+      {{- else -}}
+        {{- $name = printf "%s%s" $name $c -}}
+      {{- end -}}
+    {{- else if eq $st "eqwait" -}}
+      {{- if $ws -}}
+      {{- else if eq $c "=" -}}
+        {{- $st = "pre" -}}
+      {{- else if eq $c "," -}}
+        {{- $st = "fstart" -}}
+        {{- $ls = false -}}
+      {{- else if and (eq $c "}") (eq $i $close) -}}
+        {{- $st = "done" -}}
+      {{- else -}}
+        {{- $name = $c -}}
+        {{- $nameStart = $i -}}
+        {{- $fieldLs = false -}}
+        {{- $fstart = $i -}}
+        {{- $st = "name" -}}
+      {{- end -}}
+    {{- else if eq $st "pre" -}}
+      {{- if $ws -}}
+      {{- else if eq $c "{" -}}
+        {{- $st = "brace" -}}
+        {{- $depth = 1 -}}
+      {{- else if eq $c "\"" -}}
+        {{- $st = "quote" -}}
+        {{- $depth = 0 -}}
+      {{- else if eq $c "," -}}
+        {{- $fin = "comma" -}}
+      {{- else if and (eq $c "}") (eq $i $close) -}}
+        {{- $fin = "close" -}}
+      {{- else -}}
+        {{- $st = "bare" -}}
+      {{- end -}}
+    {{- else if eq $st "brace" -}}
+      {{- if eq $c "{" -}}
+        {{- $depth = add $depth 1 -}}
+      {{- else if eq $c "}" -}}
+        {{- $depth = sub $depth 1 -}}
+        {{- if eq $depth 0 -}}
+          {{- $st = "post" -}}
+        {{- end -}}
+      {{- end -}}
+    {{- else if eq $st "quote" -}}
+      {{- if $skip -}}
+        {{- $skip = false -}}
+      {{- else if eq $c "\\" -}}
+        {{- $skip = true -}}
+      {{- else if eq $c "{" -}}
+        {{- $depth = add $depth 1 -}}
+      {{- else if and (eq $c "}") (gt $depth 0) -}}
+        {{- $depth = sub $depth 1 -}}
+      {{- else if and (eq $c "\"") (eq $depth 0) -}}
+        {{- $st = "post" -}}
+      {{- end -}}
+    {{- else if eq $st "bare" -}}
+      {{- if $ws -}}
+        {{- $st = "post" -}}
+      {{- else if eq $c "#" -}}
+        {{- $st = "pre" -}}
+      {{- else if eq $c "," -}}
+        {{- $fin = "comma" -}}
+      {{- else if and (eq $c "}") (eq $i $close) -}}
+        {{- $fin = "close" -}}
+      {{- end -}}
+    {{- else if eq $st "post" -}}
+      {{- if $ws -}}
+      {{- else if eq $c "#" -}}
+        {{- $st = "pre" -}}
+      {{- else if eq $c "," -}}
+        {{- $fin = "comma" -}}
+      {{- else if and (eq $c "}") (eq $i $close) -}}
+        {{- $fin = "close" -}}
+      {{- else -}}
+        {{- $fin = "next" -}}
       {{- end -}}
     {{- end -}}
-    {{- if lt $n $total -}}
-      {{- $out = printf "%s%s" $out (substr $part $n) -}}
+    {{- if $fin -}}
+      {{- $omit := in (slice "file" "annote" "annotation") (lower $name) -}}
+      {{- if eq $fin "comma" -}}
+        {{- if $omit -}}
+          {{- $pend = true -}}
+          {{- $pendStart = $fstart -}}
+          {{- $pendEnd = add $i 1 -}}
+          {{- $pendLs = $fieldLs -}}
+        {{- end -}}
+        {{- $st = "fstart" -}}
+        {{- $ls = false -}}
+      {{- else if eq $fin "close" -}}
+        {{- if $omit -}}
+          {{- $cuts = $cuts | append (dict "s" $fstart "e" $i) -}}
+        {{- end -}}
+        {{- $st = "done" -}}
+      {{- else -}}
+        {{- if $omit -}}
+          {{- $cuts = $cuts | append (dict "s" $fstart "e" $i) -}}
+        {{- end -}}
+        {{- $name = $c -}}
+        {{- $nameStart = $i -}}
+        {{- $fieldLs = false -}}
+        {{- $fstart = $i -}}
+        {{- $st = "name" -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if eq $st "done" -}}
+      {{- break -}}
+    {{- end -}}
+  {{- end -}}
+  {{- /* The text ended inside a field: drop the rest of it, or finish a cut that waited for a newline. */ -}}
+  {{- if $pend -}}
+    {{- $cuts = $cuts | append (dict "s" $pendStart "e" $pendEnd) -}}
+  {{- else if in (slice "pre" "brace" "quote" "bare" "post") $st -}}
+    {{- if in (slice "file" "annote" "annotation") (lower $name) -}}
+      {{- $cuts = $cuts | append (dict "s" $fstart "e" $total) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $cuts -}}
+    {{- $text := . -}}
+    {{- $out = "" -}}
+    {{- $pos := 0 -}}
+    {{- range $cuts -}}
+      {{- if gt .s $pos -}}
+        {{- $out = printf "%s%s" $out (substr $text $pos (sub .s $pos)) -}}
+      {{- end -}}
+      {{- $pos = .e -}}
+    {{- end -}}
+    {{- if lt $pos $total -}}
+      {{- $out = printf "%s%s" $out (substr $text $pos) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
