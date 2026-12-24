@@ -86,6 +86,30 @@ class TestDocument < Minitest::Test
     assert_includes doc.meta_line, "2020-03-16"
   end
 
+  def test_footer_names_the_license_of_the_page
+    write = lambda do |name, text|
+      path = File.join(@dir, name)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, text)
+      path
+    end
+    write.call("config.toml", "[params]\n  license = \"CC BY-NC-SA 4.0\"\n")
+    write.call("content/categories/research/_index.md", "---\ntitle: Research\nlicense: CC BY 4.0\n---\n")
+    write.call("content/categories/notes/_index.md", "---\ntitle: Notes\n---\n")
+    footer = lambda do |front_matter|
+      path = write.call("content/posts/a.md", "---\ntitle: A\n#{front_matter}\n---\n\nText.\n")
+      doc = PostPdf::Document.from_post(path, root: @dir)
+      doc.render_html(theme: "light", css_text: "")[%r{<div class="pdf-footer">.*?</div>}m]
+    end
+
+    assert_includes footer.call("categories: [notes]"),
+                    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>'
+    assert_includes footer.call("categories: [notes, Research]"),
+                    '<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'
+    assert_includes footer.call("categories: [Research]\nlicense: Mine & yours"), "<span>Mine &amp; yours</span>"
+    refute_match(/CC BY|<a /, footer.call("categories: [Research]\nlicense: false"))
+  end
+
   def test_skips_pdf_false_and_params_post_pdf_false
     path = write_post("d", "x", title: "D", pdf: false)
     assert_nil PostPdf::Document.from_post(path)

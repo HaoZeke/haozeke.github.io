@@ -130,6 +130,7 @@ module PostPdf
         "meta" => doc.meta_line,
         "url" => doc.url,
         "banner_note" => doc.banner_note.to_s,
+        "license" => doc.license,
         "body" => Fingerprint.string_sha256(canonicalize_html(doc.body_html) + doc.figure_css + doc.plot_filter),
         "assets" => asset_digests(doc.body_html),
         "css" => css_digest,

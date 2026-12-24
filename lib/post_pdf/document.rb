@@ -13,9 +13,9 @@ module PostPdf
   class Document
     SITE_LABEL = "rgoswami.me"
 
-    attr_reader :kind, :slug, :title, :meta_line, :url, :body_html, :banner_note
+    attr_reader :kind, :slug, :title, :meta_line, :url, :body_html, :banner_note, :license
 
-    def initialize(kind:, slug:, title:, meta_line:, url:, body_html:, banner_note: nil)
+    def initialize(kind:, slug:, title:, meta_line:, url:, body_html:, banner_note: nil, license: nil)
       @kind = kind.to_s
       @slug = slug.to_s
       @title = title.to_s
@@ -23,6 +23,7 @@ module PostPdf
       @url = url.to_s
       @body_html = body_html.to_s
       @banner_note = banner_note
+      @license = license
     end
 
     def self.from_post(path, base_url: "https://rgoswami.me", root: nil)
@@ -65,9 +66,28 @@ module PostPdf
           page_dir: File.dirname(abs_path),
           page_url: url
         ),
-        banner_note: banner
+        banner_note: banner,
+        license: license_for(meta, root: site_root)
       )
     end
+
+    # The license of a page is its own, or else that of one of its categories, or else that of the site, as in
+    # layouts/partials/license.html of the theme. "license: false" stands for a page without one.
+    def self.license_for(meta, root:)
+      return meta["license"] || nil if meta.key?("license")
+
+      Array(meta["categories"]).each do |name|
+        page = File.join(root, "content/categories", name.to_s.strip.downcase.gsub(/\s+/, "-"), "_index.md")
+        next unless File.file?(page)
+
+        category, = FrontMatter.parse(File.read(page, encoding: "UTF-8"))
+        return category["license"] || nil if category.key?("license")
+      end
+
+      config = File.join(root, "config.toml")
+      File.read(config, encoding: "UTF-8")[/^[ \t]*license[ \t]*=[ \t]*"([^"]+)"/, 1] if File.file?(config)
+    end
+    private_class_method :license_for
 
     def self.site_root_for(path)
       start_dir = File.expand_path(File.dirname(path))
@@ -355,6 +375,17 @@ module PostPdf
       end
     end
 
+    # The name of a license of Creative Commons says where its text is.
+    def license_html
+      return "" unless license
+
+      name = self.class.h(license)
+      terms, version = license.to_s.match(/\ACC (BY(?:-NC)?(?:-ND|-SA)?) (\d\.\d)\z/)&.captures
+      return "<span>#{name}</span>" unless terms
+
+      %(<span><a href="https://creativecommons.org/licenses/#{terms.downcase}/#{version}/">#{name}</a></span>)
+    end
+
     def render_html(theme:, css_text:)
       raise ArgumentError, "unknown theme #{theme}" unless THEMES.include?(theme.to_s)
 
@@ -389,6 +420,7 @@ module PostPdf
             #{body_html}
             <div class="pdf-footer">
               <span>#{self.class.h(url)}</span>
+              #{license_html}
               <span>template v#{TEMPLATE_VERSION}</span>
             </div>
           </article>
