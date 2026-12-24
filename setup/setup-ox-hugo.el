@@ -171,18 +171,22 @@ The Hugo bibliography partial reads that list and does not print it."
    ((or (null text) (null files)) text)
    ((string-match "\\`---\n\\(?:.*\n\\)*?cite_bib:" text) text)
    ((string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)\\(---\n\\)" text)
-    (let ((line (concat "cite_bib: ["
-                        (mapconcat (lambda (file) (format "%S" file))
-                                   files ", ")
-                        "]\n")))
-      (concat (substring text 0 (match-end 1))
+    ;; Read both positions now. A regexp that ran before the last use
+    ;; would replace the match data.
+    (let* ((fm-end (match-end 1))
+           (close-start (match-beginning 2))
+           (line (concat "cite_bib: ["
+                         (mapconcat (lambda (file) (format "%S" file))
+                                    files ", ")
+                         "]\n")))
+      (concat (substring text 0 fm-end)
               line
-              (substring text (match-beginning 2)))))
+              (substring text close-start))))
    (t text)))
 
 (defun rg-csl--yaml-scalar (raw)
   "Return the YAML scalar in RAW, without one pair of matching quotes."
-  (setq raw (string-trim raw))
+  (setq raw (save-match-data (string-trim raw)))
   (when (and (>= (length raw) 2)
              (or (and (eq (aref raw 0) ?\")
                       (eq (aref raw (1- (length raw))) ?\"))
@@ -195,7 +199,12 @@ The Hugo bibliography partial reads that list and does not print it."
   "Return the absolute CSL file for SPEC.
 SPEC is a style id such as \"apa\", a file name, or a path.
 Vendored styles win over the pinned checkout. A dependent style
-is followed to its parent. A missing id is an error."
+is followed to its parent. A missing id is an error.
+The caller's match data is kept, because advice calls this."
+  (save-match-data (rg-csl--resolve spec)))
+
+(defun rg-csl--resolve (spec)
+  "Return the absolute CSL file for SPEC. See `rg-csl-resolve'."
   (unless (and (stringp spec) (org-string-nw-p spec))
     (error "rg-csl: no style was named and the site default is unset"))
   (unless (and rg-csl-resolve-script (file-exists-p rg-csl-resolve-script))
@@ -242,13 +251,17 @@ Extra arguments are ignored so this can run before Pandoc."
   (let ((text (with-temp-buffer
                 (insert-file-contents file)
                 (buffer-string))))
-    (when (string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)---\n" text)
-      (let* ((fm (match-string 1 text))
-             (new (rg-csl--rewrite-front-matter fm)))
-        (unless (equal fm new)
-          (write-region (concat "---\n" new "---\n"
-                                (substring text (match-end 0)))
-                        nil file nil 'silent))))
+    (save-match-data
+      (when (string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)---\n" text)
+        ;; Read both values before the rewrite. It runs regexps of its
+        ;; own and so replaces the match data.
+        (let* ((fm (match-string 1 text))
+               (body-start (match-end 0))
+               (new (rg-csl--rewrite-front-matter fm)))
+          (unless (equal fm new)
+            (write-region (concat "---\n" new "---\n"
+                                  (substring text body-start))
+                          nil file nil 'silent)))))
     nil))
 
 (defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
@@ -259,8 +272,9 @@ after this filter returns, so that copy is updated too."
   (let ((out (funcall orig-fun body backend info))
         (files (haozeke-cite-bibliography-files info)))
     (when files
-      (setq org-hugo--fm (haozeke-insert-cite-bib org-hugo--fm files))
-      (setq out (haozeke-insert-cite-bib out files)))
+      (save-match-data
+        (setq org-hugo--fm (haozeke-insert-cite-bib org-hugo--fm files))
+        (setq out (haozeke-insert-cite-bib out files))))
     out))
 
 (let* ((setup-dir (file-name-directory load-file-name))
