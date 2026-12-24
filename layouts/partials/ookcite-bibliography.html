@@ -40,7 +40,7 @@
   {{- if and (strings.HasPrefix $path "content-org/biblio/") (strings.HasSuffix $path ".bib") (fileExists $path) -}}
     {{- $text := readFile $path -}}
     {{- range findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` $text -}}
-      {{- $entry := replaceRE `(?ms)^[ \t]*(file|annote|annotation)[ \t]*=\s*\{[^}]*\},?[ \t]*\r?\n` "" . -}}
+      {{- $entry := partial "ookcite-bib-omit.html" . -}}
       {{- with findRESubmatch `(?i)^@[a-zA-Z]+\{([^,\s]+),` $entry 1 -}}
         {{- $key := index . 0 1 -}}
         {{- if not ($localKey.Get $key) -}}

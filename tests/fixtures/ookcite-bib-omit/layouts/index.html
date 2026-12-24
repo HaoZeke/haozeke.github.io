@@ -1,0 +1,7 @@
+{{- range slice "fixture.bib" "fixture-crlf.bib" -}}
+@@FILE {{ . }}@@
+{{ range findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` (readFile .) -}}
+@@ENTRY@@
+{{ partial "ookcite-bib-omit.html" . | safeHTML }}
+{{ end -}}
+{{- end -}}

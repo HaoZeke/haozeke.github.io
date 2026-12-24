@@ -1,0 +1,90 @@
+{{- /* Return the BibTeX entry in . without its file, annote and annotation fields, whatever the value looks like: braces that nest, a quoted string with escaped quotes, a bare word or number, or parts joined by #. A field name is matched without regard to case, with any whitespace around the equals sign, and only as the whole name, so fileX and annotations stay. A value ends at its own comma or, for the last field, before the closing brace of the entry. A value that never ends is dropped to the end of the entry and leaves nothing of it in the page. */ -}}
+{{- $head := `(?im)^[ \t]*(?:file|annote|annotation)[ \t]*=` -}}
+{{- $out := . -}}
+{{- if findRE $head . 1 -}}
+  {{- $mark := "\uE000" -}}
+  {{- $parts := split (replaceRE $head $mark .) $mark -}}
+  {{- $out = index $parts 0 -}}
+  {{- range $part := after 1 $parts -}}
+    {{- $chars := split $part "" -}}
+    {{- $total := len $chars -}}
+    {{- $n := $total -}}
+    {{- $st := "pre" -}}
+    {{- $depth := 0 -}}
+    {{- $skip := false -}}
+    {{- range $i, $c := $chars -}}
+      {{- $ws := in " \t\r\n" $c -}}
+      {{- $end := -1 -}}
+      {{- if eq $st "pre" -}}
+        {{- if $ws -}}
+        {{- else if eq $c "{" -}}
+          {{- $st = "brace" -}}
+          {{- $depth = 1 -}}
+        {{- else if eq $c "\"" -}}
+          {{- $st = "quote" -}}
+          {{- $depth = 0 -}}
+        {{- else if eq $c "," -}}
+          {{- $st = "tail" -}}
+        {{- else if eq $c "}" -}}
+          {{- $end = $i -}}
+        {{- else -}}
+          {{- $st = "bare" -}}
+        {{- end -}}
+      {{- else if eq $st "brace" -}}
+        {{- if eq $c "{" -}}
+          {{- $depth = add $depth 1 -}}
+        {{- else if eq $c "}" -}}
+          {{- $depth = sub $depth 1 -}}
+          {{- if eq $depth 0 -}}
+            {{- $st = "post" -}}
+          {{- end -}}
+        {{- end -}}
+      {{- else if eq $st "quote" -}}
+        {{- if $skip -}}
+          {{- $skip = false -}}
+        {{- else if eq $c "\\" -}}
+          {{- $skip = true -}}
+        {{- else if eq $c "{" -}}
+          {{- $depth = add $depth 1 -}}
+        {{- else if and (eq $c "}") (gt $depth 0) -}}
+          {{- $depth = sub $depth 1 -}}
+        {{- else if and (eq $c "\"") (eq $depth 0) -}}
+          {{- $st = "post" -}}
+        {{- end -}}
+      {{- else if eq $st "bare" -}}
+        {{- if $ws -}}
+          {{- $st = "post" -}}
+        {{- else if eq $c "#" -}}
+          {{- $st = "pre" -}}
+        {{- else if eq $c "," -}}
+          {{- $st = "tail" -}}
+        {{- else if eq $c "}" -}}
+          {{- $end = $i -}}
+        {{- end -}}
+      {{- else if eq $st "post" -}}
+        {{- if $ws -}}
+        {{- else if eq $c "#" -}}
+          {{- $st = "pre" -}}
+        {{- else if eq $c "," -}}
+          {{- $st = "tail" -}}
+        {{- else -}}
+          {{- $end = $i -}}
+        {{- end -}}
+      {{- else -}}
+        {{- if eq $c "\n" -}}
+          {{- $end = add $i 1 -}}
+        {{- else if not (in " \t\r" $c) -}}
+          {{- $end = $i -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if ge $end 0 -}}
+        {{- $n = $end -}}
+        {{- break -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if lt $n $total -}}
+      {{- $out = printf "%s%s" $out (substr $part $n) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- return $out -}}
