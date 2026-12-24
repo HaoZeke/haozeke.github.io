@@ -131,12 +131,12 @@ module PostPdf
       html
     end
 
+    # Markdown takes the backslash from in front of a punctuation mark, so ox-hugo writes \\% for \%
+    # and \\\\ for the end of a row. One pass from left to right gives the TeX back, as on the pages
+    # of the site. Between \( and \) with a single backslash only the marks of emphasis are quoted.
     def normalize_tex(tex)
-      tex.gsub(/\\([_*^])/) { Regexp.last_match(1) }
-         .gsub(/\\{4}/) { "\\\\" }
-         .sub(/\A\\{2}(?=[(\[])/) { "\\" }
-         .sub(/\\{2}(?=[)\]]\z)/) { "\\" }
-         .gsub(/\\{2}(?=[,!;:{}\|])/) { "\\" }
+      quoted = tex.match?(/\A\\[(\[]/) ? /\\([_*^])/ : /\\([!-\/:-@\[-`{-~])/
+      tex.gsub(quoted) { Regexp.last_match(1) }
     end
 
     # Expand {{< figure src="..." caption="..." >}} into HTML figures outside code.

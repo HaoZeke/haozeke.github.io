@@ -371,6 +371,18 @@ class TestMarkdown < Minitest::Test
     assert_includes html, '\[x^2 \in \{a, b\} \| y\]'
   end
 
+  # TeX reads two backslashes and a percent sign as a new row and a comment.
+  def test_signs_that_tex_quotes_stay_in_the_formula
+    html = PostPdf::Markdown.to_html(<<~'MARKDOWN')
+      Heads \\(70\\%\\) of the time, \\(5\\$ \\# 2\\) and \\(a \\& b\\)
+
+      \\[\begin{pmatrix} a \\\ b \\\\
+      c \end{pmatrix}\\]
+    MARKDOWN
+    assert_includes html, 'Heads \(70\%\) of the time, \(5\$ \# 2\) and \(a \&amp; b\)'
+    assert_includes html, "\\[\\begin{pmatrix} a \\\\ b \\\\\nc \\end{pmatrix}\\]"
+  end
+
   def test_code_in_a_tex_tutorial_is_literal
     md = <<~'MARKDOWN'
       Use `\(a\_i\)` in the paragraph.
