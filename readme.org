@@ -68,6 +68,8 @@ Feed readers get a new article at once from the hub that the feeds name:
 #+begin_src bash
 pixi run notify-hub  # tells the hub which feeds in public/ have changed, as CI does after a deployment
 #+end_src
+The blog can have accounts of its own on Mastodon and Bluesky. [[https://fed.brid.gy/][Bridgy Fed]] makes them out of the feed.
+[[file:functions/.well-known/webfinger.ts][A function]] on Cloudflare Pages sends those who ask for ~@rgoswami.me@rgoswami.me~ there, and [[file:static/.well-known/webfinger][a file]] answers for the account on mathstodon.xyz.
 
 For a production build matching CI:
 #+begin_src bash
@@ -114,10 +116,10 @@ Every check below mirrors [[file:.github/workflows/site_builder.yml][.github/wor
    pixi run check-packages
    #+end_src
 
-5. Unit tests of the site checker, which is part of the theme:
+5. Unit tests of the site checker, which is part of the theme, and of the answers for WebFinger:
    #+begin_src bash
    pixi run test-js
-   # npm test (node --test themes/hello-friend-ng-hz/scripts/check-site.test.ts)
+   # npm test (node --test themes/hello-friend-ng-hz/scripts/check-site.test.ts tests/webfinger.test.ts)
    #+end_src
 
 6. Rendered HTML, links, files, the content security policy in [[file:static/_headers][static/_headers]], series order, bylines, math, search index, and RSS and JSON feeds (no live server required):
