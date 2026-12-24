@@ -166,7 +166,9 @@ global file after the post's own list."
 
 (defun haozeke-insert-cite-bib (text files)
   "Return TEXT with cite_bib set to FILES when the front matter lacks it.
-The Hugo bibliography partial reads that list and does not print it."
+The Hugo bibliography partial reads that list and does not print it.
+The caller's match data is kept."
+  (save-match-data
   (cond
    ((or (null text) (null files)) text)
    ((string-match "\\`---\n\\(?:.*\n\\)*?cite_bib:" text) text)
@@ -182,7 +184,7 @@ The Hugo bibliography partial reads that list and does not print it."
       (concat (substring text 0 fm-end)
               line
               (substring text close-start))))
-   (t text)))
+   (t text))))
 
 (defun rg-csl--yaml-scalar (raw)
   "Return the YAML scalar in RAW, without one pair of matching quotes."
