@@ -23,10 +23,16 @@ See setup/setup-ox-hugo.el.
 The site-wide default citation style is ~ieee-full-names.csl~, the file
 named by ~rg-default-csl-style~ in that file.
 It is numeric and prints given names in full.
-~chicago-author-date-full-names.csl~ and ~ieee.csl~ stay vendored for a
-per-post override on either route.
-An Org post sets ~#+cite_export: ookcite style.csl~.
-A Pandoc post sets a ~csl~ key in its front matter.
+A post on either route may name a style id from the pinned checkout of
+https://github.com/citation-style-language/styles.
+The pin is ~setup/csl-styles.pin~ and ~scripts/fetch-csl-styles.sh~
+checks that commit out once.
+A file in ~content-org/biblio/csl/~ with the same id is used first.
+An Org post sets ~#+cite_export: ookcite apa~.
+A Pandoc post sets ~csl: apa~ in its front matter.
+A missing id stops the export.
+~chicago-author-date-full-names.csl~ and ~ieee.csl~ stay vendored, so a
+post can still name those files.
 
 To update, copy the two files from a ookcite.el checkout, change the sums above,
 and rebuild. Remove this directory when ookcite.el is on MELPA and the setup

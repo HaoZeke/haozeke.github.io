@@ -81,10 +81,18 @@
 ;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
 ;; MELPA.
 (use-package citeproc)
-;; Site default: change this variable. It names ieee-full-names.csl (numeric, full given names).
-;; Per post, either route: chicago-author-date-full-names.csl or ieee.csl, via #+cite_export: ookcite style.csl or a csl key in Pandoc front matter.
+;; Site default: change this variable. It names ieee-full-names.csl
+;; (numeric, full given names) in content-org/biblio/csl/.
+;; A post on either route may name a style id. Org uses
+;; #+cite_export: ookcite apa. Pandoc uses csl: apa in front matter.
+;; A vendored file with that id wins. Otherwise the id is read from the
+;; pinned styles checkout (setup/csl-styles.pin). A missing id stops
+;; the export. chicago-author-date-full-names.csl and ieee.csl stay
+;; vendored for a per-post override.
 (defvar rg-default-csl-style "ieee-full-names.csl"
   "File name, in content-org/biblio/csl/, of the default CSL style.")
+(defvar rg-csl-resolve-script nil
+  "Absolute path of setup/resolve-csl.py. The setup below sets it.")
 
 (defvar haozeke-site-root nil
   "Hugo project directory. The setup below sets it when Emacs loads.")
@@ -172,6 +180,77 @@ The Hugo bibliography partial reads that list and does not print it."
               (substring text (match-beginning 2)))))
    (t text)))
 
+(defun rg-csl--yaml-scalar (raw)
+  "Return the YAML scalar in RAW, without one pair of matching quotes."
+  (setq raw (string-trim raw))
+  (when (and (>= (length raw) 2)
+             (or (and (eq (aref raw 0) ?\")
+                      (eq (aref raw (1- (length raw))) ?\"))
+                 (and (eq (aref raw 0) ?')
+                      (eq (aref raw (1- (length raw))) ?'))))
+    (setq raw (substring raw 1 -1)))
+  raw)
+
+(defun rg-csl-resolve (spec)
+  "Return the absolute CSL file for SPEC.
+SPEC is a style id such as \"apa\", a file name, or a path.
+Vendored styles win over the pinned checkout. A dependent style
+is followed to its parent. A missing id is an error."
+  (unless (and (stringp spec) (org-string-nw-p spec))
+    (error "rg-csl: no style was named and the site default is unset"))
+  (unless (and rg-csl-resolve-script (file-exists-p rg-csl-resolve-script))
+    (error "rg-csl: resolver is missing: %s" rg-csl-resolve-script))
+  (let ((python (or (executable-find "python3")
+                    (error "rg-csl: python3 is not on PATH")))
+        (out (generate-new-buffer " *rg-csl-out*")))
+    (unwind-protect
+        (let ((code (call-process python nil (list out t) nil
+                                  rg-csl-resolve-script spec)))
+          (with-current-buffer out
+            (unless (eq code 0)
+              (error "%s" (string-trim (buffer-string))))
+            (let ((path (string-trim (buffer-string))))
+              (unless (file-exists-p path)
+                (error "rg-csl: resolved style is not a file: %s" path))
+              (message "rg-csl: %s -> %s" spec path)
+              path)))
+      (kill-buffer out))))
+
+(defun rg-csl-oc-style-file (info)
+  "Resolve the Org citation style for INFO, including a bare style id.
+The site default is used when the post names no style."
+  (rg-csl-resolve
+   (or (org-cite-bibliography-style info) haozeke-default-csl-file)))
+
+(defun rg-csl--rewrite-front-matter (fm)
+  "Resolve csl and citation-style values in front matter FM."
+  (dolist (key '("csl" "citation-style"))
+    (let ((re (format "^%s:[ \t]*\\(.*\\)\n" key))
+          (start 0))
+      (while (string-match re fm start)
+        (let* ((beg (match-beginning 0))
+               (end (match-end 0))
+               (spec (rg-csl--yaml-scalar (match-string 1 fm)))
+               (line (format "%s: %S\n" key (rg-csl-resolve spec))))
+          (setq fm (concat (substring fm 0 beg) line (substring fm end)))
+          (setq start (+ beg (length line)))))))
+  fm)
+
+(defun rg-csl-rewrite-pandoc-file (file &rest _ignore)
+  "Rewrite style ids in the YAML front matter of FILE to local paths.
+Extra arguments are ignored so this can run before Pandoc."
+  (let ((text (with-temp-buffer
+                (insert-file-contents file)
+                (buffer-string))))
+    (when (string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)---\n" text)
+      (let* ((fm (match-string 1 text))
+             (new (rg-csl--rewrite-front-matter fm)))
+        (unless (equal fm new)
+          (write-region (concat "---\n" new "---\n"
+                                (substring text (match-end 0)))
+                        nil file nil 'silent))))
+    nil))
+
 (defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
   "Record the bibliography files this post exported.
 ORIG-FUN is `org-hugo-body-filter'. BODY, BACKEND and INFO are
@@ -191,6 +270,8 @@ after this filter returns, so that copy is updated too."
                      (expand-file-name "../content-org/biblio/csl/"
                                        setup-dir))))
   (setq haozeke-site-root (expand-file-name ".." setup-dir))
+  (setq rg-csl-resolve-script
+        (expand-file-name "resolve-csl.py" setup-dir))
   (setq haozeke-default-csl-file default-csl)
   (setq haozeke-default-csl-pandoc-args
         (list (concat "--lua-filter="
@@ -213,7 +294,8 @@ after this filter returns, so that copy is updated too."
       (error "oc-csl has no default style to replace"))
     (setq org-cite-csl--fallback-style-file haozeke-default-csl-file)
     (setq org-cite-csl-styles-dir
-          (file-name-directory haozeke-default-csl-file)))
+          (file-name-directory haozeke-default-csl-file))
+    (advice-add 'org-cite-csl--style-file :override #'rg-csl-oc-style-file))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
   ;; into csl unless the post has one, before --citeproc reads it.
   ;; The paths are stored above. This form runs after the let ends, when
@@ -228,7 +310,9 @@ after this filter returns, so that copy is updated too."
               (append (seq-take-while (lambda (x) (not (equal x "--citeproc")))
                                       args)
                       new
-                      (member "--citeproc" args))))))
+                      (member "--citeproc" args)))))
+    (advice-add 'org-hugo-pandoc-cite--run-pandoc :before
+                #'rg-csl-rewrite-pandoc-file))
   (advice-add 'org-hugo-body-filter :around #'haozeke-add-cite-bib-front-matter))
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets

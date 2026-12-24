@@ -10,6 +10,9 @@ if [ "$#" -lt 2 ]; then
     exit 2
 fi
 
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+sh "$root/scripts/fetch-csl-styles.sh"
+
 export OX_HUGO_INPUT_FILE="$1"
 export OX_HUGO_SETUP_DIR="$2"
 export OX_HUGO_TMP_DIR="${3:-}"

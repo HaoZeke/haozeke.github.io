@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Resolve a CSL style id to a local file.
+
+Vendored styles in content-org/biblio/csl win. Any other id is read from
+the pinned checkout at setup/.csl-styles. A dependent style, one whose
+link rel is independent-parent, is followed to that parent in the same
+trees. Nothing is downloaded. A missing id exits non-zero.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VENDORED = ROOT / "content-org" / "biblio" / "csl"
+PIN_FILE = ROOT / "setup" / "csl-styles.pin"
+PINNED = ROOT / "setup" / ".csl-styles"
+PARENT_LINK = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
+REL_PARENT = re.compile(
+    r"""rel\s*=\s*['"]independent-parent['"]""", re.IGNORECASE
+)
+HREF = re.compile(r"""href\s*=\s*['"]([^'"]+)['"]""", re.IGNORECASE)
+
+
+def die(message):
+    print(f"rg-csl: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def read_pin():
+    if not PIN_FILE.is_file():
+        die(f"pin file is missing: {PIN_FILE}")
+    line = ""
+    for raw in PIN_FILE.read_text(encoding="utf-8").splitlines():
+        word = raw.split()
+        if word and not word[0].startswith("#"):
+            line = word[0]
+            break
+    if not re.fullmatch(r"[0-9a-f]{40}", line or ""):
+        die(f"pin file does not name a 40-character commit: {PIN_FILE}")
+    return line
+
+
+def pinned_root():
+    pin = read_pin()
+    if not PINNED.is_dir():
+        die(
+            "pinned styles are not checked out at "
+            f"{PINNED} (pin {pin}). Run scripts/fetch-csl-styles.sh"
+        )
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(PINNED), "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        die(f"pinned checkout {PINNED} has no commit. Run scripts/fetch-csl-styles.sh")
+    if head != pin:
+        die(
+            f"pinned checkout {PINNED} is {head}, not {pin}. "
+            "Run scripts/fetch-csl-styles.sh"
+        )
+    return PINNED
+
+
+def style_token(spec):
+    tail = spec.rstrip("/").split("/")[-1]
+    if tail.endswith(".csl"):
+        tail = tail[: -len(".csl")]
+    if not tail or "/" in tail or "\\" in tail:
+        die(f"style id is empty in {spec!r}")
+    return tail
+
+
+def parent_href(path):
+    text = path.read_text(encoding="utf-8")
+    for match in PARENT_LINK.finditer(text):
+        tag = match.group(0)
+        if REL_PARENT.search(tag):
+            href = HREF.search(tag)
+            if href is None:
+                die(f"dependent style has no parent href: {path}")
+            return href.group(1)
+    return None
+
+
+def lookup_id(token, seen):
+    vendored = VENDORED / f"{token}.csl"
+    if vendored.is_file():
+        return unwrap(vendored, seen)
+    root = pinned_root()
+    for path in (root / f"{token}.csl", root / "dependent" / f"{token}.csl"):
+        if path.is_file():
+            return unwrap(path, seen)
+    die(
+        f"no style for id {token!r}. "
+        f"Looked in {VENDORED} and in {root} (including dependent/). "
+        f"Pin {read_pin()}."
+    )
+
+
+def unwrap(path, seen):
+    path = path.resolve()
+    if path in seen:
+        die(f"style parent cycle at {path}")
+    seen.add(path)
+    href = parent_href(path)
+    if href is None:
+        return path
+    if href.startswith(("http://", "https://")):
+        return lookup_id(style_token(href), seen)
+    relative = (path.parent / href).resolve()
+    if relative.is_file():
+        return unwrap(relative, seen)
+    return lookup_id(style_token(href), seen)
+
+
+def existing_file(spec):
+    candidates = []
+    if spec.startswith("/"):
+        candidates.append(Path(spec))
+    else:
+        candidates.append(ROOT / "content-org" / spec)
+        candidates.append(ROOT / spec)
+        candidates.append(Path(spec))
+    for candidate in candidates:
+        if candidate.is_file():
+            return unwrap(candidate, set())
+    return None
+
+
+def resolve(spec):
+    spec = spec.strip().strip('"').strip("'")
+    if not spec:
+        die("style id is empty")
+    if spec.startswith(("http://", "https://")):
+        return lookup_id(style_token(spec), set())
+    found = existing_file(spec)
+    if found is not None:
+        return found
+    if "/" in spec or spec.startswith("."):
+        die(f"style file not found: {spec}")
+    token = spec[:-4] if spec.endswith(".csl") else spec
+    return lookup_id(token, set())
+
+
+def main():
+    if len(sys.argv) != 2:
+        die("usage: resolve-csl.py STYLE-ID")
+    print(resolve(sys.argv[1]))
+
+
+if __name__ == "__main__":
+    main()
