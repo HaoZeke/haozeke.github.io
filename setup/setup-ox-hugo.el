@@ -81,13 +81,7 @@
 ;; named in setup/vendor/ookcite/README.org; drop them once ookcite.el is on
 ;; MELPA.
 (use-package citeproc)
-;; The default CSL style, one setting for both citation routes: the file
-;; name of a style in content-org/biblio/csl/. To switch the whole site,
-;; change this one line. A post can still name its own style with
-;; #+cite_export: ookcite STYLE.csl (Org route) or :csl STYLE in its front
-;; matter (Pandoc route).
-;; The current style is Chicago author-date with every author named in
-;; full, instead of a repeated-author dash.
+;; Switch the site style by changing this variable; a post can still override with #+cite_export: ookcite style.csl.
 (defvar rg-default-csl-style "chicago-author-date-full-names.csl"
   "File name, in content-org/biblio/csl/, of the default CSL style.")
 
@@ -216,7 +210,9 @@ after this filter returns, so that copy is updated too."
   (with-eval-after-load 'oc-csl
     (unless (boundp 'org-cite-csl--fallback-style-file)
       (error "oc-csl has no default style to replace"))
-    (setq org-cite-csl--fallback-style-file haozeke-default-csl-file))
+    (setq org-cite-csl--fallback-style-file haozeke-default-csl-file)
+    (setq org-cite-csl-styles-dir
+          (file-name-directory haozeke-default-csl-file)))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
   ;; into csl unless the post has one, before --citeproc reads it.
   ;; The paths are stored above. This form runs after the let ends, when
