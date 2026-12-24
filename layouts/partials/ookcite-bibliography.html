@@ -12,8 +12,8 @@
     {{- range $entry := $entries -}}
       {{- with findRESubmatch `(?im)^ +doi = \{(10(?:\.\d+)?/[^{}\s]+)\},?\r?$` $entry 1 -}}
         {{- $doi := lower (index . 0 1) -}}
-        {{- /* The public export can contain long abstracts and service metadata. A file, annote, or annotation field is left out here as it is for a local entry. */ -}}
-        {{- $bib := partial "ookcite-bib-omit.html" (replaceRE `(?m)^  (abstract|affiliation|cited_by_count|user_fields|oo_\w+) = .*\n` "" $entry) -}}
+        {{- /* The public export can contain long abstracts and service metadata. A file, annote, or annotation field is left out when the entry is published, below. */ -}}
+        {{- $bib := replaceRE `(?m)^  (abstract|affiliation|cited_by_count|user_fields|oo_\w+) = .*\n` "" $entry -}}
         {{- if $records.Get $doi -}}
           {{- $records.Set $doi "ambiguous" -}}
         {{- else -}}
@@ -25,8 +25,6 @@
   {{- end -}}
   {{- if not $count }}{{ warnf "No public BibTeX for %s. Using the bibliography files this post cites." $.RelPermalink }}{{ end -}}
 {{- end -}}
-{{- $localKey := newScratch -}}
-{{- $localDoi := newScratch -}}
 {{- $bibFiles := slice -}}
 {{- with .Params.cite_bib -}}
   {{- if reflect.IsSlice . -}}
@@ -35,25 +33,12 @@
     {{- $bibFiles = slice . -}}
   {{- end -}}
 {{- end -}}
+{{- /* The entries of each file come from one cached index per file, whatever the page. */ -}}
+{{- $indexes := slice -}}
 {{- range $path := $bibFiles -}}
   {{- $path = printf "%s" $path -}}
   {{- if and (strings.HasPrefix $path "content-org/biblio/") (strings.HasSuffix $path ".bib") (fileExists $path) -}}
-    {{- $text := readFile $path -}}
-    {{- range findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` $text -}}
-      {{- $entry := partial "ookcite-bib-omit.html" . -}}
-      {{- with findRESubmatch `(?i)^@[a-zA-Z]+\{([^,\s]+),` $entry 1 -}}
-        {{- $key := index . 0 1 -}}
-        {{- if not ($localKey.Get $key) -}}
-          {{- $localKey.Set $key $entry -}}
-        {{- end -}}
-      {{- end -}}
-      {{- with findRESubmatch `(?im)^[ \t]*doi = \{([^{}\s]+)\},?\s*$` $entry 1 -}}
-        {{- $doi := lower (index . 0 1) -}}
-        {{- if not ($localDoi.Get $doi) -}}
-          {{- $localDoi.Set $doi $entry -}}
-        {{- end -}}
-      {{- end -}}
-    {{- end -}}
+    {{- $indexes = $indexes | append (partialCached "ookcite-bib-index.html" $path $path) -}}
   {{- end -}}
 {{- end -}}
 {{- /* An IEEE entry wraps the number and the text in two inner divs. Consume those before the entry's own close, so the button follows the text. */ -}}
@@ -73,15 +58,25 @@
   {{- else if $remote -}}
     {{- $bib = $remote -}}
   {{- else -}}
-    {{- with $localKey.Get $key -}}
-      {{- $bib = . -}}
-    {{- else -}}
-      {{- with $localDoi.Get $doi -}}
-        {{- $bib = . -}}
+    {{- range $index := $indexes -}}
+      {{- if not $bib -}}
+        {{- with $index.key.Get $key -}}
+          {{- $bib = . -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if and (not $bib) $doi -}}
+      {{- range $index := $indexes -}}
+        {{- if not $bib -}}
+          {{- with $index.doi.Get $doi -}}
+            {{- $bib = . -}}
+          {{- end -}}
+        {{- end -}}
       {{- end -}}
     {{- end -}}
   {{- end -}}
   {{- if $bib -}}
+    {{- $bib = partial "ookcite-bib-omit.html" $bib -}}
     {{- $label := $doi -}}
     {{- if not $label }}{{ $label = $key }}{{ end -}}
     {{- $copy := partial "ookcite-copy.html" (dict "id" (index $piece 2) "bib" $bib "label" $label) -}}
