@@ -169,22 +169,22 @@ global file after the post's own list."
 The Hugo bibliography partial reads that list and does not print it.
 The caller's match data is kept."
   (save-match-data
-  (cond
-   ((or (null text) (null files)) text)
-   ((string-match "\\`---\n\\(?:.*\n\\)*?cite_bib:" text) text)
-   ((string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)\\(---\n\\)" text)
-    ;; Read both positions now. A regexp that ran before the last use
-    ;; would replace the match data.
-    (let* ((fm-end (match-end 1))
-           (close-start (match-beginning 2))
-           (line (concat "cite_bib: ["
-                         (mapconcat (lambda (file) (format "%S" file))
-                                    files ", ")
-                         "]\n")))
-      (concat (substring text 0 fm-end)
-              line
-              (substring text close-start))))
-   (t text))))
+    (cond
+     ((or (null text) (null files)) text)
+     ((string-match "\\`---\n\\(?:.*\n\\)*?cite_bib:" text) text)
+     ((string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)\\(---\n\\)" text)
+      ;; Read both positions now. A regexp that ran before the last use
+      ;; would replace the match data.
+      (let* ((fm-end (match-end 1))
+             (close-start (match-beginning 2))
+             (line (concat "cite_bib: ["
+                           (mapconcat (lambda (file) (format "%S" file))
+                                      files ", ")
+                           "]\n")))
+        (concat (substring text 0 fm-end)
+                line
+                (substring text close-start))))
+     (t text))))
 
 (defun rg-csl--yaml-scalar (raw)
   "Return the YAML scalar in RAW, without one pair of matching quotes."
