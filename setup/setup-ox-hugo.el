@@ -90,12 +90,119 @@
 ;; full, instead of a repeated-author dash.
 (defvar rg-default-csl-style "chicago-author-date-full-names.csl"
   "File name, in content-org/biblio/csl/, of the default CSL style.")
+
+(defvar haozeke-site-root nil
+  "Hugo project directory. The setup below sets it when Emacs loads.")
+
+(defvar haozeke-default-csl-file nil
+  "Absolute path of the default CSL style. The setup below sets it.")
+
+(defvar haozeke-default-csl-pandoc-args nil
+  "Pandoc arguments that install the default CSL style before citeproc.")
+
+(defun haozeke--bibliography-names (value)
+  "Return bibliography file names from VALUE.
+VALUE is a string, a list of strings, or nil. During export,
+org-cite replaces the bibliography keyword with that list. A
+string may name several files separated by commas or newlines."
+  (cond
+   ((stringp value)
+    (delq nil
+          (mapcar (lambda (item)
+                    (org-string-nw-p (org-trim item)))
+                  (split-string value "[,\n]+" t))))
+   ((listp value)
+    (delq nil
+          (mapcar (lambda (item)
+                    (and (stringp item) (org-string-nw-p (org-trim item))))
+                  value)))
+   (t nil)))
+
+(defun haozeke-cite-bibliography-files (info)
+  "Return site-root relative bibliography files this post's export reads.
+INFO is the ox-hugo export state. A post property wins, which is
+how the Pandoc route chooses its files. Otherwise INFO's
+bibliography value is used, and a Pandoc post drops the global
+bibliography that org-cite appended. Org-cite posts keep that
+global file after the post's own list."
+  (let* ((prop (ignore-errors
+                 (org-string-nw-p
+                  (org-entry-get nil "EXPORT_BIBLIOGRAPHY" :inherit))))
+         (named (haozeke--bibliography-names
+                 (or prop (plist-get info :bibliography))))
+         (org-dir (expand-file-name "content-org" haozeke-site-root))
+         (normalize
+          (lambda (file)
+            (let* ((abs (if (file-name-absolute-p file)
+                            (expand-file-name file)
+                          (expand-file-name file org-dir)))
+                   (rel (file-relative-name abs haozeke-site-root)))
+              (and (file-exists-p abs)
+                   (not (string-prefix-p ".." rel))
+                   (string-prefix-p "content-org/biblio/" rel)
+                   (string-suffix-p ".bib" rel)
+                   rel))))
+         (pandoc (and (fboundp 'org-hugo--pandoc-citations-enabled-p)
+                      (org-hugo--pandoc-citations-enabled-p info)))
+         (global-abs (mapcar #'expand-file-name
+                             (or org-cite-global-bibliography '())))
+         (local (if (and pandoc (not prop))
+                    (delq nil
+                          (mapcar (lambda (file)
+                                    (unless (and (file-name-absolute-p file)
+                                                 (member (expand-file-name file)
+                                                         global-abs))
+                                      file))
+                                  named))
+                  named))
+         (files (mapcar normalize local)))
+    (unless pandoc
+      (setq files (append files
+                          (mapcar normalize org-cite-global-bibliography))))
+    (delq nil (delete-dups files))))
+
+(defun haozeke-insert-cite-bib (text files)
+  "Return TEXT with cite_bib set to FILES when the front matter lacks it.
+The Hugo bibliography partial reads that list and does not print it."
+  (cond
+   ((or (null text) (null files)) text)
+   ((string-match "\\`---\n\\(?:.*\n\\)*?cite_bib:" text) text)
+   ((string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)\\(---\n\\)" text)
+    (let ((line (concat "cite_bib: ["
+                        (mapconcat (lambda (file) (format "%S" file))
+                                   files ", ")
+                        "]\n")))
+      (concat (substring text 0 (match-end 1))
+              line
+              (substring text (match-beginning 2)))))
+   (t text)))
+
+(defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
+  "Record the bibliography files this post exported.
+ORIG-FUN is `org-hugo-body-filter'. BODY, BACKEND and INFO are
+its arguments. Pandoc posts are rewritten from `org-hugo--fm'
+after this filter returns, so that copy is updated too."
+  (let ((out (funcall orig-fun body backend info))
+        (files (haozeke-cite-bibliography-files info)))
+    (when files
+      (setq org-hugo--fm (haozeke-insert-cite-bib org-hugo--fm files))
+      (setq out (haozeke-insert-cite-bib out files)))
+    out))
+
 (let* ((setup-dir (file-name-directory load-file-name))
        (vendor-ookcite (expand-file-name "vendor/ookcite" setup-dir))
        (default-csl (expand-file-name
                      rg-default-csl-style
                      (expand-file-name "../content-org/biblio/csl/"
                                        setup-dir))))
+  (setq haozeke-site-root (expand-file-name ".." setup-dir))
+  (setq haozeke-default-csl-file default-csl)
+  (setq haozeke-default-csl-pandoc-args
+        (list (concat "--lua-filter="
+                      (expand-file-name "default-csl.lua" setup-dir))
+              (concat "--metadata=default-csl:" default-csl)))
+  (unless (file-exists-p default-csl)
+    (error "Missing CSL style %s" default-csl))
   ;; Org posts cite from the author's own bibliography as well as the file
   ;; named by #+bibliography:, which the Pandoc route reads on its own.
   (setq org-cite-global-bibliography
@@ -109,13 +216,13 @@
   (with-eval-after-load 'oc-csl
     (unless (boundp 'org-cite-csl--fallback-style-file)
       (error "oc-csl has no default style to replace"))
-    (setq org-cite-csl--fallback-style-file default-csl))
+    (setq org-cite-csl--fallback-style-file haozeke-default-csl-file))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
   ;; into csl unless the post has one, before --citeproc reads it.
+  ;; The paths are stored above. This form runs after the let ends, when
+  ;; ox-hugo first loads the Pandoc library.
   (with-eval-after-load 'ox-hugo-pandoc-cite
-    (let ((new (list (concat "--lua-filter="
-                             (expand-file-name "default-csl.lua" setup-dir))
-                     (concat "--metadata=default-csl:" default-csl)))
+    (let ((new haozeke-default-csl-pandoc-args)
           (args org-hugo-pandoc-cite-pandoc-args-list))
       (unless (member (car new) args)
         (unless (member "--citeproc" args)
@@ -124,7 +231,8 @@
               (append (seq-take-while (lambda (x) (not (equal x "--citeproc")))
                                       args)
                       new
-                      (member "--citeproc" args)))))))
+                      (member "--citeproc" args))))))
+  (advice-add 'org-hugo-body-filter :around #'haozeke-add-cite-bib-front-matter))
 ;; Pandoc writes a table with long rows in a form that only Pandoc reads, unless
 ;; pipe tables are the only ones that it may write.  It also escapes the brackets
 ;; of links to other posts, and ox-hugo only finds those that are on one line.
