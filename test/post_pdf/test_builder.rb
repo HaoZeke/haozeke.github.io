@@ -157,6 +157,30 @@ class TestBuilder < Minitest::Test
     assert_includes r.skipped, "write-access"
   end
 
+  def test_a_new_version_of_mathjax_changes_only_posts_with_formulas
+    File.write(File.join(@root, "content/posts/beta.md"), <<~'MD')
+      ---
+      title: "Beta"
+      date: "2021-02-01"
+      draft: false
+      ---
+
+      Let \\(x\\) be given.
+    MD
+    with_mathjax("4.0.0") { builder.run }
+    r = with_mathjax("4.0.1") { builder.run }
+    assert_empty r.errors
+    assert_equal ["beta"], r.built
+  end
+
+  def with_mathjax(version)
+    original = PostPdf::MathJax.method(:version)
+    PostPdf::MathJax.define_singleton_method(:version) { version }
+    yield
+  ensure
+    PostPdf::MathJax.define_singleton_method(:version, original)
+  end
+
   def test_force_rebuilds_all
     builder.run
     r = builder(force: true).run

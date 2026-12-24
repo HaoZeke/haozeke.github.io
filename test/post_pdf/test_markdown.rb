@@ -543,27 +543,4 @@ class TestMarkdown < Minitest::Test
     assert PostPdf::MathJax.needed?("<p>Inline \\(E = mc^2\\) here.</p>")
     assert PostPdf::MathJax.needed?("<p>Display $$a + b$$ here.</p>")
   end
-
-  def test_mathjax_head_tags_pins_version_and_sri_and_supports_override
-    tags = PostPdf::MathJax.head_tags
-    assert_includes tags, PostPdf::MathJax::CDN
-    assert_includes tags, "mathjax@3.2.2"
-    assert_includes tags, %(integrity="#{PostPdf::MathJax::SRI}")
-    assert_includes tags, 'crossorigin="anonymous"'
-    assert_includes tags, 'referrerpolicy="no-referrer"'
-    refute_includes tags, "['$', '$']"
-
-    dollar_tags = PostPdf::MathJax.head_tags(inline_dollar: true)
-    assert_includes dollar_tags, "['$', '$']"
-
-    orig = ENV["POST_PDF_MATHJAX_SRC"]
-    begin
-      ENV["POST_PDF_MATHJAX_SRC"] = "/vendor/mathjax/tex-svg-full.js"
-      custom_tags = PostPdf::MathJax.head_tags
-      assert_includes custom_tags, 'src="/vendor/mathjax/tex-svg-full.js"'
-      refute_includes custom_tags, "integrity="
-    ensure
-      orig.nil? ? ENV.delete("POST_PDF_MATHJAX_SRC") : ENV["POST_PDF_MATHJAX_SRC"] = orig
-    end
-  end
 end

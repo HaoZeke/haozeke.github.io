@@ -119,11 +119,8 @@ module PostPdf
     def digest_for(doc, css_digest, fonts_digest: nil)
       fonts_hash = fonts_digest.nil? ? compute_fonts_digest : fonts_digest
       math_part = if doc.kind == "post" && MathJax.needed?(doc.body_html)
-                    {
-                      "src" => MathJax.script_src,
-                      "sri" => MathJax.script_sri,
-                      "inline_dollar" => MathJax.inline_dollar?(doc.body_html)
-                    }
+                    tags = MathJax.head_tags(inline_dollar: MathJax.inline_dollar?(doc.body_html))
+                    { "version" => MathJax.version, "tags" => canonicalize_html(tags) }
                   end
 
       Fingerprint.document_digest(

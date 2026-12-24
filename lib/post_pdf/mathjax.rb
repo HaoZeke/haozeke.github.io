@@ -1,65 +1,57 @@
 # frozen_string_literal: true
 
-require "cgi"
+require "json"
+require_relative "chromium"
 
 module PostPdf
-  # MathJax 3 (SVG) for chromium print. Typesets \( \), \[\], $, $$.
+  # MathJax draws the formulas as SVG before Chromium prints. Its files are in node_modules, so the
+  # build asks no other host for them.
   module MathJax
     module_function
 
-    CDN = "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg-full.js"
-    SRI = "sha384-4kE/rQ11E8xT9QgrCBTyvenkuPfQo8rXYQvJZuMgxyPOoUfpatjQPlgdv6V5yhUK"
+    PACKAGES = File.expand_path("../../node_modules", __dir__)
 
     # Single-$ inline math matcher: rejects currency like "$5 and $10", "$100",
     # "$5, $10", "$5-$10", identifiers like "d$col", and escaped dollars "\$".
     INLINE_DOLLAR_RE = /(?<![\\$\w])\$(?!\s|\d+(?:[.,]\d+)*(?:\s+[a-zA-Z(]|[,.;:!?)\]]|\z))[^$\n]+?(?<!\s)\$(?![\w$])/
 
-    def custom_src
-      raw = ENV["POST_PDF_MATHJAX_SRC"].to_s.strip
-      raw.empty? ? nil : raw
-    end
-
-    def script_src
-      custom_src || CDN
-    end
-
-    def script_sri
-      custom_src ? nil : SRI
-    end
-
-    def script_tag
-      if (custom = custom_src)
-        %(<script src="#{CGI.escapeHTML(custom)}" id="MathJax-script" async></script>)
-      else
-        %(<script src="#{CDN}" integrity="#{SRI}" crossorigin="anonymous" referrerpolicy="no-referrer" id="MathJax-script" async></script>)
-      end
+    def version
+      JSON.parse(File.read(File.join(PACKAGES, "mathjax/package.json"), encoding: "UTF-8")).fetch("version")
     end
 
     def head_tags(inline_dollar: false)
-      inline_delims = inline_dollar ? "[['\\\\(', '\\\\)'], ['$', '$']]" : "[['\\\\(', '\\\\)']]"
+      packages = Chromium.file_uri(PACKAGES)
+      settings = {
+        tex: {
+          inlineMath: [["\\(", "\\)"], *([["$", "$"]] if inline_dollar)],
+          displayMath: [["\\[", "\\]"], ["$$", "$$"]],
+          processEscapes: true
+        },
+        output: { fontPath: "#{packages}/@mathjax/%%FONT%%-font" },
+        svg: { fontCache: "global" },
+        options: {
+          enableMenu: false,
+          menuOptions: { settings: { assistiveMml: false, enrich: false, speech: false, braille: false } },
+          skipHtmlTags: %w[script noscript style textarea pre code]
+        }
+      }
       <<~HTML
         <script>
-          window.MathJax = {
-            tex: {
-              inlineMath: #{inline_delims},
-              displayMath: [['\\\\[', '\\\\]'], ['$$', '$$']],
-              processEscapes: true
-            },
-            svg: { fontCache: 'global' },
-            options: {
-              enableMenu: false,
-              skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
-            },
-            startup: {
-              pageReady: function () {
-                return MathJax.startup.defaultPageReady().then(function () {
-                  document.documentElement.setAttribute('data-mathjax', 'ready');
-                });
+          window.MathJax = #{JSON.generate(settings)};
+          window.MathJax.startup = {
+            async pageReady() {
+              await MathJax.startup.defaultPageReady();
+              // The print has no MathML, so a screen reader gets the TeX of each formula. One that goes
+              // on in the next line is drawn in several pieces.
+              for (const { math, typesetRoot } of MathJax.startup.document.math) {
+                const [first, ...others] = typesetRoot.querySelectorAll("svg");
+                first?.setAttribute("aria-label", math.trim());
+                for (const other of others) other.setAttribute("aria-hidden", "true");
               }
             }
           };
         </script>
-        #{script_tag}
+        <script src="#{packages}/mathjax/tex-svg.js" async></script>
       HTML
     end
 

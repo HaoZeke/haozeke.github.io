@@ -70,7 +70,7 @@ end
 
 $LOAD_PATH.unshift(File.expand_path("lib", __dir__))
 
-desc "Unit tests for figure export and post PDF generator (no chromium)"
+desc "Unit tests for figure export and post PDF generator (one prints a formula with Chromium)"
 task :test_post_pdf do
   ruby "-Ilib:test", "test/post_pdf/run.rb"
 end

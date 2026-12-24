@@ -28,7 +28,7 @@ rake postPdfPublish   # orphan commit + force-push
 ## Commands
 
 ```bash
-bundle exec rake test_post_pdf    # unit tests (no chromium; uses temp bare git)
+bundle exec rake test_post_pdf    # unit tests (temp bare git; one prints a formula with Chromium)
 bundle exec rake postPdf          # restore + incremental build
 POST_PDF_FORCE=1 rake postPdf     # rebuild everything
 POST_PDF_SKIP=1 rake hugoBuild    # skip PDFs entirely
@@ -102,3 +102,9 @@ Site-relative paths resolve to `static/` / `public/` as `file://` when present; 
 `https://rgoswami.me/...` so CI can still embed images that already ship on the site.
 
 Embedded videos and slides (`{{< youtube >}}` and `<iframe>`) become links to them.
+
+## Formulas
+
+MathJax draws them as SVG before Chromium prints. It comes from `node_modules/mathjax`, so run
+`npm ci` first. Each formula carries its TeX as alternative text, which screen readers read out.
+A new version of MathJax in `package-lock.json` prints the posts with formulas again.

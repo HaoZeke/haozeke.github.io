@@ -318,7 +318,6 @@ class TestDocument < Minitest::Test
     html = doc.render_html(theme: "light", css_text: "body{}")
     assert_includes html, "MathJax"
     assert_includes html, "tex-svg"
-    assert_includes html, PostPdf::MathJax::SRI
     assert_includes doc.body_html, "\\("
   end
 
