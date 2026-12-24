@@ -1,4 +1,4 @@
-{{- /* A DOI that the OokCite list names keeps that list's BibTeX. Any other cited entry uses the BibTeX of the bibliography files this post exported. Both go through ookcite-copy.html. A local file, annote, or annotation field is left out. */ -}}
+{{- /* A DOI that the OokCite list names keeps that list's BibTeX. Any other cited entry uses the BibTeX of the bibliography files this post exported. Both go through ookcite-copy.html. A file, annote, or annotation field is left out of both. */ -}}
 {{- $html := .Content | string -}}
 {{- $token := partial "ookcite-token.html" . -}}
 {{- $records := newScratch -}}
@@ -12,8 +12,8 @@
     {{- range $entry := $entries -}}
       {{- with findRESubmatch `(?im)^ +doi = \{(10(?:\.\d+)?/[^{}\s]+)\},?\r?$` $entry 1 -}}
         {{- $doi := lower (index . 0 1) -}}
-        {{- /* The public export can contain long abstracts and service metadata. */ -}}
-        {{- $bib := replaceRE `(?m)^  (abstract|affiliation|cited_by_count|user_fields|oo_\w+) = .*\n` "" $entry -}}
+        {{- /* The public export can contain long abstracts and service metadata. A file, annote, or annotation field is left out here as it is for a local entry. */ -}}
+        {{- $bib := partial "ookcite-bib-omit.html" (replaceRE `(?m)^  (abstract|affiliation|cited_by_count|user_fields|oo_\w+) = .*\n` "" $entry) -}}
         {{- if $records.Get $doi -}}
           {{- $records.Set $doi "ambiguous" -}}
         {{- else -}}
