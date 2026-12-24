@@ -1,0 +1,71 @@
+{{- /* Keep Pandoc's prose, order and anchors. Every entry earns a copy action: its record in the OokCite list when the DOI is there, else its own BibTeX from content-org/biblio, read at build time. */ -}}
+{{- $html := .Content | string -}}
+{{- with partial "ookcite-token.html" . -}}
+  {{- $token := . -}}
+  {{- $url := printf "https://ookcite-api.turtletech.us/api/v1/shared/%s/export.bib" . -}}
+  {{- $records := newScratch -}}
+  {{- $count := 0 -}}
+  {{- with try (resources.GetRemote $url) -}}
+    {{- with .Value -}}
+      {{- $entries := findRE `(?ms)^@[a-zA-Z]+\{[^\n]+,\r?\n.*?^\}\r?$` .Content -}}
+      {{- $count = len $entries -}}
+      {{- range $entry := $entries -}}
+        {{- with findRESubmatch `(?im)^ +doi = \{(10(?:\.\d+)?/[^{}\s]+)\},?\r?$` $entry 1 -}}
+          {{- $doi := lower (index . 0 1) -}}
+          {{- /* The public export can contain long abstracts and service metadata. */ -}}
+          {{- $bib := replaceRE `(?m)^  (abstract|affiliation|cited_by_count|user_fields|oo_\w+) = .*\n` "" $entry -}}
+          {{- if $records.Get $doi -}}
+            {{- $records.Set $doi "ambiguous" -}}
+          {{- else -}}
+            {{- $records.Set $doi $bib -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if not $count }}{{ warnf "No public BibTeX for %s. Using the entries of content-org/biblio." $.RelPermalink }}{{ end -}}
+  {{- $local := slice -}}
+  {{- range readDir "content-org/biblio" -}}
+    {{- if strings.HasSuffix .Name ".bib" -}}
+      {{- $local = $local | append (readFile (printf "content-org/biblio/%s" .Name)) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- range findRESubmatch `(?s)(<div id="(ref-[^"]+)"\s+class="csl-entry">.*?)(</div>)` $html -}}
+    {{- $entry := . -}}
+    {{- $bib := "" -}}
+    {{- $label := "" -}}
+    {{- with findRESubmatch `href="https?://(?:dx\.)?doi\.org/([^"]+)"` (index . 1) 1 -}}
+      {{- $doi := lower (htmlUnescape (index . 0 1)) | replaceRE "%28" "(" | replaceRE "%29" ")" -}}
+      {{- with $records.Get $doi -}}
+        {{- if ne . "ambiguous" -}}
+          {{- $bib = . -}}
+          {{- $label = $doi -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if not $bib -}}
+      {{- /* The id of an entry is ref- and its BibTeX key. A field that names a local file is dropped. */ -}}
+      {{- $key := htmlUnescape (strings.TrimPrefix "ref-" (index $entry 2)) -}}
+      {{- $pattern := printf `(?ms)^@[A-Za-z]+\{%s,\r?\n.*?^\}\r?$` (replaceRE `[.+*?()|\[\]{}^$\\]` `\$0` $key) -}}
+      {{- range $local -}}
+        {{- if not $bib -}}
+          {{- with findRE $pattern . 1 -}}
+            {{- $bib = replaceRE `(?ms)^ *(file|annote|annotation) *=\s*\{[^}]*\},?[ \t]*\r?\n` "" (index . 0) -}}
+            {{- $label = $key -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if $bib -}}
+      {{- $copy := partial "ookcite-copy.html" (dict "id" (index $entry 2) "bib" $bib "label" $label) -}}
+      {{- $html = replace $html (index $entry 0) (printf "%s%s</div>" (index $entry 1) $copy) 1 -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $tools := partial "ookcite-tools.html" (dict "token" $token "count" $count "title" $.Title) -}}
+  {{- with findRE `<div id="refs"[^>]*>` $html 1 -}}
+    {{- $html = replace $html (index . 0) (printf "%s%s" $tools (index . 0)) 1 -}}
+  {{- else -}}
+    {{- $html = printf "%s%s" $html $tools -}}
+  {{- end -}}
+{{- end -}}
+{{- $html | safeHTML -}}
