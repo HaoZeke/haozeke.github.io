@@ -286,6 +286,32 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy ./public --project-name=rgoswami-me --branch=src
 
+      # Feed readers that know the hub get a new article from it at once. The log has the version of each
+      # feed that the hub knows about.
+      - name: Restore the list of the feeds that the hub knows
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .notified_feeds.json
+          key: notified-feeds-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: notified-feeds-
+
+      - name: Tell the hub which feeds have changed
+        id: hub
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: pixi run notify-hub
+
+      - name: Keep the list of the feeds that the hub knows
+        if: steps.hub.outcome != 'skipped' && hashFiles('.notified_feeds.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .notified_feeds.json
+          key: notified-feeds-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Ask the pages of new links what they are about
         # The next build shows the answers.
         id: new-previews
