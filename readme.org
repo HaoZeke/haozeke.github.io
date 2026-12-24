@@ -55,6 +55,15 @@ pixi run fetch-link-previews  # asks about the new links in public/, for the nex
 #+end_src
 CI does this after each deployment and keeps the answers in its cache, so the previews of new links come with the build after that.
 
+An article can have a DOI, and copies of it that stay when the site is gone:
+#+begin_src bash
+pixi run fetch-dois      # the DOIs into data/dois.json, once Rogue Scholar has the blog
+pixi run archive-pages   # asks the Internet Archive for copies of new and changed articles in public/
+#+end_src
+CI does both, the first before the build and the second after a deployment.
+The second one needs the [[https://archive.org/account/s3.php][keys of an account there]] in ~ARCHIVE_ORG_ACCESS_KEY~ and ~ARCHIVE_ORG_SECRET_KEY~, which are secrets of the repository in CI.
+CI also asks Software Heritage to visit this repository, which keeps the sources with their history.
+
 For a production build matching CI:
 #+begin_src bash
 pixi run build            # HUGO_ENVIRONMENT=production bundle exec rake hugoBuild

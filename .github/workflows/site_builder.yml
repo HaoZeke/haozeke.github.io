@@ -195,6 +195,28 @@ jobs:
           path: ${{ runner.temp }}/webmentions
           key: webmentions-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Rogue Scholar has the DOI of every article once the blog is registered there. Until then this
+      # finds nothing. A build that gets no answer shows the DOIs that the one before has fetched.
+      - name: Restore the DOIs of the articles
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/dois.json
+          key: dois-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dois-
+
+      - name: Fetch the DOIs of new articles
+        id: dois
+        continue-on-error: true
+        timeout-minutes: 5
+        run: pixi run fetch-dois
+
+      - name: Keep the DOIs for a build that gets none
+        if: steps.dois.outcome == 'success' && hashFiles('data/dois.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/dois.json
+          key: dois-${{ github.run_id }}-${{ github.run_attempt }}
+
       # data/link_previews.json has what the pages say that articles link to. What an earlier build has
       # learnt about links that are newer than this file is in the cache, until the file changes.
       - name: Restore the previews of new links
@@ -279,6 +301,25 @@ jobs:
         with:
           path: data/link_previews.json
           key: ${{ steps.link-previews.outputs.cache-primary-key }}
+
+      - name: Ask the Internet Archive for copies of new and changed articles
+        # Without the keys of an account there, this says so and asks nobody.
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 7
+        env:
+          ARCHIVE_ORG_ACCESS_KEY: ${{ secrets.ARCHIVE_ORG_ACCESS_KEY }}
+          ARCHIVE_ORG_SECRET_KEY: ${{ secrets.ARCHIVE_ORG_SECRET_KEY }}
+        run: pixi run archive-pages
+
+      - name: Ask Software Heritage to visit this repository
+        # It keeps the sources of the articles with their history.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/src'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          curl --silent --show-error --fail-with-body --max-time 60 --request POST \
+            "https://archive.softwareheritage.org/api/1/origin/save/git/url/${{ github.server_url }}/${{ github.repository }}/"
 
       - name: Send arXiv Trackbacks
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
