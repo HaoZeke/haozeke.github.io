@@ -18,29 +18,18 @@ const names = [
   "ookcite-bib-index.html",
   "ookcite-bib-omit.html",
 ];
-// The site retired its copies of these theme partials, so the fixture
-// takes them from the theme, along with the partials the token calls.
-// On the current theme, ookcite-copy.html also calls pagefind-enabled.html.
-const themeNames = [
-  "ookcite-copy.html",
-  "ookcite-token.html",
-  "ookcite-config.html",
-  "integration-enabled.html",
-  "pagefind-enabled.html",
-];
+// The site retired its copies of the theme partials, so the fixture
+// takes every theme partial, and the site partials then replace their names.
 
 function render(t) {
   const site = mkdtempSync(join(tmpdir(), "bib-page-"));
   t.after(() => rmSync(site, { recursive: true, force: true }));
   cpSync(fixture, site, { recursive: true });
   mkdirSync(join(site, "layouts", "partials"), { recursive: true });
+  assert.equal(existsSync(themePartials), true, "missing theme partials");
+  cpSync(themePartials, join(site, "layouts", "partials"), { recursive: true });
   for (const name of names) {
     cpSync(join(partials, name), join(site, "layouts", "partials", name));
-  }
-  for (const name of themeNames) {
-    const src = join(themePartials, name);
-    assert.equal(existsSync(src), true, `missing theme partial ${name}`);
-    cpSync(src, join(site, "layouts", "partials", name));
   }
   const themeJs = new URL("../themes/hello-friend-ng-hz/assets/js/", import.meta.url).pathname;
   mkdirSync(join(site, "assets", "js"), { recursive: true });
