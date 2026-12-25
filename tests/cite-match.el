@@ -553,8 +553,54 @@ file is not the file citeproc reads for a regional tag."
           (with-temp-file (expand-file-name "locales-de-DE.xml" locales)
             (insert "<locale/>\n"))
           (should (equal (rg-csl--require-org-locale german locales) german))
-          (should (equal (rg-csl--require-org-locale bare locales) bare)))
+          (should (equal (rg-csl--require-org-locale bare locales) bare))
+          (should-error (rg-csl--require-org-locale plain locales "fr"))
+          (should (equal (rg-csl--require-org-locale german locales "fr") german)))
       (delete-directory dir t))))
+
+(ert-deftest rg-org-route-requires-the-document-locale ()
+  "The Org route stops when the document language's locale file is missing.
+A style that names no default-locale is read in that language.
+citeproc would otherwise warn and publish en-US."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (let* ((locales (make-temp-file "rg-doc-locale-" t))
+         (saved org-cite-csl-locales-dir)
+         (org (rg-cite-roundc-write "doc-fr" 'org nil "See [cite:@workE].\n"))
+         (root haozeke-site-root)
+         (caught nil))
+    (unwind-protect
+        (progn
+          (copy-file (expand-file-name "setup/.csl-locales/locales-en-US.xml" root)
+                     (expand-file-name "locales-en-US.xml" locales))
+          (copy-file (expand-file-name "setup/.csl-locales/locales-de-DE.xml" root)
+                     (expand-file-name "locales-de-DE.xml" locales))
+          (with-temp-buffer
+            (insert-file-contents org)
+            (goto-char (point-min))
+            (insert "#+LANGUAGE: fr\n")
+            (write-region (point-min) (point-max) org nil 'silent))
+          (setq org-cite-csl-locales-dir locales)
+          (condition-case err
+              (with-current-buffer (find-file-noselect org)
+                (org-hugo-export-all-wim-to-md)
+                (kill-buffer))
+            (error (setq caught (error-message-string err))))
+          (should (and caught (string-match-p "fr-FR" caught)))
+          (copy-file (expand-file-name "setup/.csl-locales/locales-fr-FR.xml" root)
+                     (expand-file-name "locales-fr-FR.xml" locales))
+          (with-current-buffer (find-file-noselect org)
+            (org-hugo-export-all-wim-to-md)
+            (kill-buffer))
+          (let ((body (rg-cite-roundc-body
+                       (expand-file-name "content/posts/doc-fr.md"
+                                         (expand-file-name "out" rg-cite-roundc-dir)))))
+            (message "DOC-FR\n%s" body)
+            (should (string-match-p " et " body))
+            (should (string-match-p "Éd\\." body))
+            (should-not (string-match-p "Ed\\." body))))
+      (setq org-cite-csl-locales-dir saved)
+      (delete-directory locales t))))
 
 (provide 'cite-match)
 ;;; cite-match.el ends here

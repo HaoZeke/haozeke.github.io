@@ -228,18 +228,21 @@ The caller's match data is kept, because advice calls this."
               path)))
       (kill-buffer out))))
 
-(defun rg-csl--style-default-locale (path)
-  "Return the default-locale of the CSL file PATH, or \"en-US\"."
+(defun rg-csl--style-locale-attribute (path)
+  "Return the default-locale attribute of the CSL file PATH, or nil."
   (with-temp-buffer
     (insert-file-contents path)
     (goto-char (point-min))
     (save-match-data
       (let ((tag (and (re-search-forward "<style\\b[^>]*>" nil t)
                       (match-string 0))))
-        (if (and tag
-                 (string-match "\\s-default-locale\\s-*=\\s-*[\"']\\([^\"']+\\)[\"']" tag))
-            (match-string 1 tag)
-          "en-US")))))
+        (and tag
+             (string-match "\\s-default-locale\\s-*=\\s-*[\"']\\([^\"']+\\)[\"']" tag)
+             (match-string 1 tag))))))
+
+(defun rg-csl--style-default-locale (path)
+  "Return the default-locale of the CSL file PATH, or \"en-US\"."
+  (or (rg-csl--style-locale-attribute path) "en-US"))
 
 (defun rg-csl--citeproc-locale-tag (locale)
   "Return the locale tag whose file citeproc reads for LOCALE.
@@ -256,14 +259,16 @@ so de is read as de-DE and en as en-US."
    (t (error "rg-csl: citeproc is not loaded, so locale %s cannot be checked"
              locale))))
 
-(defun rg-csl--require-org-locale (path locales)
-  "Return PATH when LOCALES has the locale file citeproc will read for PATH.
+(defun rg-csl--require-org-locale (path locales &optional locale)
+  "Return PATH when LOCALES has the locale file citeproc will read.
+citeproc uses the style's default-locale when PATH has one.
+Otherwise it uses LOCALE, the document language, or en.
 citeproc-locale-getter-from-dir opens locales-TAG.xml and, when
 that file is missing, renders en-US. TAG comes from
 `rg-csl--citeproc-locale-tag'. locales-de.xml does not satisfy a
-de-DE style, so a German style is not published in English."
-  (let* ((locale (rg-csl--style-default-locale path))
-         (tag (rg-csl--citeproc-locale-tag locale))
+de-DE style, and locales-fr.xml does not satisfy fr."
+  (let* ((chosen (or (rg-csl--style-locale-attribute path) locale "en"))
+         (tag (rg-csl--citeproc-locale-tag chosen))
          (file (expand-file-name (concat "locales-" tag ".xml") locales)))
     (unless (file-exists-p file)
       (error "rg-csl: CSL locale %s is missing in %s. Run scripts/fetch-csl-styles.sh"
@@ -273,13 +278,14 @@ de-DE style, so a German style is not published in English."
 (defun rg-csl-oc-style-file (info)
   "Resolve the Org citation style for INFO, including a bare style id.
 The site default is used when the post names no style. The locale
-that style names must be in the Org locales directory."
+citeproc will read must be in the Org locales directory.
+A style with no default-locale is read in the document language."
   (let ((path (rg-csl-resolve
                (or (org-cite-bibliography-style info) haozeke-default-csl-file)))
         (locales (or (and (boundp 'org-cite-csl-locales-dir)
                           org-cite-csl-locales-dir)
                      (expand-file-name "setup/.csl-locales" haozeke-site-root))))
-    (rg-csl--require-org-locale path locales)))
+    (rg-csl--require-org-locale path locales (plist-get info :language))))
 
 (defun rg-csl--rewrite-front-matter (fm)
   "Resolve csl and citation-style values in front matter FM."
