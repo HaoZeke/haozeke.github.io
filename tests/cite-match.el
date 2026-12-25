@@ -530,6 +530,37 @@ the chosen entry is visible."
     (should (equal (citeproc-term-text-from-terms "and" terms) "and"))
     (should (equal (citeproc-term-text-from-terms "month-06" terms) "Jun."))))
 
+(ert-deftest rg-long-form-wins-in-a-style-with-french-terms ()
+  "The long form of \"and\" wins when citeproc lists its symbol first.
+apa.csl has French terms of its own. citeproc merges them with the
+terms of the locale file, and the symbol then comes first."
+  (require 'citeproc)
+  (require 'oc-csl)
+  (let* ((proc (citeproc-create
+                (rg-csl-resolve "apa") #'ignore
+                (citeproc-locale-getter-from-dir org-cite-csl-locales-dir)
+                "fr"))
+         (terms (citeproc-style-terms (citeproc-proc-style proc)))
+         (first (seq-find (lambda (entry)
+                            (equal "and" (citeproc-term-name entry)))
+                          terms)))
+    (should (eq (citeproc-term-form first) 'symbol))
+    (should (equal (citeproc-term-text-from-terms "and" terms) "et"))))
+
+(ert-deftest rg-exported-month-stays-short ()
+  "The default IEEE style prints the short form of a month."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (dolist (route '(pandoc org))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-export
+                  (format "month-%s" route) route nil
+                  (if (eq route 'pandoc)
+                      "See [@workD].\n"
+                    "See [cite:@workD].\n")))))
+      (should (string-match-p "Mar\\.[[:space:]]+2023" body))
+      (should-not (string-match-p "March" body)))))
+
 (ert-deftest rg-two-names-are-joined-by-a-word ()
   "The default IEEE style joins names with the long form of \"and\".
 The pinned en-US and fr-FR locales also list an ampersand for that
