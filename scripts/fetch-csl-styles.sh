@@ -4,8 +4,8 @@
 # The style commit is the first word of setup/csl-styles.pin. The files
 # land in setup/.csl-styles. The locale commit is the first word of
 # setup/csl-locales.pin. Those files land in setup/.csl-locales.
-# Org's citeproc ships only en-US, so a German dependent style stays
-# English unless that directory is present. A later run whose checkout
+# Org's citeproc ships only en-US, and the export stops when the
+# locale file it needs is missing. A later run whose checkout
 # is already at its pin does not use the network. A tracked file that
 # differs from that pin is put back from the pin.
 # This script does not delete files.
@@ -38,7 +38,6 @@ pin_of() {
   fi
 }
 
-# True when DEST's HEAD commit is PIN.
 have_pin() {
   dest=$1
   pin=$2
@@ -49,7 +48,6 @@ have_pin() {
   [ "$have" = "$pin" ]
 }
 
-# Put back tracked files that differ from the pin.
 restore_cached() {
   dest=$1
   label=$2
@@ -65,7 +63,6 @@ restore_cached() {
   fi
 }
 
-# Detach DEST at PIN of URL. LABEL is the name used in the log.
 checkout() {
   dest=$1
   url=$2
