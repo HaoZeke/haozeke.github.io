@@ -87,17 +87,21 @@ read the environment."
 (with-eval-after-load 'ox-hugo
   (advice-add 'org-hugo--get-lang :before #'rg-csl--hugo-lang-before))
 (defun rg-csl--long-term-text (orig term terms)
-  "Return the long form of TERM in TERMS, or what ORIG returns.
+  "Return the long form of \"and\" in TERMS, or what ORIG returns.
 ORIG is `citeproc-term-text-from-terms'. It returns the first entry
-named TERM whatever its form. The pinned locales also list a symbol
-form of \"and\", so a style with and=\"text\" would print an ampersand."
-  (let ((long (seq-find (lambda (entry)
-                          (and (equal term (citeproc-term-name entry))
-                               (eq (citeproc-term-form entry) 'long)))
-                        terms)))
-    (if long
-        (citeproc-term-text long)
-      (funcall orig term terms))))
+named TERM whatever its form. The pinned locales list a symbol form
+of \"and\" ahead of the long form, so and=\"text\" prints an
+ampersand. Terms other than \"and\" keep that first entry."
+  (if (not (equal term "and"))
+      (funcall orig term terms)
+    (let ((long (seq-find
+                 (lambda (entry)
+                   (and (equal "and" (citeproc-term-name entry))
+                        (eq (citeproc-term-form entry) 'long)))
+                 terms)))
+      (if long
+          (citeproc-term-text long)
+        (funcall orig term terms)))))
 (with-eval-after-load 'citeproc-term
   (advice-add 'citeproc-term-text-from-terms :around #'rg-csl--long-term-text))
 ;; Citations. Org citations ([cite:@key] with #+print_bibliography:) are

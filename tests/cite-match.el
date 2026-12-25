@@ -516,11 +516,30 @@ The published file does not keep the absolute style path Pandoc read."
       (should (string-match-p "Ada Lovelace" body))
       (should-not (string-match-p "M\\. Hamilton" body)))))
 
+(ert-deftest rg-long-form-is-only-for-and ()
+  "Only the term and prefers its long form.
+citeproc returns the first entry of a name. A short form that sorts
+ahead of the long form stays in front for every other term."
+  (require 'citeproc-term)
+  (let ((terms (list (citeproc-term--create :name "and" :form 'symbol :text "&")
+                     (citeproc-term--create :name "and" :form 'long :text "and")
+                     (citeproc-term--create :name "month-06" :form 'short :text "Jun.")
+                     (citeproc-term--create :name "month-06" :form 'long :text "June"))))
+    (should (equal (citeproc-term-text-from-terms "and" terms) "and"))
+    (should (equal (citeproc-term-text-from-terms "month-06" terms) "Jun."))))
+
 (ert-deftest rg-two-names-are-joined-by-a-word ()
-  "The default IEEE style joins two names with \"and\" on both routes.
-The pinned en-US locale also lists an ampersand for that term."
+  "The default IEEE style joins names with the long form of \"and\".
+The pinned en-US and fr-FR locales also list an ampersand for that
+term. Three names use the same long form before the last name."
   (rg-cite-roundc-prepare)
   (rg-cite-roundc-extra-bib)
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "works.bib" rg-cite-roundc-dir))
+    (goto-char (point-max))
+    (insert "@article{workF,\n  title = {Zeta},\n  author = {Lovelace, Ada and Hopper, Grace and Hamilton, Margaret},\n  journal = {Notes},\n  year = {2024},\n}\n")
+    (write-region (point-min) (point-max)
+                  (expand-file-name "works.bib" rg-cite-roundc-dir) nil 'silent))
   (dolist (route '(pandoc org))
     (let ((body (rg-cite-roundc-body
                  (rg-cite-roundc-export
@@ -530,6 +549,32 @@ The pinned en-US locale also lists an ampersand for that term."
                     "See [cite:@workE].\n")))))
       (message "NAMES %s\n%s" route body)
       (should (string-match-p "Ada Lovelace and Grace Hopper" body))
+      (should-not (string-match-p "&" body)))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-export
+                  (format "names3-%s" route) route nil
+                  (if (eq route 'pandoc)
+                      "See [@workF].\n"
+                    "See [cite:@workF].\n")))))
+      (message "NAMES3 %s\n%s" route body)
+      (should (string-match-p
+               "Ada Lovelace, Grace Hopper, and[[:space:]]*Margaret Hamilton"
+               body))
+      (should-not (string-match-p "&" body))))
+  (let ((org (rg-cite-roundc-write "names-fr" 'org nil "See [cite:@workE].\n")))
+    (with-temp-buffer
+      (insert-file-contents org)
+      (goto-char (point-min))
+      (insert "#+LANGUAGE: fr\n")
+      (write-region (point-min) (point-max) org nil 'silent))
+    (with-current-buffer (find-file-noselect org)
+      (org-hugo-export-all-wim-to-md)
+      (kill-buffer))
+    (let ((body (rg-cite-roundc-body
+                 (expand-file-name "content/posts/names-fr.md"
+                                   (expand-file-name "out" rg-cite-roundc-dir)))))
+      (message "NAMES fr\n%s" body)
+      (should (string-match-p "Ada Lovelace et Grace Hopper" body))
       (should-not (string-match-p "&" body)))))
 
 (ert-deftest rg-org-route-requires-its-locale-file ()
