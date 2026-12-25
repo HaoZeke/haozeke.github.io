@@ -9,7 +9,7 @@
 CLOSED: [2026-10-05 Mon 21:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-inheritance-operators
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -34,17 +34,16 @@ We have already dealt with [[https://rgoswami.me/posts/f2py-finalizers-generics/
 of which this is an example (F2018 15.4.3.4.2)[fn:f18part10].
 
 As with the [[https://rgoswami.me/posts/f2py-parameterized-types/][parameterized types]],
-I'll write out the wrappers by hand and then use my fork of NumPy, specifically
+I have written out the wrappers by hand. For the ~f2py~ examples I use
 the [[https://github.com/HaoZeke/numpy/tree/post/f2py-inheritance-operators-202612][post/f2py-inheritance-operators-202612]]
-tag.
+tag of my NumPy fork.
 
 ** Type inheritance via extends()
 
 *** The Fortran types
 
-Let's start with ~inheritance_mod.f90~.
-Somewhat unimaginatively, I have given the ~Particle~ a ~charge~ and the
-~ChargedParticle~ a ~spin~.
+In ~inheritance_mod.f90~ I have somewhat unimaginatively given the
+~Particle~ a ~charge~ and the ~ChargedParticle~ a ~spin~.
 
 #+name: inherit-source
 #+attr_html: :title inheritance_mod.f90
@@ -78,10 +77,8 @@ The standard calls that type extension (F2018 7.5.7.1).
 
 Given ~p~ of ~type(ChargedParticle)~, both ~p%mass~ and ~p%Particle%mass~ get me
 the same thing.
-This is quite convenient in Fortran.
-What I have on the C end however, is a ~void *~.
-In ~particle_wrappers.f90~ I have indulged in a bit of duplication to deal with
-this[fn:layoutluck].
+In C all I have is a ~void *~, hence the rather repetitive
+~particle_wrappers.f90~[fn:layoutluck].
 
 #+begin_export html
 <details>
@@ -232,10 +229,8 @@ Destroyed.
 
 *** Python-side inheritance via tp_base
 
-The Python end of things is a little more interesting.
-We can use [[https://docs.python.org/3/c-api/typeobj.html#c.PyTypeObject.tp_base][~tp_base~]]
-to tell Python that ~ChargedParticle~ is also a ~Particle~.
-Schematically we would have
+With [[https://docs.python.org/3/c-api/typeobj.html#c.PyTypeObject.tp_base][~tp_base~]]
+I can tell Python that a ~ChargedParticle~ is a ~Particle~.
 
 #+begin_src c
 static PyTypeObject PyChargedParticle_Type = {
@@ -247,12 +242,11 @@ static PyTypeObject PyChargedParticle_Type = {
 };
 #+end_src
 
-Which begs the question, why would I go to the trouble of writing
-~charged_get_mass~ at all?
+Why did I bother to write ~charged_get_mass~ then?
 Python is quite happy to look up the descriptor for ~mass~ on the parent.
-Unfortunately the getter attached to that descriptor expects a ~Particle~
-capsule.
-We will have to provide the child with its own entry for ~mass~ in ~tp_getset~.
+Try using it and the getter asks for a ~Particle~ capsule.
+I have a ~ChargedParticle~ capsule, so I need a separate entry for ~mass~
+in the child's ~tp_getset~.
 
 ** Operator overloading
 
@@ -514,11 +508,9 @@ Traceback (most recent call last):
 TypeError: unsupported operand type(s) for +: 'f2py.vec2' and 'int'
 #+end_src
 
-*** A slight complication
+*** Can I construct the parent?
 
-An abstract parent is a handy counterexample to the idea that we should generate
-a constructor for every type we encounter.
-Consider the following bit from ~abstract_type.f90~.
+Consider ~BaseShape~ in ~abstract_type.f90~.
 
 #+attr_html: :title abstract_type.f90
 #+begin_src f90
@@ -529,9 +521,8 @@ contains
 end type BaseShape
 #+end_src
 
-I can't declare a variable of ~type(BaseShape)~.
-I can however, extend it and supply a procedure for the deferred binding.
-In this example ~Disk~ does precisely that.
+I can't declare a variable of ~type(BaseShape)~. I can extend it,
+as I have done with ~Disk~, and supply the missing procedure.
 
 #+begin_src python
 >>> import abstract_type as shapes

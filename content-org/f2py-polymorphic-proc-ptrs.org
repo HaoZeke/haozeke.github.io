@@ -50,10 +50,8 @@ I find it rather amusing that to use a feature of Fortran 2003 from Python I
 have ended up looking at how one went about implementing inheritance in Fortran
 90 [@decykHowSupportInheritance1998].
 
-*** Scope
-
 As with the [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointers]],
-we will go from Fortran to C and then to Python by hand.
+I have written out the Fortran and C wrappers by hand first.
 The [[https://github.com/HaoZeke/haozeke.github.io/tree/104bc9c3b8ef74270fb605dd2a23704ccc97412e/repro/f2py-polymorphic-proc-ptrs][files for this example]]
 can be built independently of NumPy.
 I use ~gfortran~ 16.2.1, Python 3.13 and ~meson~ 1.12.1 here.
@@ -736,11 +734,9 @@ digraph dispatch {
 7.0
 #+end_src
 
-I rather like the last result.
-The value seven has absolutely nothing to do with the area of any of the
-figures.
-It is the value I put into the parent, which is precisely what I expect to get
-back from the default case.
+I put seven in the parent so that I could tell whether the default case
+left it alone. Had I initialized the area to zero again I wouldn't have
+been any the wiser.
 As for the last few digits of the first result, converting a single precision
 number to a Python ~float~ is a little late in the day to recover the precision
 we lost in Fortran.
@@ -780,10 +776,8 @@ Consider this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorph
   end type with_proc_ptr
 #+end_src
 
-Where is the ~contains~?
-There isn't one.
-~func~ is a /component/ (F2018 7.5.4.1, R741 and R742).
-Each instance has its own ~func~.
+Notice that I haven't needed a ~contains~ here. ~func~ is a /component/
+(F2018 7.5.4.1, R741 and R742), so each instance has its own ~func~.
 
 In this module I have the option of squaring a number or doubling it.
 To square it I would do the following.
@@ -950,8 +944,9 @@ TypeError: procedure pointer component step of named_counter is not associated
 7 3 1 0
 #+end_src
 
-We have managed to get back to the first example as well.
-~arm~ takes a ~class(counter)~ argument and I have given it a ~named_counter~.
+Incidentally ~arm~ takes a ~class(counter)~ argument and I have given it
+a ~named_counter~. We are back to passing an extension of the declared
+type, as we did with the circle.
 
 ** Two odds and ends
 
@@ -976,10 +971,8 @@ I can generate a getter for ~visible_z~.
 Attempting to read ~obj%hidden_x~ from a wrapper outside the module is going to
 upset the compiler.
 
-I can quite happily read and write both components from within
-~private_member_mod~ though.
-Which is precisely what the two module procedures ~get_hidden~ and ~set_hidden~
-do.
+Within ~private_member_mod~ I can read and write both components.
+I have done so in ~get_hidden~ and ~set_hidden~.
 
 #+begin_src python
 >>> import private_member as access

@@ -25624,7 +25624,7 @@ The [[Parameterized Types and MSVC Complex Portability][kind of a component]] co
 CLOSED: [2026-08-16 Sun 15:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-parameterized-types
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25665,16 +25665,11 @@ is 4. These are the two values in the example. In general a kind number
 is a processor dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
-I ran into four problems getting this to work with ~f2py~. In the
-process of sorting these out I also had occasion to look at complex
-numbers on Windows, which I will get to in a bit.
+** How many getters do I need?
 
-** Manual wrappers: the multi-kind problem
-
-Before looking at f2py's pipeline, consider what we would write by hand. A
-~RealVec(8)~ has ~real(8)~ members (C ~double~). A ~RealVec(4)~ has ~real(4)~
-members (C ~float~). These are different C types, so we need separate wrapper
-sets for each KIND value:
+Consider the return type of a C function which gets ~x~ for me. With
+~RealVec(8)~ I need a ~double~, and with ~RealVec(4)~ I need a ~float~.
+I have written out both sets of wrappers below.
 
 #+begin_export html
 <details>
@@ -25816,7 +25811,7 @@ Count the number of functions I have written just to get at ~x~.
 For $K$ values of the kind parameter and $M$ components we can end
 up with $K \times M$ getters. I haven't even written the setters.
 
-** The pipeline, annotated
+** Where does ~k~ occur?
 
 There are two places to look for ~k~. One is the declaration of ~x~
 in the type. The other is the declaration of an argument in a routine
@@ -25855,7 +25850,7 @@ digraph pdt_pipeline {
 #+attr_html: :alt A missed selector can change the type, the precision or the default kind. The kind itself cannot be assigned to.
 [[file:images/f2py_pdt_pipeline_blog.png]]
 
-** Problem 1: bare type names in Fortran wrappers
+** The default kind
 
 I need to qualify this one. ~type(RealVec)~ is perfectly legal here
 (F2018 7.5.9, C792). I gave ~k~ a default. Write that in the wrapper for
@@ -25891,12 +25886,9 @@ type(realvec(8)), pointer :: obj
 allocate(obj)
 #+end_src
 
-So far so good. Where else have I specified the precision?
+** The arguments of ~set_realvec~
 
-** Problem 2: wrong types for routine arguments
-
-The second problem showed up in routine arguments, not type
-declarations. Consider a routine that takes a ~RealVec~:
+I was quite pleased with this until I tried passing a value to ~set_realvec~.
 
 #+begin_src f90
 subroutine set_realvec(v, vx, vy, vz, vlen)
@@ -25969,7 +25961,7 @@ double vx = 0;
 This is a separate declaration from that of ~v%x~. Getting the type
 of the component right tells me nothing about ~vx~.
 
-** Problem 3: type parameter exposed as Python attribute
+** Assigning to ~v.k~
 
 ~crackfortran~ puts ~k~ in the same dictionary as ~x~, ~y~, ~z~ and
 ~length~. It is tempting to generate five setters and be done with it.
@@ -25996,7 +25988,7 @@ v.k       # 8 here
 v.k = 4   # AttributeError
 #+end_src
 
-** Problem 4: crackfortran could not parse parameterized type arguments
+** A decimal point in a type declaration
 
 I had assumed that ~v~ in ~set_realvec~ was a derived type as far
 as the parser was concerned. Consider the full stop in ~0.0d0~.
@@ -26021,7 +26013,9 @@ to split the type name from its parameters.
 r'\s*\(\s*(?P<name>\w+)\s*(?P<params>\(.*\))?\s*\)'
 #+end_src
 
-With both fixes, crackfortran correctly produces ~typespec='type', typename='realvec'~ for parameterized type arguments. The ~_has_derived_type_args~ check then returns ~True~, which tells ~f90mod_rules~ to hand the routine off to ~derived_type_rules~ instead of the standard wrapping pipeline.
+For ~v~ I now get ~typespec='type', typename='realvec'~ from
+~crackfortran~. That is enough for ~_has_derived_type_args~ to return
+~True~. In ~f90mod_rules~ this sends ~set_realvec~ to ~derived_type_rules~.
 
 ** Compiler compatibility
 
@@ -26032,9 +26026,10 @@ assigns to a component. ~has_pdt_len_support~ tries the allocation and
 ~c_loc~ I use below. A compiler can quite reasonably accept the former
 and reject the latter.
 
-** Bonus: MSVC complex portability
+** Complex numbers with MSVC
 
-While working on the PDT pipeline, we also hit a cross-platform issue with complex-valued members. The generated C code used C11 complex types:
+There is a related problem with the C type of a complex component. Here
+is a bit of the C11 code we were generating.
 
 #+begin_src c
 // Before (GCC/Clang only):
@@ -26043,7 +26038,7 @@ z = re + im * _Complex_I;
 double real_part = creal(z);
 #+end_src
 
-MSVC does not support ~_Complex~. NumPy already has portable equivalents, so we switched to those:
+MSVC balks at ~_Complex~. Fortunately NumPy already has to deal with this.
 
 #+begin_src dot :exports none :file images/f2py_complex_portability_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph complex_port {
@@ -26092,9 +26087,14 @@ double real_part = npy_creal(z);
 
 ** Multi-kind specialization
 
-The fixes above handle a single KIND value (the default). But the whole point of parameterized types is to support multiple precisions. A ~type(RealVec(4))~ holds single-precision reals; a ~type(RealVec(8))~ holds double-precision reals. We need one Python class that handles both.
+Back to ~RealVec~. I can now get at ~x~ for the default ~k~. I still
+want to be able to make a ~RealVec(4)~ and a ~RealVec(8)~ in the same
+Python interpreter.
 
-We generate separate Fortran function sets per KIND value. Each set carries a suffix encoding the kind: ~f2py_create_realvec_k4~, ~f2py_get_realvec_k4_x~, ~f2py_create_realvec_k8~, ~f2py_get_realvec_k8_x~. On the Python side, a single type dispatches to the correct set at runtime.
+I ended up doing much the same thing as in the manual example. Search
+the generated code for ~f2py_create_realvec_k4~ and ~f2py_get_realvec_k4_x~.
+There is a second pair, ~f2py_create_realvec_k8~ and
+~f2py_get_realvec_k8_x~. On the Python end I have only one class.
 
 #+begin_src dot :exports none :file images/f2py_multikind_dispatch_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph multikind_dispatch {
@@ -26155,14 +26155,15 @@ typedef struct {
 #+end_src
 
 The capsule names are ~"f2py.realvec_k4"~ and ~"f2py.realvec_k8"~.
-A small subtlety here. The getter below asks the capsule for its own
-name. The test that selects the accessor is on ~self->kind_value~.
+The getter below asks the capsule for its own name. It uses
+~self->kind_value~ to choose the accessor.
 
 *** The k keyword argument
 
-When the Fortran type has a default KIND value (~integer, kind :: k = kind(0.0d0)~), the ~k~ argument is optional in the Python constructor. It defaults to the Fortran default (8 for double precision). When there is no default (~integer, kind :: k~ with no initializer), the constructor requires ~k~ and raises ~TypeError~ if you omit it.
-
-Either way, the constructed object exposes a read-only ~k~ property:
+I can leave ~k~ out of ~mod.realvec()~ since I wrote
+~integer, kind :: k = kind(0.0d0)~ in Fortran. I get 8 here. Try the
+same thing with ~integer, kind :: k~ and the constructor raises a
+~TypeError~. In either case I can ask for ~v.k~ once I have ~v~.
 
 #+begin_src python
 v = mod.realvec(k=4, x=1.0, y=2.0, z=3.0)
@@ -26170,9 +26171,11 @@ v.k        # 4 (read-only)
 v.k = 8    # AttributeError -- kind is immutable after construction
 #+end_src
 
-*** Getset dispatch
+*** Reading ~v.x~
 
-Getters and setters dispatch on ~self->kind_value~. Each branch calls the kind-specific Fortran accessor and returns a correctly-typed Python value:
+Both getters and setters have to pick a Fortran procedure. Either way
+~PyFloat_FromDouble~ gets a ~double~. With ~k=4~ the conversion comes
+after I have read the single precision value.
 
 #+begin_src c
 static PyObject *
@@ -26200,10 +26203,9 @@ The representation includes the value of ~k~ as well.
 
 ** LEN parameters
 
-Suppose I want to store a hundred numbers instead of three.
-I know the precision when I compile the code. I would quite like
-to be able to decide how many numbers I want to store when I run
-it. This is where a length parameter comes in.
+Suppose I want to store a hundred numbers instead of three. I know
+the precision when I compile the code. Can I leave the number of
+entries till I run it?
 
 *** The FlexVec example
 
@@ -26215,9 +26217,11 @@ type :: FlexVec(n)
 end type FlexVec
 #+end_src
 
-~FlexVec~ has a single LEN parameter ~n~. The ~data~ component is a double-precision array whose extent equals ~n~. There is no multi-specialization here: every ~FlexVec~ stores ~real(kind(0.0d0))~ values regardless of ~n~. Only the array size changes at runtime.
+Whether I allocate space for three numbers or a hundred, each entry in
+~data~ is still a ~real(kind(0.0d0))~. I have made the extent ~n~ a
+length parameter of ~FlexVec~.
 
-*** How LEN differs from KIND in codegen
+*** How many wrappers?
 
 I can get away with one set of functions for ~FlexVec~. The price
 I pay is that I have to carry ~n~ around even when all I want is
@@ -26245,7 +26249,7 @@ end function
 
 ~n~ occurs in both the pointer declaration and the allocation.
 
-*** The c_f_pointer challenge
+*** Recovering the pointer
 
 Look at ~scale~, which is a scalar. I still need ~n~ to declare the
 pointer through which I access it.
@@ -26281,7 +26285,8 @@ function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
 end function
 #+end_src
 
-Unlike allocatable members, there is no ~allocated()~ check. The array exists immediately after allocation because its extent is fixed by the LEN parameter.
+Once I have allocated ~obj~, I have ~n~ entries in ~obj%data~.
+There is no separate allocation to check.
 
 *** Python-side storage
 
