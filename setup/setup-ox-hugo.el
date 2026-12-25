@@ -89,11 +89,13 @@ read the environment."
 (defun rg-csl--long-term-text (orig term terms)
   "Return the long form of \"and\" in TERMS, or what ORIG returns.
 ORIG is `citeproc-term-text-from-terms'. It returns the first entry
-named TERM, whatever its form. In the en-US term list citeproc
-searches, the symbol form of \"and\" is ahead of the long form, so
-and=\"text\" would print an ampersand. The fr-FR term list keeps
-the long form of \"and\" ahead of its symbol. Every other term
-keeps the first entry. Month text uses `citeproc-term-inflected-text'."
+named TERM, whatever its form. The locale files list the long form
+of \"and\" ahead of its symbol. A style can also carry terms of its
+own for the document language, as ieee-full-names.csl does for
+English and apa.csl for French. `citeproc-term-list-update' then
+merges the two lists and puts the symbol first, so and=\"text\"
+would print an ampersand. Every other term keeps the first entry.
+Month text uses `citeproc-term-inflected-text'."
   (if (not (equal term "and"))
       (funcall orig term terms)
     (let ((long (seq-find
