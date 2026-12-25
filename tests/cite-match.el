@@ -518,8 +518,10 @@ The published file does not keep the absolute style path Pandoc read."
 
 (ert-deftest rg-long-form-is-only-for-and ()
   "Only the term and prefers its long form.
-citeproc returns the first entry of a name. A short form that sorts
-ahead of the long form stays in front for every other term."
+citeproc returns the first entry of a term. A short form listed
+ahead of the long form stays first for every other term. Jun. is
+not the pinned short form of month 06. It differs from June so
+the chosen entry is visible."
   (require 'citeproc-term)
   (let ((terms (list (citeproc-term--create :name "and" :form 'symbol :text "&")
                      (citeproc-term--create :name "and" :form 'long :text "and")
