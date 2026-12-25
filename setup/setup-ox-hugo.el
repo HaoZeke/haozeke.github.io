@@ -369,8 +369,9 @@ Nil outside an export, such as a direct rewrite of a Markdown file.")
 
 (defun rg-csl-with-document-language (orig info &rest args)
   "Call ORIG with INFO and ARGS while the language of INFO is recorded.
-ORIG is `org-hugo-pandoc-cite--parse-citations'. The Org route reads
-the same value, so both routes agree on the language of a post."
+ORIG is `org-hugo-pandoc-cite--parse-citations'. The Pandoc route
+reads that language when it rewrites the file Pandoc is about to see.
+The binding ends with ORIG, so the next post keeps its own language."
   (let ((rg-csl--pandoc-document-language
          (org-string-nw-p (plist-get info :language))))
     (apply orig info args)))

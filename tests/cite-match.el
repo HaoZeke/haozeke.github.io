@@ -712,13 +712,69 @@ setup file counts, and the last of two language lines wins."
   (rg-cite-roundc-extra-bib)
   (with-temp-file (expand-file-name "lang.setup" rg-cite-roundc-dir)
     (insert "#+LANGUAGE: fr\n"))
-  (dolist (case '(("lang-src" "\n#+begin_src org\n#+language: fr\n#+end_src\n\n" " and ")
-                  ("lang-setup" "#+SETUPFILE: ./lang.setup\n" " et ")
-                  ("lang-two" "#+LANGUAGE: fr\n#+LANGUAGE: de\n" " und ")))
-    (let ((body (rg-cite-roundc-body
-                 (rg-cite-roundc-pandoc-lang (car case) (cadr case)))))
+  (dolist (case '(("lang-src" "\n#+begin_src org\n#+language: fr\n#+end_src\n\n" " and " t)
+                  ("lang-setup" "#+SETUPFILE: ./lang.setup\n" " et " nil)
+                  ("lang-two" "#+LANGUAGE: fr\n#+LANGUAGE: de\n" " und " nil)))
+    (let* ((md (rg-cite-roundc-pandoc-lang (car case) (cadr case)))
+           (body (rg-cite-roundc-body md))
+           (text (with-temp-buffer
+                   (insert-file-contents md)
+                   (buffer-string))))
       (message "LANGUAGE %s\n%s" (car case) body)
-      (should (string-match-p (concat "Ada Lovelace" (nth 2 case) "Grace") body)))))
+      (should (string-match-p (concat "Ada Lovelace" (nth 2 case) "Grace") body))
+      (should-not (string-match-p "^lang:" text))
+      (when (nth 3 case)
+        (should (string-search "#+language: fr" body))))))
+
+(ert-deftest rg-pandoc-route-keeps-each-post-language ()
+  "Each Pandoc post uses the language Org exports for that post.
+A source block in the first post stays text. EXPORT_LANGUAGE on
+that post wins, and the next post keeps the file language."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (let ((org (rg-cite-roundc-write
+              "lang-posts" 'pandoc nil
+              (concat "* French\n"
+                      ":PROPERTIES:\n"
+                      ":EXPORT_FILE_NAME: lang-sub-fr\n"
+                      ":EXPORT_LANGUAGE: fr\n"
+                      ":END:\n"
+                      "#+begin_src org\n"
+                      "#+language: en\n"
+                      "#+end_src\n\n"
+                      "See [@workE].\n"
+                      "* German\n"
+                      ":PROPERTIES:\n"
+                      ":EXPORT_FILE_NAME: lang-sub-de\n"
+                      ":END:\n"
+                      "See [@workE].\n")))
+        (buf nil))
+    (with-temp-buffer
+      (insert-file-contents org)
+      (goto-char (point-min))
+      (insert "#+LANGUAGE: de\n")
+      (write-region (point-min) (point-max) org nil 'silent))
+    (unwind-protect
+        (progn
+          (setq buf (find-file-noselect org))
+          (with-current-buffer buf
+            (org-hugo-export-all-wim-to-md)))
+      (when (buffer-live-p buf)
+        (kill-buffer buf))))
+  (dolist (case '(("lang-sub-fr" " et " t)
+                  ("lang-sub-de" " und " nil)))
+    (let* ((md (expand-file-name
+                (concat "content/posts/" (car case) ".md")
+                (expand-file-name "out" rg-cite-roundc-dir)))
+           (body (rg-cite-roundc-body md))
+           (text (with-temp-buffer
+                   (insert-file-contents md)
+                   (buffer-string))))
+      (message "LANGUAGE %s\n%s" (car case) body)
+      (should (string-match-p (concat "Ada Lovelace" (nth 1 case) "Grace") body))
+      (should-not (string-match-p "^lang:" text))
+      (when (nth 2 case)
+        (should (string-search "#+language: en" body))))))
 
 (provide 'cite-match)
 ;;; cite-match.el ends here
