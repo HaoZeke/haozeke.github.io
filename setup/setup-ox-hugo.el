@@ -228,11 +228,44 @@ The caller's match data is kept, because advice calls this."
               path)))
       (kill-buffer out))))
 
+(defun rg-csl--style-default-locale (path)
+  "Return the default-locale of the CSL file PATH, or \"en-US\"."
+  (with-temp-buffer
+    (insert-file-contents path)
+    (goto-char (point-min))
+    (save-match-data
+      (let ((tag (and (re-search-forward "<style\\b[^>]*>" nil t)
+                      (match-string 0))))
+        (if (and tag
+                 (string-match "\\s-default-locale\\s-*=\\s-*[\"']\\([^\"']+\\)[\"']" tag))
+            (match-string 1 tag)
+          "en-US")))))
+
+(defun rg-csl--require-org-locale (path locales)
+  "Return PATH when LOCALES has the locale file that CSL file PATH uses.
+Org's citeproc falls back to en-US when that file is absent, so a
+German style would be published in English."
+  (let* ((locale (rg-csl--style-default-locale path))
+         (language (car (split-string locale "-")))
+         (exact (expand-file-name (concat "locales-" locale ".xml") locales))
+         (short (expand-file-name (concat "locales-" language ".xml") locales)))
+    (unless (or (file-exists-p exact)
+                (and (not (equal language locale))
+                     (file-exists-p short)))
+      (error "rg-csl: CSL locale %s is missing in %s. Run scripts/fetch-csl-styles.sh"
+             locale locales))
+    path))
+
 (defun rg-csl-oc-style-file (info)
   "Resolve the Org citation style for INFO, including a bare style id.
-The site default is used when the post names no style."
-  (rg-csl-resolve
-   (or (org-cite-bibliography-style info) haozeke-default-csl-file)))
+The site default is used when the post names no style. The locale
+that style names must be in the Org locales directory."
+  (let ((path (rg-csl-resolve
+               (or (org-cite-bibliography-style info) haozeke-default-csl-file)))
+        (locales (or (and (boundp 'org-cite-csl-locales-dir)
+                          org-cite-csl-locales-dir)
+                     (expand-file-name "setup/.csl-locales" haozeke-site-root))))
+    (rg-csl--require-org-locale path locales)))
 
 (defun rg-csl--rewrite-front-matter (fm)
   "Resolve csl and citation-style values in front matter FM."
@@ -516,9 +549,10 @@ after this filter returns, so that copy is updated too."
     (setq org-cite-csl-styles-dir
           (file-name-directory haozeke-default-csl-file))
     (let ((locales (expand-file-name "setup/.csl-locales" haozeke-site-root)))
-      (unless (file-exists-p (expand-file-name "locales-en-US.xml" locales))
-        (error "rg-csl: CSL locales are missing in %s. Run scripts/fetch-csl-styles.sh"
-               locales))
+      (dolist (name '("locales-en-US.xml" "locales-de-DE.xml"))
+        (unless (file-exists-p (expand-file-name name locales))
+          (error "rg-csl: CSL locales are missing %s in %s. Run scripts/fetch-csl-styles.sh"
+                 name locales)))
       (setq org-cite-csl-locales-dir locales))
     (advice-add 'org-cite-csl--style-file :override #'rg-csl-oc-style-file))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
