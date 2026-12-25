@@ -305,11 +305,11 @@ The original front matter is kept so it can be put back afterwards."
     nil))
 
 (defun rg-csl-keep-note-pandoc-output (pandoc-outfile)
-  "Keep Pandoc output from a note style and restore the original front matter.
+  "Keep Pandoc output from a note style by adding a references marker.
 PANDOC-OUTFILE is the file `org-hugo-pandoc-cite--run-pandoc' wrote.
 A note style writes footnotes and no references div, so ox-hugo would
-otherwise discard that output. A marker div is added here and removed
-again by `rg-fix-pandoc-output-around'."
+otherwise discard that output. The marker is removed again by
+`rg-fix-pandoc-output-around'."
   (save-match-data
     (when (and rg-csl--pandoc-note-style
                (stringp pandoc-outfile)
@@ -331,7 +331,8 @@ again by `rg-fix-pandoc-output-around'."
 ORIG is `org-hugo-pandoc-cite--run-pandoc'. The style rewrite is only
 for Pandoc, so a discarded Pandoc result does not publish an absolute
 style path."
-  (let ((pandoc-outfile (funcall orig file bib-list)))
+  (unwind-protect
+      (rg-csl-keep-note-pandoc-output (funcall orig file bib-list))
     (save-match-data
       (when (and rg-csl--pandoc-original-fm (file-exists-p file))
         (let ((text (with-temp-buffer
@@ -341,8 +342,7 @@ style path."
             (write-region (concat rg-csl--pandoc-fm-fence "\n" rg-csl--pandoc-original-fm
                                   rg-csl--pandoc-fm-fence "\n"
                                   (substring text (match-end 0)))
-                          nil file nil 'silent)))))
-    (rg-csl-keep-note-pandoc-output pandoc-outfile)))
+                          nil file nil 'silent)))))))
 
 (defun rg-csl-drop-note-marker (content)
   "Return CONTENT without the note-style marker and its References heading."
@@ -503,8 +503,10 @@ after this filter returns, so that copy is updated too."
     (setq org-cite-csl-styles-dir
           (file-name-directory haozeke-default-csl-file))
     (let ((locales (expand-file-name "setup/.csl-locales" haozeke-site-root)))
-      (when (file-exists-p (expand-file-name "locales-en-US.xml" locales))
-        (setq org-cite-csl-locales-dir locales)))
+      (unless (file-exists-p (expand-file-name "locales-en-US.xml" locales))
+        (error "rg-csl: CSL locales are missing in %s. Run scripts/fetch-csl-styles.sh"
+               locales))
+      (setq org-cite-csl-locales-dir locales))
     (advice-add 'org-cite-csl--style-file :override #'rg-csl-oc-style-file))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
   ;; into csl unless the post has one, before --citeproc reads it.

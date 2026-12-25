@@ -382,57 +382,82 @@ The two bodies must match, and no body line may start with a cut tail."
           (error
            (should (string-match-p "rg-csl:" (error-message-string err)))))))))
 
-(defun rg-cite-roundc-editor-bib ()
-  "Add a work with two authors and an editor to the fixture bibliography."
+(defun rg-cite-roundc-extra-bib ()
+  "Add an article with a month and an edited chapter to the fixture."
   (with-temp-buffer
     (insert-file-contents (expand-file-name "works.bib" rg-cite-roundc-dir))
     (goto-char (point-max))
-    (insert "@incollection{workD,\n  title = {Delta},\n  author = {Lovelace, Ada and Hopper, Grace},\n  editor = {Hamilton, Margaret},\n  booktitle = {Notes},\n  year = {2023},\n  month = mar,\n}\n")
+    (insert "@article{workD,\n  title = {Delta},\n  author = {Lovelace, Ada and Hopper, Grace},\n  journal = {Notes},\n  year = {2023},\n  month = mar,\n}\n")
+    (insert "@incollection{workE,\n  title = {Epsilon},\n  author = {Lovelace, Ada and Hopper, Grace},\n  editor = {Hamilton, Margaret},\n  booktitle = {Notes},\n  year = {2023},\n}\n")
     (write-region (point-min) (point-max)
                   (expand-file-name "works.bib" rg-cite-roundc-dir) nil 'silent)))
 
-(ert-deftest rg-dependent-style-keeps-its-locale ()
-  "A German dependent style stays German on both citation routes."
-  (rg-cite-roundc-prepare)
-  (rg-cite-roundc-editor-bib)
-  (let ((resolved (rg-csl-resolve "publizistik")))
+(defun rg-cite-roundc-locale-p (style)
+  "Non-nil when resolving STYLE kept a German default-locale."
+  (let ((resolved (rg-csl-resolve style)))
     (with-temp-buffer
       (insert-file-contents resolved)
       (goto-char (point-min))
-      (should (re-search-forward "<style\\b[^>]*default-locale=\"de-DE\"" nil t))
-      (should-not (re-search-forward "independent-parent" nil t))))
+      (and (re-search-forward "<style\\b[^>]*default-locale=\"de-DE\"" nil t)
+           (progn
+             (goto-char (point-min))
+             (not (re-search-forward "independent-parent" nil t)))))))
+
+(ert-deftest rg-dependent-style-keeps-its-locale ()
+  "A German dependent style stays German on both citation routes."
+  (should (rg-cite-roundc-locale-p "publizistik"))
+  (should (rg-cite-roundc-locale-p "abi-technik"))
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
   (let ((pandoc (rg-cite-roundc-body
                  (rg-cite-roundc-export "dep-pandoc" 'pandoc
                                         '("csl" . "publizistik")
-                                        "See [@workD].\n")))
+                                        "See [@workE].\n")))
         (org (rg-cite-roundc-body
               (rg-cite-roundc-export "dep-org" 'org "publizistik"
-                                     "See [cite:@workD].\n"))))
+                                     "See [cite:@workE].\n"))))
     (message "DEP pandoc\n%s" pandoc)
     (message "DEP org\n%s" org)
-    (should (string-match-p "und" pandoc))
-    (should (string-match-p "und" org))
-    (should-not (string-match-p "Lovelace and Hopper" pandoc))
-    (should-not (string-match-p "Lovelace and Hopper" org))))
+    (dolist (body (list pandoc org))
+      (should (string-match-p " und " body))
+      (should (string-match-p "Hrsg" body))
+      (should-not (string-match-p " and " body))
+      (should-not (string-match-p "Ed\\." body)))))
 
-(ert-deftest rg-note-style-reaches-pandoc-page ()
-  "A note style on the Pandoc route becomes footnotes, and the style id stays."
-  (rg-cite-roundc-prepare)
-  (rg-cite-roundc-editor-bib)
-  (let* ((md (rg-cite-roundc-export "note-pandoc" 'pandoc
-                                    '("csl" . "abi-technik")
-                                    "See [@workD].\n"))
-         (body (rg-cite-roundc-body md))
-         (text (with-temp-buffer (insert-file-contents md) (buffer-string))))
-    (message "NOTE pandoc\n%s" text)
+(defun rg-cite-note-page-should (text)
+  "Assert TEXT keeps a German note and publishes neither marker nor path."
+  (let ((body (with-temp-buffer
+                (insert text)
+                (goto-char (point-min))
+                (unless (looking-at "\\(?:---\\|\\+\\+\\+\\)\n")
+                  (error "no front matter"))
+                (forward-line 1)
+                (re-search-forward "^\\(?:---\\|\\+\\+\\+\\)\n")
+                (buffer-substring-no-properties (point) (point-max)))))
     (should-not (string-match-p "\\[@workD\\]" body))
     (should (string-match-p "\\[\\^fn:" body))
-    (should (string-match-p "und" body))
+    (should (string-match-p " und " body))
+    (should (string-match-p "März" body))
+    (should-not (string-match-p "March" body))
     (should-not (string-match-p "data-rg-note-style" text))
     (should-not (string-match-p "{#references}" text))
-    (should-not (string-match-p (regexp-quote haozeke-site-root) text)))
-  (let* ((org (rg-cite-roundc-write "note-yaml" 'pandoc '("csl" . "abi-technik")
-                                    "See [@workD].\n")))
+    (should-not (string-match-p (regexp-quote haozeke-site-root) text))))
+
+(ert-deftest rg-note-style-reaches-pandoc-page ()
+  "A note style on the Pandoc route becomes footnotes, without the marker.
+The published file does not keep the absolute style path Pandoc read."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (let ((text (with-temp-buffer
+                (insert-file-contents
+                 (rg-cite-roundc-export "note-pandoc" 'pandoc
+                                        '("csl" . "abi-technik")
+                                        "See [@workD].\n"))
+                (buffer-string))))
+    (message "NOTE pandoc\n%s" text)
+    (rg-cite-note-page-should text))
+  (let ((org (rg-cite-roundc-write "note-yaml" 'pandoc '("csl" . "abi-technik")
+                                   "See [@workD].\n")))
     (with-temp-buffer
       (insert-file-contents org)
       (goto-char (point-min))
@@ -441,31 +466,35 @@ The two bodies must match, and no body line may start with a cut tail."
     (with-current-buffer (find-file-noselect org)
       (org-hugo-export-all-wim-to-md)
       (kill-buffer))
-    (let* ((md (expand-file-name "content/posts/note-yaml.md"
-                                 (expand-file-name "out" rg-cite-roundc-dir)))
-           (text (with-temp-buffer (insert-file-contents md) (buffer-string))))
+    (let ((text (with-temp-buffer
+                  (insert-file-contents
+                   (expand-file-name "content/posts/note-yaml.md"
+                                     (expand-file-name "out" rg-cite-roundc-dir)))
+                  (buffer-string))))
       (message "NOTE yaml\n%s" text)
-      (should (string-match-p "\\[\\^fn:" text))
-      (should-not (string-match-p (regexp-quote haozeke-site-root) text))
-      (should-not (string-match-p "{#references}" text))
-      (should-not (string-match-p "data-rg-note-style" text))))
+      (rg-cite-note-page-should text)))
   (let ((org (rg-cite-roundc-body
               (rg-cite-roundc-export "note-org" 'org "abi-technik"
                                      "See [cite:@workD].\n"))))
     (message "NOTE org\n%s" org)
-    (should (string-match-p "und" org))))
+    (should (string-match-p " und " org))
+    (should (string-match-p "März" org))
+    (should-not (string-match-p "March" org))))
 
 (ert-deftest rg-editor-keeps-full-given-name ()
   "The default IEEE style writes an editor's given name in full."
   (rg-cite-roundc-prepare)
-  (rg-cite-roundc-editor-bib)
+  (rg-cite-roundc-extra-bib)
   (dolist (route '(pandoc org))
     (let ((body (rg-cite-roundc-body
                  (rg-cite-roundc-export
                   (format "editor-%s" route) route nil
-                  (if (eq route 'pandoc) "See [@workD].\n" "See [cite:@workD].\n")))))
+                  (if (eq route 'pandoc)
+                      "See [@workE].\n"
+                    "See [cite:@workE].\n")))))
       (message "EDITOR %s\n%s" route body)
       (should (string-match-p "Margaret Hamilton" body))
+      (should (string-match-p "Ada Lovelace" body))
       (should-not (string-match-p "M\\. Hamilton" body)))))
 
 (provide 'cite-match)

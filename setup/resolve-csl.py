@@ -106,6 +106,7 @@ def lookup_id(token, seen):
 STYLE_TAG = re.compile(r"<style\b[^>]*>", re.IGNORECASE)
 DEFAULT_LOCALE = re.compile(r"""\sdefault-locale\s*=\s*(['"])([^'"]*)\1""", re.IGNORECASE)
 INFO = re.compile(r"<info\b[^>]*>.*?</info>", re.IGNORECASE | re.DOTALL)
+LOCALE_TOKEN = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
 RESOLVED = ROOT / "setup" / ".csl-resolved"
 
 
@@ -126,6 +127,8 @@ def flatten(dependent, parent):
     dep_locale = DEFAULT_LOCALE.search(dep_tag)
     if dep_locale:
         locale = dep_locale.group(2)
+        if LOCALE_TOKEN.fullmatch(locale) is None:
+            die(f"default-locale in {dependent} is not a locale tag: {locale}")
         if DEFAULT_LOCALE.search(par_tag):
             new_tag = DEFAULT_LOCALE.sub(f' default-locale="{locale}"', par_tag, count=1)
         else:
