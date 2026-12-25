@@ -201,7 +201,8 @@ The caller's match data is kept."
   "Return the absolute CSL file for SPEC.
 SPEC is a style id such as \"apa\", a file name, or a path.
 Vendored styles win over the pinned checkout. A dependent style
-is followed to its parent. A missing id is an error.
+is followed to its parent and keeps the dependent style's locale.
+A missing id is an error.
 The caller's match data is kept, because advice calls this."
   (save-match-data (rg-csl--resolve spec)))
 
@@ -247,24 +248,119 @@ The site default is used when the post names no style."
           (setq start (+ beg (length line)))))))
   fm)
 
+(defvar rg-csl--pandoc-original-fm nil
+  "Front matter of the file Pandoc is about to read, before the style rewrite.
+Nil when that file had no front matter.")
+
+(defvar rg-csl--pandoc-fm-fence "---"
+  "Fence of the front matter saved in `rg-csl--pandoc-original-fm'.")
+
+(defvar rg-csl--pandoc-note-style nil
+  "Non-nil when the CSL style Pandoc is about to read is a note style.")
+
+(defconst rg-csl--note-marker
+  "<div id=\"refs\" class=\"references\" data-rg-note-style=\"1\"></div>"
+  "Marker that makes ox-hugo keep Pandoc output from a note style.
+It is removed again before the page is written.")
+
+(defun rg-csl--note-style-p (path)
+  "Non-nil when the CSL file PATH is a note style."
+  (with-temp-buffer
+    (insert-file-contents path)
+    (goto-char (point-min))
+    (and (re-search-forward "<style\\b[^>]*>" nil t)
+         (string-match-p "\\s-class\\s-*=\\s-*[\"']note[\"']"
+                         (match-string 0)))))
+
 (defun rg-csl-rewrite-pandoc-file (file &rest _ignore)
   "Rewrite style ids in the YAML front matter of FILE to local paths.
-Extra arguments are ignored so this can run before Pandoc."
+Extra arguments are ignored so this can run before Pandoc.
+The original front matter is kept so it can be put back afterwards."
   (let ((text (with-temp-buffer
                 (insert-file-contents file)
                 (buffer-string))))
+    (setq rg-csl--pandoc-original-fm nil
+          rg-csl--pandoc-note-style nil)
     (save-match-data
-      (when (string-match "\\`---\n\\(\\(?:.*\n\\)*?\\)---\n" text)
+      (when (string-match "\\`\\(---\\|\\+\\+\\+\\)\n\\(\\(?:.*\n\\)*?\\)\\1\n" text)
         ;; Read both values before the rewrite. It runs regexps of its
         ;; own and so replaces the match data.
-        (let* ((fm (match-string 1 text))
+        (let* ((fence (match-string 1 text))
+               (fm (match-string 2 text))
                (body-start (match-end 0))
-               (new (rg-csl--rewrite-front-matter fm)))
+               (new (if (equal fence "---") (rg-csl--rewrite-front-matter fm) fm)))
+          (setq rg-csl--pandoc-original-fm fm
+                rg-csl--pandoc-fm-fence fence)
           (unless (equal fm new)
-            (write-region (concat "---\n" new "---\n"
+            (write-region (concat fence "\n" new fence "\n"
                                   (substring text body-start))
-                          nil file nil 'silent)))))
+                          nil file nil 'silent))
+          (let ((style (if (string-match "^\\(?:csl\\|citation-style\\)\\(?:[ \t]*:[ \t]*\\|[ \t]*=[ \t]*\\)\\(.*\\)\n" new)
+                           (rg-csl--yaml-scalar (match-string 1 new))
+                         haozeke-default-csl-file)))
+            (when (and style (not (file-exists-p style)))
+              (setq style (ignore-errors (rg-csl-resolve style))))
+            (when (and style (file-exists-p style))
+              (setq rg-csl--pandoc-note-style (rg-csl--note-style-p style)))))))
     nil))
+
+(defun rg-csl-keep-note-pandoc-output (pandoc-outfile)
+  "Keep Pandoc output from a note style and restore the original front matter.
+PANDOC-OUTFILE is the file `org-hugo-pandoc-cite--run-pandoc' wrote.
+A note style writes footnotes and no references div, so ox-hugo would
+otherwise discard that output. A marker div is added here and removed
+again by `rg-fix-pandoc-output-around'."
+  (save-match-data
+    (when (and rg-csl--pandoc-note-style
+               (stringp pandoc-outfile)
+               (file-exists-p pandoc-outfile))
+      (with-temp-buffer
+        (insert-file-contents pandoc-outfile)
+        (goto-char (point-min))
+        (unless (re-search-forward org-hugo-pandoc-cite--references-header-regexp nil t)
+          (goto-char (point-min))
+          (when (re-search-forward "^\\[\\^fn:[^]\\n]+\\]:" nil t)
+            (goto-char (point-max))
+            (unless (bolp) (insert "\n"))
+            (insert "\n" rg-csl--note-marker "\n")
+            (write-region (point-min) (point-max) pandoc-outfile nil 'silent))))))
+  pandoc-outfile)
+
+(defun rg-csl-restore-pandoc-file (orig file bib-list)
+  "Run ORIG, then put the original front matter back in FILE.
+ORIG is `org-hugo-pandoc-cite--run-pandoc'. The style rewrite is only
+for Pandoc, so a discarded Pandoc result does not publish an absolute
+style path."
+  (let ((pandoc-outfile (funcall orig file bib-list)))
+    (save-match-data
+      (when (and rg-csl--pandoc-original-fm (file-exists-p file))
+        (let ((text (with-temp-buffer
+                      (insert-file-contents file)
+                      (buffer-string))))
+          (when (string-match "\\`\\(?:---\\|\\+\\+\\+\\)\n\\(?:.*\n\\)*?\\(?:---\\|\\+\\+\\+\\)\n" text)
+            (write-region (concat rg-csl--pandoc-fm-fence "\n" rg-csl--pandoc-original-fm
+                                  rg-csl--pandoc-fm-fence "\n"
+                                  (substring text (match-end 0)))
+                          nil file nil 'silent)))))
+    (rg-csl-keep-note-pandoc-output pandoc-outfile)))
+
+(defun rg-csl-drop-note-marker (content)
+  "Return CONTENT without the note-style marker and its References heading."
+  (save-match-data
+    (let ((at (string-search rg-csl--note-marker content)))
+      (if (not at)
+          content
+        (let ((start at)
+              (end (+ at (length rg-csl--note-marker))))
+          (when (string-match "\\`\n  <div></div>" (substring content end))
+            (setq end (+ end (length "\n  <div></div>"))))
+          (when (and (< end (length content)) (= (aref content end) ?\n))
+            (setq end (1+ end)))
+          (let ((before (substring content 0 start)))
+            (when (string-match "\\(?:\\`\\|\n\\)#+ [^\n]*{#references}\n+\n\\'" before)
+              (setq start (+ (match-beginning 0)
+                             (if (= (aref before (match-beginning 0)) ?\n) 1 0)))))
+          (concat (substring content 0 start) (substring content end)))))))
 
 (defconst rg-bracket-mark-open (string #xE000)
   "Stands for the opening bracket of an escaped pair while ox-hugo runs.
@@ -358,7 +454,7 @@ arguments. The pairs come back as plain brackets in the result."
                       content)
                     args)))
     (if (stringp out)
-        (rg-show-square-brackets out)
+        (rg-csl-drop-note-marker (rg-show-square-brackets out))
       out)))
 
 (defun haozeke-add-cite-bib-front-matter (orig-fun body backend info)
@@ -406,6 +502,9 @@ after this filter returns, so that copy is updated too."
     (setq org-cite-csl--fallback-style-file haozeke-default-csl-file)
     (setq org-cite-csl-styles-dir
           (file-name-directory haozeke-default-csl-file))
+    (let ((locales (expand-file-name "setup/.csl-locales" haozeke-site-root)))
+      (when (file-exists-p (expand-file-name "locales-en-US.xml" locales))
+        (setq org-cite-csl-locales-dir locales)))
     (advice-add 'org-cite-csl--style-file :override #'rg-csl-oc-style-file))
   ;; Pandoc route: default-csl.lua copies the metadata field default-csl
   ;; into csl unless the post has one, before --citeproc reads it.
@@ -424,6 +523,8 @@ after this filter returns, so that copy is updated too."
                       (member "--citeproc" args)))))
     (advice-add 'org-hugo-pandoc-cite--run-pandoc :before
                 #'rg-csl-rewrite-pandoc-file)
+    (advice-add 'org-hugo-pandoc-cite--run-pandoc :around
+                #'rg-csl-restore-pandoc-file)
     (advice-add 'org-hugo-pandoc-cite--fix-pandoc-output :around
                 #'rg-fix-pandoc-output-around))
   (advice-add 'org-hugo-body-filter :around #'haozeke-add-cite-bib-front-matter))

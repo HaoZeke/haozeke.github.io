@@ -4,7 +4,9 @@
 Vendored styles in content-org/biblio/csl win. Any other id is read from
 the pinned checkout at setup/.csl-styles. A dependent style, one whose
 link rel is independent-parent, is followed to that parent in the same
-trees. Nothing is downloaded. A missing id exits non-zero.
+trees. The dependent style's default-locale and info are written onto a
+copy of that parent, so a German dependent style stays German.
+Nothing is downloaded. A missing id exits non-zero.
 """
 
 import re
@@ -101,6 +103,51 @@ def lookup_id(token, seen):
     )
 
 
+STYLE_TAG = re.compile(r"<style\b[^>]*>", re.IGNORECASE)
+DEFAULT_LOCALE = re.compile(r"""\sdefault-locale\s*=\s*(['"])([^'"]*)\1""", re.IGNORECASE)
+INFO = re.compile(r"<info\b[^>]*>.*?</info>", re.IGNORECASE | re.DOTALL)
+RESOLVED = ROOT / "setup" / ".csl-resolved"
+
+
+def style_tag(text, path):
+    match = STYLE_TAG.search(text)
+    if match is None:
+        die(f"no style element in {path}")
+    return match
+
+
+def flatten(dependent, parent):
+    """Write the parent style with the dependent style's locale and info."""
+    dep = dependent.read_text(encoding="utf-8")
+    par = parent.read_text(encoding="utf-8")
+    dep_tag = style_tag(dep, dependent).group(0)
+    par_match = style_tag(par, parent)
+    par_tag = par_match.group(0)
+    dep_locale = DEFAULT_LOCALE.search(dep_tag)
+    if dep_locale:
+        locale = dep_locale.group(2)
+        if DEFAULT_LOCALE.search(par_tag):
+            new_tag = DEFAULT_LOCALE.sub(f' default-locale="{locale}"', par_tag, count=1)
+        else:
+            new_tag = par_tag[:-1].rstrip() + f' default-locale="{locale}">'
+        par = par[: par_match.start()] + new_tag + par[par_match.end():]
+    dep_info = INFO.search(dep)
+    par_info = INFO.search(par)
+    if dep_info and par_info:
+        info = re.sub(
+            r"[ \t]*<link\b[^>]*>\n?",
+            lambda m: "" if REL_PARENT.search(m.group(0)) else m.group(0),
+            dep_info.group(0),
+            flags=re.IGNORECASE,
+        )
+        par = par[: par_info.start()] + info + par[par_info.end():]
+    RESOLVED.mkdir(parents=True, exist_ok=True)
+    out = RESOLVED / f"{dependent.stem}.csl"
+    if not out.is_file() or out.read_text(encoding="utf-8") != par:
+        out.write_text(par, encoding="utf-8")
+    return out.resolve()
+
+
 def unwrap(path, seen):
     path = path.resolve()
     if path in seen:
@@ -110,11 +157,14 @@ def unwrap(path, seen):
     if href is None:
         return path
     if href.startswith(("http://", "https://")):
-        return lookup_id(style_token(href), seen)
-    relative = (path.parent / href).resolve()
-    if relative.is_file():
-        return unwrap(relative, seen)
-    return lookup_id(style_token(href), seen)
+        parent = lookup_id(style_token(href), seen)
+    else:
+        relative = (path.parent / href).resolve()
+        if relative.is_file():
+            parent = unwrap(relative, seen)
+        else:
+            parent = lookup_id(style_token(href), seen)
+    return flatten(path, parent)
 
 
 def existing_file(spec):

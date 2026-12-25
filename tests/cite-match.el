@@ -382,5 +382,91 @@ The two bodies must match, and no body line may start with a cut tail."
           (error
            (should (string-match-p "rg-csl:" (error-message-string err)))))))))
 
+(defun rg-cite-roundc-editor-bib ()
+  "Add a work with two authors and an editor to the fixture bibliography."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "works.bib" rg-cite-roundc-dir))
+    (goto-char (point-max))
+    (insert "@incollection{workD,\n  title = {Delta},\n  author = {Lovelace, Ada and Hopper, Grace},\n  editor = {Hamilton, Margaret},\n  booktitle = {Notes},\n  year = {2023},\n  month = mar,\n}\n")
+    (write-region (point-min) (point-max)
+                  (expand-file-name "works.bib" rg-cite-roundc-dir) nil 'silent)))
+
+(ert-deftest rg-dependent-style-keeps-its-locale ()
+  "A German dependent style stays German on both citation routes."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-editor-bib)
+  (let ((resolved (rg-csl-resolve "publizistik")))
+    (with-temp-buffer
+      (insert-file-contents resolved)
+      (goto-char (point-min))
+      (should (re-search-forward "<style\\b[^>]*default-locale=\"de-DE\"" nil t))
+      (should-not (re-search-forward "independent-parent" nil t))))
+  (let ((pandoc (rg-cite-roundc-body
+                 (rg-cite-roundc-export "dep-pandoc" 'pandoc
+                                        '("csl" . "publizistik")
+                                        "See [@workD].\n")))
+        (org (rg-cite-roundc-body
+              (rg-cite-roundc-export "dep-org" 'org "publizistik"
+                                     "See [cite:@workD].\n"))))
+    (message "DEP pandoc\n%s" pandoc)
+    (message "DEP org\n%s" org)
+    (should (string-match-p "und" pandoc))
+    (should (string-match-p "und" org))
+    (should-not (string-match-p "Lovelace and Hopper" pandoc))
+    (should-not (string-match-p "Lovelace and Hopper" org))))
+
+(ert-deftest rg-note-style-reaches-pandoc-page ()
+  "A note style on the Pandoc route becomes footnotes, and the style id stays."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-editor-bib)
+  (let* ((md (rg-cite-roundc-export "note-pandoc" 'pandoc
+                                    '("csl" . "abi-technik")
+                                    "See [@workD].\n"))
+         (body (rg-cite-roundc-body md))
+         (text (with-temp-buffer (insert-file-contents md) (buffer-string))))
+    (message "NOTE pandoc\n%s" text)
+    (should-not (string-match-p "\\[@workD\\]" body))
+    (should (string-match-p "\\[\\^fn:" body))
+    (should (string-match-p "und" body))
+    (should-not (string-match-p "data-rg-note-style" text))
+    (should-not (string-match-p "{#references}" text))
+    (should-not (string-match-p (regexp-quote haozeke-site-root) text)))
+  (let* ((org (rg-cite-roundc-write "note-yaml" 'pandoc '("csl" . "abi-technik")
+                                    "See [@workD].\n")))
+    (with-temp-buffer
+      (insert-file-contents org)
+      (goto-char (point-min))
+      (insert "#+hugo_front_matter_format: yaml\n")
+      (write-region (point-min) (point-max) org nil 'silent))
+    (with-current-buffer (find-file-noselect org)
+      (org-hugo-export-all-wim-to-md)
+      (kill-buffer))
+    (let* ((md (expand-file-name "content/posts/note-yaml.md"
+                                 (expand-file-name "out" rg-cite-roundc-dir)))
+           (text (with-temp-buffer (insert-file-contents md) (buffer-string))))
+      (message "NOTE yaml\n%s" text)
+      (should (string-match-p "\\[\\^fn:" text))
+      (should-not (string-match-p (regexp-quote haozeke-site-root) text))
+      (should-not (string-match-p "{#references}" text))
+      (should-not (string-match-p "data-rg-note-style" text))))
+  (let ((org (rg-cite-roundc-body
+              (rg-cite-roundc-export "note-org" 'org "abi-technik"
+                                     "See [cite:@workD].\n"))))
+    (message "NOTE org\n%s" org)
+    (should (string-match-p "und" org))))
+
+(ert-deftest rg-editor-keeps-full-given-name ()
+  "The default IEEE style writes an editor's given name in full."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-editor-bib)
+  (dolist (route '(pandoc org))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-export
+                  (format "editor-%s" route) route nil
+                  (if (eq route 'pandoc) "See [@workD].\n" "See [cite:@workD].\n")))))
+      (message "EDITOR %s\n%s" route body)
+      (should (string-match-p "Margaret Hamilton" body))
+      (should-not (string-match-p "M\\. Hamilton" body)))))
+
 (provide 'cite-match)
 ;;; cite-match.el ends here
