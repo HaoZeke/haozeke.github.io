@@ -86,11 +86,13 @@ pin_of "$root/setup/csl-locales.pin" locales
 locales_pin=$_pin
 locales=$root/setup/.csl-locales
 if ! have_pin "$locales" "$locales_pin" \
-  || [ ! -f "$locales/locales-en-US.xml" ]; then
+  || [ ! -f "$locales/locales-en-US.xml" ] \
+  || [ ! -f "$locales/locales-de-DE.xml" ]; then
   checkout "$locales" https://github.com/citation-style-language/locales.git \
     "$locales_pin" locales
-  if [ ! -f "$locales/locales-en-US.xml" ]; then
-    echo "fetch-csl-styles: $locales_pin is missing locales-en-US.xml" >&2
+  if [ ! -f "$locales/locales-en-US.xml" ] \
+    || [ ! -f "$locales/locales-de-DE.xml" ]; then
+    echo "fetch-csl-styles: $locales_pin is missing locales-en-US.xml or locales-de-DE.xml" >&2
     exit 1
   fi
 fi
