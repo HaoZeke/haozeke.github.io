@@ -259,16 +259,23 @@ so de is read as de-DE and en as en-US."
    (t (error "rg-csl: citeproc is not loaded, so locale %s cannot be checked"
              locale))))
 
+(defun rg-csl--locale-file-tag (path &optional locale)
+  "Return the locale tag whose file citeproc reads for the CSL file PATH.
+LOCALE is the document language. The style's default-locale wins
+when PATH names one. Otherwise LOCALE, or en. The tag is what
+`rg-csl--citeproc-locale-tag' returns, so fr is fr-FR."
+  (rg-csl--citeproc-locale-tag
+   (or (rg-csl--style-locale-attribute path) locale "en")))
+
 (defun rg-csl--require-org-locale (path locales &optional locale)
   "Return PATH when LOCALES has the locale file citeproc will read.
 citeproc uses the style's default-locale when PATH has one.
 Otherwise it uses LOCALE, the document language, or en.
 citeproc-locale-getter-from-dir opens locales-TAG.xml and, when
 that file is missing, renders en-US. TAG comes from
-`rg-csl--citeproc-locale-tag'. locales-de.xml does not satisfy a
+`rg-csl--locale-file-tag'. locales-de.xml does not satisfy a
 de-DE style, and locales-fr.xml does not satisfy fr."
-  (let* ((chosen (or (rg-csl--style-locale-attribute path) locale "en"))
-         (tag (rg-csl--citeproc-locale-tag chosen))
+  (let* ((tag (rg-csl--locale-file-tag path locale))
          (file (expand-file-name (concat "locales-" tag ".xml") locales)))
     (unless (file-exists-p file)
       (error "rg-csl: CSL locale %s is missing in %s. Run scripts/fetch-csl-styles.sh"
@@ -325,10 +332,40 @@ It is removed again before the page is written.")
          (string-match-p "\\s-class\\s-*=\\s-*[\"']note[\"']"
                          (match-string 0)))))
 
+(defun rg-csl--document-language ()
+  "Return the language of the Org buffer being exported, or \"en\".
+A subtree property wins, then #+LANGUAGE. A buffer that is not
+in Org mode, such as a direct rewrite of a Markdown file, is
+\"en\"."
+  (or (and (derived-mode-p 'org-mode)
+           (or (org-string-nw-p (org-entry-get nil "EXPORT_LANGUAGE" t))
+               (save-excursion
+                 (save-restriction
+                   (widen)
+                   (goto-char (point-min))
+                   (let ((case-fold-search t))
+                     (when (re-search-forward
+                            "^[ \t]*#\\+language:[ \t]*\\(.*\\)$" nil t)
+                       (org-string-nw-p (org-trim (match-string 1)))))))))
+      "en"))
+
+(defun rg-csl--set-yaml-lang (fm tag)
+  "Return FM with its lang line set to TAG.
+Pandoc citeproc prefers lang to the style's default-locale, so
+TAG is that attribute when the style names one."
+  (let ((line (format "lang: %s\n" tag)))
+    (if (string-match "^lang:[ \t]*.*\n" fm)
+        (replace-match line t t fm)
+      (concat line fm))))
+
 (defun rg-csl-rewrite-pandoc-file (file &rest _ignore)
   "Rewrite style ids in the YAML front matter of FILE to local paths.
 Extra arguments are ignored so this can run before Pandoc.
-The original front matter is kept so it can be put back afterwards."
+The original front matter is kept so it can be put back afterwards.
+A YAML file also gains lang, and the export stops when the locale
+file for that lang is missing. ox-hugo adds a locale field only
+when HUGO_WITH_LOCALE is set, and the YAML Pandoc reads does not
+copy that field, so #+LANGUAGE would otherwise be dropped."
   (let ((text (with-temp-buffer
                 (insert-file-contents file)
                 (buffer-string))))
@@ -342,20 +379,31 @@ The original front matter is kept so it can be put back afterwards."
         (let* ((fence (match-string 1 text))
                (fm (match-string 2 text))
                (body-start (match-end 0))
-               (new (if (equal fence "---") (rg-csl--rewrite-front-matter fm) fm)))
+               (new (if (equal fence "---") (rg-csl--rewrite-front-matter fm) fm))
+               (style (if (string-match "^\\(?:csl\\|citation-style\\)\\(?:[ \t]*:[ \t]*\\|[ \t]*=[ \t]*\\)\\(.*\\)\n" new)
+                          (rg-csl--yaml-scalar (match-string 1 new))
+                        haozeke-default-csl-file)))
+          (when (and style (not (file-exists-p style)))
+            (setq style (ignore-errors (rg-csl-resolve style))))
+          (when (and style (file-exists-p style))
+            (setq rg-csl--pandoc-note-style (rg-csl--note-style-p style))
+            (when (equal fence "---")
+              (let ((locales (or (and (boundp 'org-cite-csl-locales-dir)
+                                      org-cite-csl-locales-dir)
+                                 (expand-file-name "setup/.csl-locales"
+                                                   haozeke-site-root)))
+                    (doc (rg-csl--document-language)))
+                ;; Stop before writing. A missing file must not reach
+                ;; Pandoc, which would render its embedded English.
+                (rg-csl--require-org-locale style locales doc)
+                (setq new (rg-csl--set-yaml-lang
+                           new (rg-csl--locale-file-tag style doc))))))
           (setq rg-csl--pandoc-original-fm fm
                 rg-csl--pandoc-fm-fence fence)
           (unless (equal fm new)
             (write-region (concat fence "\n" new fence "\n"
                                   (substring text body-start))
-                          nil file nil 'silent))
-          (let ((style (if (string-match "^\\(?:csl\\|citation-style\\)\\(?:[ \t]*:[ \t]*\\|[ \t]*=[ \t]*\\)\\(.*\\)\n" new)
-                           (rg-csl--yaml-scalar (match-string 1 new))
-                         haozeke-default-csl-file)))
-            (when (and style (not (file-exists-p style)))
-              (setq style (ignore-errors (rg-csl-resolve style))))
-            (when (and style (file-exists-p style))
-              (setq rg-csl--pandoc-note-style (rg-csl--note-style-p style)))))))
+                          nil file nil 'silent)))))
     nil))
 
 (defun rg-csl-keep-note-pandoc-output (pandoc-outfile)

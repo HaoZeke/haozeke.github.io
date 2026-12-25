@@ -602,5 +602,91 @@ citeproc would otherwise warn and publish en-US."
       (setq org-cite-csl-locales-dir saved)
       (delete-directory locales t))))
 
+(defun rg-cite-roundc-pandoc-lang (name keywords)
+  "Export a Pandoc fixture NAME with KEYWORDS inserted, and return its path.
+KEYWORDS is a string of Org lines, or nil."
+  (let ((org (rg-cite-roundc-write name 'pandoc nil "See [@workE].\n"))
+        (buf nil))
+    (when keywords
+      (with-temp-buffer
+        (insert-file-contents org)
+        (goto-char (point-min))
+        (insert keywords)
+        (write-region (point-min) (point-max) org nil 'silent)))
+    (unwind-protect
+        (progn
+          (setq buf (find-file-noselect org))
+          (with-current-buffer buf
+            (org-hugo-export-all-wim-to-md))
+          (expand-file-name (concat "content/posts/" name ".md")
+                            (expand-file-name "out" rg-cite-roundc-dir)))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))))
+
+(ert-deftest rg-pandoc-route-requires-the-document-locale ()
+  "The Pandoc route stops when the document language's locale file is missing.
+Pandoc embeds its locale text and does not read the locale directory.
+The YAML it reads has no lang unless this route adds one, whether
+or not HUGO_WITH_LOCALE is set. A style that names a locale keeps
+that locale."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (let* ((locales (make-temp-file "rg-pandoc-locale-" t))
+         (saved org-cite-csl-locales-dir)
+         (root haozeke-site-root)
+         (caught nil))
+    (unwind-protect
+        (progn
+          (copy-file (expand-file-name "setup/.csl-locales/locales-en-US.xml" root)
+                     (expand-file-name "locales-en-US.xml" locales))
+          (copy-file (expand-file-name "setup/.csl-locales/locales-de-DE.xml" root)
+                     (expand-file-name "locales-de-DE.xml" locales))
+          (setq org-cite-csl-locales-dir locales)
+          (dolist (case '(("pandoc-fr" "#+LANGUAGE: fr\n")
+                          ("pandoc-fr-flag" "#+LANGUAGE: fr\n#+hugo_with_locale: t\n")))
+            (setq caught nil)
+            (condition-case err
+                (rg-cite-roundc-pandoc-lang (car case) (cadr case))
+              (error (setq caught (error-message-string err))))
+            (should (and caught (string-match-p "fr-FR" caught))))
+          (let* ((org (rg-cite-roundc-write "pandoc-de" 'pandoc
+                                            '("csl" . "publizistik")
+                                            "See [@workE].\n")))
+            (with-temp-buffer
+              (insert-file-contents org)
+              (goto-char (point-min))
+              (insert "#+LANGUAGE: fr\n")
+              (write-region (point-min) (point-max) org nil 'silent))
+            (with-current-buffer (find-file-noselect org)
+              (org-hugo-export-all-wim-to-md)
+              (kill-buffer))
+            (let ((body (rg-cite-roundc-body
+                         (expand-file-name "content/posts/pandoc-de.md"
+                                           (expand-file-name "out" rg-cite-roundc-dir)))))
+              (message "PANDOC-DE\n%s" body)
+              (should (string-match-p " und " body))
+              (should (string-match-p "Hrsg" body))
+              (should-not (string-match-p " et " body))
+              (should-not (string-match-p "Éd\\." body))))
+          (copy-file (expand-file-name "setup/.csl-locales/locales-fr-FR.xml" root)
+                     (expand-file-name "locales-fr-FR.xml" locales))
+          (dolist (case '(("pandoc-fr" "#+LANGUAGE: fr\n" nil)
+                          ("pandoc-fr-flag" "#+LANGUAGE: fr\n#+hugo_with_locale: t\n" t)))
+            (let* ((md (rg-cite-roundc-pandoc-lang (car case) (cadr case)))
+                   (text (with-temp-buffer
+                           (insert-file-contents md)
+                           (buffer-string)))
+                   (body (rg-cite-roundc-body md)))
+              (message "PANDOC-FR %s\n%s" (car case) body)
+              (should (string-match-p " et " body))
+              (should (string-match-p "Éd\\." body))
+              (should-not (string-match-p "Ed\\." body))
+              (should-not (string-match-p "^lang:" text))
+              (if (nth 2 case)
+                  (should (string-match-p "^locale = \"fr\"" text))
+                (should-not (string-match-p "^locale " text))))))
+      (setq org-cite-csl-locales-dir saved)
+      (delete-directory locales t))))
+
 (provide 'cite-match)
 ;;; cite-match.el ends here
