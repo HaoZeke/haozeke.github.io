@@ -92,7 +92,8 @@
   {{- end -}}
 {{- end -}}
 {{- $html | safeHTML -}}
-{{- /* The theme loads ookcite-embed only when .Content already holds ook-copy. This partial adds those buttons after .Content, so a page with no OokCite token would leave Copy BibTeX hidden. */ -}}
+{{- /* These buttons are added after Hugo renders .Content. */ -}}
+{{- /* The theme script check still reads that earlier content. */ -}}
 {{- $ookDisabled := and (ne .Site.Params.Ookcite nil) (not (partial "integration-enabled.html" .Site.Params.Ookcite)) -}}
 {{- $themeLoads := and (not $ookDisabled) (or (ne $token "") (.HasShortcode "ookcite-collection") (.HasShortcode "ookcite-work") (.HasShortcode "ookcite-bib") (.HasShortcode "ookcite-reading-list") (in .Content "ook-copy") (in .Content "ook-tools")) -}}
 {{- if and (in $html "ook-copy") (not $ookDisabled) (not $themeLoads) -}}
