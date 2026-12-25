@@ -8,7 +8,14 @@ import test from "node:test";
 const script = new URL("../scripts/fetch-csl-styles.sh", import.meta.url).pathname;
 
 // A commit hook that runs these tests exports the site's own index.
-const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...outside } = process.env;
+const {
+  GIT_DIR,
+  GIT_WORK_TREE,
+  GIT_INDEX_FILE,
+  GIT_COMMON_DIR,
+  GIT_OBJECT_DIRECTORY,
+  ...outside
+} = process.env;
 
 function git(cwd, args) {
   const run = spawnSync("git", ["-C", cwd, ...args], {
@@ -146,4 +153,45 @@ test("an exported index file does not reach the CSL checkouts", () => {
   assert.equal(run.status, 0, run.stderr);
   assert.doesNotMatch(run.stderr, /restoring/);
   assert.equal(git(site, ["ls-files"]), "scripts/fetch-csl-styles.sh");
+});
+
+test("a caller's common dir or object dir does not redirect the CSL checkout", () => {
+  const site = mkdtempSync(join(tmpdir(), "csl-common-"));
+  mkdirSync(join(site, "scripts"), { recursive: true });
+  mkdirSync(join(site, "setup"), { recursive: true });
+  copyFileSync(script, join(site, "scripts", "fetch-csl-styles.sh"));
+  git(site, ["init", "-q"]);
+  git(site, ["add", "scripts"]);
+  const styles = join(site, "setup", ".csl-styles");
+  const stylesPin = cached(styles, {
+    "apa.csl": "apa\n",
+    "dependent/publizistik.csl": "publizistik\n",
+  });
+  const localesPin = cached(join(site, "setup", ".csl-locales"), {
+    "locales-en-US.xml": "en\n",
+    "locales-de-DE.xml": "de\n",
+    "locales-fr-FR.xml": "fr\n",
+  });
+  writeFileSync(join(site, "setup", "csl-styles.pin"), stylesPin + "\n");
+  writeFileSync(join(site, "setup", "csl-locales.pin"), localesPin + "\n");
+  const apa = join(styles, "apa.csl");
+  const leaks = [
+    ["GIT_COMMON_DIR", join(site, ".git")],
+    ["GIT_OBJECT_DIRECTORY", join(site, ".git", "objects")],
+  ];
+  for (const [key, value] of leaks) {
+    writeFileSync(apa, "changed\n");
+    const run = spawnSync("sh", [join(site, "scripts", "fetch-csl-styles.sh")], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_ALLOW_PROTOCOL: "file",
+        [key]: value,
+      },
+    });
+    assert.equal(run.status, 0, `${key}\n${run.stderr}`);
+    assert.match(run.stderr, /restoring/);
+    assert.equal(readFileSync(apa, "utf8"), "apa\n");
+    assert.equal(git(site, ["ls-files"]), "scripts/fetch-csl-styles.sh");
+  }
 });

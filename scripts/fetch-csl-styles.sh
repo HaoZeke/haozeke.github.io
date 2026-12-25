@@ -15,7 +15,10 @@ root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 # read this site repository instead of the checkout. A commit hook
 # also gets GIT_INDEX_FILE, and a restore would then write the CSL
 # files into the index of this site repository.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# GIT_COMMON_DIR or GIT_OBJECT_DIRECTORY sends that same checkout
+# to the caller's object store. git then reports a bad HEAD and the
+# hook aborts the commit.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 export GIT_TERMINAL_PROMPT=0
 
 # Leave the pin in $_pin. LABEL names it in errors.
