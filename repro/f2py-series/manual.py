@@ -7,13 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from numpy.f2py import get_include
-
 
 def listings(source):
     blocks = {}
     pattern = re.compile(
-        r"^#\+name: ([a-z-]+)\n#\+begin_src [^\n]+\n(.*?)^#\+end_src",
+        r"^#\+name: ([a-z-]+)\n(?:#\+\w+:[^\n]*\n)*"
+        r"#\+begin_src [^\n]+\n(.*?)^#\+end_src",
         re.I | re.M | re.S,
     )
     for name in ("all-posts.org", "f2py-inheritance-operators.org"):
@@ -54,6 +53,12 @@ class Example:
         self.run("meson", "setup", "build")
         self.run("meson", "compile", "-C", "build", "-j", "2")
 
+    def fortranobject(self):
+        from numpy.f2py import get_include
+
+        for filename in ("fortranobject.c", "fortranobject.h"):
+            shutil.copyfile(Path(get_include()) / filename, self.path / filename)
+
     def python(self, code):
         test = self.path / "check.py"
         test.write_text('import sys\nsys.path.insert(0, "build")\n' + code, encoding="utf-8")
@@ -75,8 +80,7 @@ def fibonacci(root, get):
         "meson.build": get("fib-meson"),
     })
     f.run(sys.executable, "-m", "numpy.f2py", "--lower", "-m", "fib", "fib1.f")
-    for filename in ("fortranobject.c", "fortranobject.h"):
-        shutil.copyfile(Path(get_include()) / filename, f.path / filename)
+    f.fortranobject()
     f.meson()
     f.python("""import fib
 import numpy as np
@@ -250,12 +254,14 @@ assert v.view is None and d.label is None""",
         example.python(get(f"{key}-python") + "\n" + test + "\n")
 
 
+groups = (fibonacci, cartesian, objects, wrappers, fork)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path,
                         default=Path(__file__).resolve().parents[2] / "content-org")
     parser.add_argument("--output", type=Path, required=True, help="New directory for the examples")
-    groups = (fibonacci, cartesian, objects, wrappers, fork)
     parser.add_argument("--only", choices=[group.__name__ for group in groups])
     args = parser.parse_args()
     if not __debug__:
