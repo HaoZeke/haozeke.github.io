@@ -6912,36 +6912,37 @@ A lot has happened on the tooling end, even though the documentation itself has 
 CLOSED: [2026-02-02 Mon 08:26]
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-cpp-dox-sph-doxyrest
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("C++ documentation practices")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/dot-doxyrest-workflow.png")
 :END:
 #+BEGIN_QUOTE
-Unifying C++ and Python documentation.
+I would quite like to get from the Python documentation to the C++
+function that does the work.
 #+END_QUOTE
 ** Background
 For almost half a decade my C++ projects have been either scoped to where plain
 Doxygen works well enough [fn:: e.g. [[https://docs.dseams.info][d-SEAMS]], or [[https://symengine.org/symengine/md_md_doc_guide.html][Symengine]]], or largely
 undocumented at the C++ API level [fn:: e.g. [[https://eondocs.org][eOn]], which works out since
 computational chemists don't write C++ anyway, the user-docs and YAML are
-enough]. While integrating with Sphinx via ~exhale~ or ~breathe~ [[Documenting C++ with Doxygen and Sphinx - Exhale][shown earlier]] [fn:: or in [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]] works well, it often
-fails to provide a smooth source code view or struggles with modern C++
-constructs.
+enough]. I have [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with
+Sphinx [fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]]. I still run into problems with some
+of the newer C++ constructs. More often I find myself looking for the
+source of a function.
 
-For smaller, well formed libraries, the drawbacks of not being able to read the
-source are manifold, tending towards over-verbose documentation strings. Back in
+For a small library it is quite easy to end up writing more in the
+docstring than in the body of the function. Back in
 2020 during the [[SymEngine and the Season of Docs][season of docs for Symengine]], I
 stuck to pure ~doxygen~ with a [[https://github.com/HaoZeke/doxyYoda][custom theme, doxyYoda]], a setup which served me
 well for Fortran projects like [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: before [[https://forddocs.readthedocs.io/en/stable/][FORD]] became popular
 as well], and continues to be attractive.
 
-Given the advent of ~pixi~, however, it is worth revisiting the ~doxyrest~ setup
-[fn:: a fantastic, if slightly under-documented code]. For the most part, the
-focus will be on implementation within a ~meson~ based project, [[https://rgpot.rgoswami.me][rgpot]], which
-defines an RPC interface for accessing forces and energies, typically for an
-atomistic calculation, before demonstrating the benefit for a much larger
-project, [[https://docs.metatensor.org/metatomic/][metatomic]].
+With ~pixi~ I had an excuse to have another go at ~doxyrest~
+[fn:: A fantastic, if slightly under-documented code.]. I tried it on
+[[https://rgpot.rgoswami.me][rgpot]], a ~meson~ project which lets me ask for the forces and energy
+of a configuration of atoms over RPC. I also wanted much the same thing
+for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably larger and doesn't use ~pixi~.
 
 #+attr_html: :class note-alert
 #+begin_alert
@@ -6954,10 +6955,10 @@ For before/after images see:
 #+end_alert
 
 ** Baseline -- ~rgpot~
-In general, the pipeline relies on Doxygen emitting XML, which ~doxyrest~ parses
-via Lua templates to generate reStructuredText, finally consumed by Sphinx. This
-allows the C++ API to sit naturally alongside Python documentation in a single
-Sphinx project, utilizing modern themes like ~furo~ or ~pydata-sphinx-theme~.
+Doxygen already knows about my C++ functions. Asking it for XML gives
+~doxyrest~ enough information to write the reStructuredText for Sphinx.
+I can then use the same theme, e.g. ~furo~ or ~pydata-sphinx-theme~, for
+the Python and C++ bits of the documentation.
 
 #+BEGIN_SRC dot :file ./images/dot/dot-doxyrest-workflow.png :cmdline -Kdot -Tpng -Gdpi=200 :cache yes :eval never :exports none
 digraph G {
@@ -6990,13 +6991,11 @@ digraph G {
 #+caption: Overview of the ~doxyrest~ build process
 [[file:./images/dot/dot-doxyrest-workflow.png]]
 
-*** The ~pixi~ task workflow
-For ~rgpot~, I opted to encapsulate the build complexity within ~pixi~ tasks.
-This avoids polluting the repository with git submodules for tooling that is
-essentially a build-time dependency, and has better support for managing
-dependencies.
+*** Where are the templates?
 
-The workflow is broken down into dependency retrieval, patching, and generation:
+Installing the ~doxyrest~ executable gets me only part of the way. I
+also need some files from its source tree. I have quite enough git
+submodules as it is, so I put the checkout in a ~pixi~ task.
 
 #+begin_src toml
 [feature.docs.tasks.setup-doxyrest]
@@ -7009,11 +7008,13 @@ https://github.com/vovkos/doxyrest subprojects/doxyrest)
 """
 #+end_src
 
-The ~setup-doxyrest~ task handles the "shallow clone" approach to keep the
-checkout light.
-*** The Build Cycle
-With the infrastructure in place, the actual build is a two-step process defined
-in ~doxybuild~:
+~setup-doxyrest~ leaves a shallow checkout in ~subprojects/doxyrest~.
+It will quite happily use one I already have there.
+
+*** From XML to reStructuredText
+
+~doxybuild~ runs in ~docs/source~, which is also where I keep both
+configuration files.
 
 #+begin_src toml
 [feature.docs.tasks.doxybuild]
@@ -7023,15 +7024,10 @@ depends-on = ["setup-doxyrest"]
 cmd = "doxygen Doxyfile_potlib.cfg && doxyrest -c doxyrest-config.lua"
 #+end_src
 
-We first generate the XML blobs with Doxygen. Immediately after, ~doxyrest~ is
-invoked with a Lua configuration file, which defines the files used to map the
-generated XML into frames. Internally, ~doxyrest~ relies on *Lua Frames* which
-are templates that mix standard ~reStructuredText~ with injected Lua logic
-(delimited by ~%{ ... }~) and variable substitution (via ~$var~).
-
-In principle, one could write custom frames to radically alter the output, for
-C++ projects we simply point ~FRAME_DIR_LIST~ to the standard "C-family" frames
-provided by the repo we cloned earlier.
+What I wanted out of the checkout was the C-family /frames/. A frame is
+a reStructuredText template with bits of Lua in ~%{ ... }~ and variables
+such as ~$var~. I could change the output by writing my own. Here I
+have pointed ~FRAME_DIR_LIST~ at the ones that come with ~doxyrest~.
 
 #+begin_src lua
 INPUT_FILE = "xml/index.xml"
@@ -7048,13 +7044,11 @@ ESCAPE_ASTERISKS = true
 ESCAPE_TRAILING_UNDERSCORES = true
 #+end_src
 
-With this, ~doxyrest~ digests the Doxygen XML into RST files that Sphinx
-can ingest.
-*** Sphinx Configuration
-For ~Sphinx~ to process the generated RST correctly, it needs to load the
-~doxyrest~ extension. Since we are downloading/cloning this into a local
-subdirectory, we must explicitly update the python path in ~docs/source/conf.py~ so
-Sphinx can find it.
+*** Sphinx configuration
+
+One more use for that checkout. The Sphinx extensions live under
+~subprojects/doxyrest/sphinx~, so in ~docs/source/conf.py~ I add that
+directory to the Python search path.
 
 #+attr_html: :title docs/source/conf.py
 #+begin_src python
@@ -7073,7 +7067,7 @@ extensions = [
 ]
 #+end_src
 
-Finally, the standard Sphinx build can pick up the artifacts (exposed as ~docbld~ for CI):
+I have called the task I run in CI ~docbld~.
 
 #+begin_src toml
 [feature.docs.tasks.sphinxbld]
@@ -7084,10 +7078,8 @@ cmd = "sphinx-build docs/source/ docs/build"
 depends-on = ["sphinxbld"]
 #+end_src
 *** CI deployment
-The primary advantage of encapsulating the build logic within ~pixi~ tasks lies
-in the simplification of Continuous Integration (CI) pipelines. Since the
-environment and build steps reside within ~pixi.toml~, the CI configuration need
-only setup ~pixi~ and invoke the target task.
+I am particularly fond of being able to copy the last line of the
+workflow into a terminal when the documentation fails to build.
 
 #+begin_src yaml
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -7098,30 +7090,21 @@ only setup ~pixi~ and invoke the target task.
         run: pixi r docbld
 #+end_src
 
-This reduces the friction of maintenance significantly, as local reproduction of
-CI failures becomes a matter of running ~pixi r docbld~, and integrates easily
-with other actions, like the [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to post artifact links directly on
-Pull Requests. This helps with easier review of the generated output without
-digging through Action logs.
-** Metatomic integration
-For larger projects like [[https://github.com/metatensor/metatomic][metatomic]] which do not use ~pixi~, the process requires a
-bit more manual orchestration. Here, the challenge is replacing the declarative
-task runner with a reliable script that ensures dependencies (like the ~doxyrest~
-~lua~ frames) are present before invoking the build.
+For a change to the appearance of the docs I would much rather see the
+page than the build log. I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the
+built documentation on the pull request.
 
-While a ~Makefile~ or ~bash~ script is the traditional route, using [[https://www.nushell.sh/][nushell]]
-provides a nice balance of readability and cross-platform handling without the
-foot-guns of strict POSIX shell scripting, which are best avoided, despite my
-[[Back to ~bash~][return to bash]].
+** Metatomic
 
-*** The ideal orchestrator script
-Instead of relying solely on ~tox~ and file driven configurations to do the
-heavy lifting of environment setup, we use a ~nu~ script to bootstrap the
-documentation build.
+In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~. I still need the
+executable and the Lua frames before I get to ~tox~. In spite of my
+[[Back to ~bash~][return to bash]], I rather like [[https://www.nushell.sh/][nushell]] for manipulating paths on
+different platforms, so here is my attempt at doing this in ~nu~.
 
-First, we define our environment and ensure the local directory structure exists.
-We check if ~doxyrest~ is available in the path (useful for local development)
-or if we need to fetch it.
+*** Finding ~doxyrest~
+
+I would prefer to use the ~doxyrest~ on my ~PATH~ if I have one. The
+remaining files go into ~docs/subprojects~.
 
 #+name: setup-env
 #+begin_src nushell
@@ -7134,9 +7117,8 @@ or if we need to fetch it.
     if not ($deps_dir | path exists) { mkdir $deps_dir }
 #+end_src
 
-Next, if the binary is missing, we download the pre-compiled release. This avoids
-the complexity of setting up a C++ build chain in the CI environment just for a
-doc tool.
+Otherwise I fetch a binary release. Building a C++ program to document
+another C++ program seemed a little excessive.
 
 #+name: dl-binary
 #+begin_src nushell
@@ -7158,8 +7140,7 @@ doc tool.
     }
 #+end_src
 
-Even with the binary, we still need the Lua frames (themes/templates) from the
-source repository. We clone this shallowly.
+I need the frames in either case.
 
 #+name: clone-frames
 #+begin_src nushell
@@ -7169,8 +7150,8 @@ source repository. We clone this shallowly.
     }
 #+end_src
 
-Finally, we run the pipeline. Note that we prepend the local install directory
-to the ~PATH~ only for the ~doxyrest~ execution block.
+~with-env~ limits the change to ~PATH~ to the call to ~doxyrest~.
+By the time ~tox~ starts I have my usual ~PATH~ back.
 
 #+name: run-pipeline
 #+begin_src nushell
@@ -7188,8 +7169,8 @@ to the ~PATH~ only for the ~doxyrest~ execution block.
     tox -e docs
 #+end_src
 
-Sphinx and CI configurations are similar to the previous project, with the
-complete setup, including a ~bash~ orchestrator, in the [[https://github.com/metatensor/metatomic/pull/148][PR here]].
+The [[https://github.com/metatensor/metatomic/pull/148][pull request]] has the Sphinx and CI configuration and a ~bash~
+version of the script.
 
 #+begin_details
 #+begin_summary
@@ -7213,12 +7194,12 @@ def main [] {
 #+end_src
 #+end_details
 ** Conclusions
-Personally, I like the look of Doxygen still, and for some themes like [[https://shibuya.lepture.com/][shibuya]],
-manual patches are required (e.g. [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch @ rgpot]]). Nevertheless there are
-multi-language projects [fn:: like [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]]] which benefit from having a
-consistent style across languages, so this works out quite well. Probably the
-next step would be consistency across even more languages and esoteric builds, like
-those in [[https://metatensor.org/][Metatensor]].
+I still like the look of Doxygen. In fact I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch]] a
+few things to get along with [[https://shibuya.lepture.com/][shibuya]]. What sells me on this for
+[[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] is being able to look up a function in the same set of
+docs whichever language I happen to be writing in. I am rather curious
+how far I can take this with the other languages and build systems in
+[[https://metatensor.org/][Metatensor]].
 * TODO Adding Tutorials to Sphinx Projects :@programming:documentation:tutorials:sphinx:
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-tut-sph
@@ -21879,48 +21860,36 @@ multiple HPC centers without repeating the setup steps.
 CLOSED: [2026-08-14 Fri]
 :PROPERTIES:
 :EXPORT_FILE_NAME: sane-custom-forge
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
 #+begin_quote
-~conda-forge~ is the destination. The docker loop is not how I get there.
+I needed a conda package for eOn in July. The feedstock turned up in
+December.
 #+end_quote
 ** Background
-Last year I had a pile of packages that needed to exist as conda packages before
-they were allowed to exist on ~conda-forge~. The Atomistic Cookbook recipe for
-eOn + PET-MAD is the one I still quote: I announced a conda build of eOn on
-*July 26 2025* because the cookbook needed it that day. The
-[[https://github.com/conda-forge/eon-feedstock][eon-feedstock]] did not land until
-*December*. The gap is in [[Reconciling eOn for Academia and Open Source][the eOn write-up]]. The graduate students
-who tried the prefix channel in July could install the package. Everyone else
-waited on review.
+On *July 26 2025* I rather rashly announced that there would be a
+conda package for eOn that day. I needed one for the Atomistic Cookbook
+recipe with PET-MAD. Some of the graduate students could install it from
+my channel on [[https://prefix.dev][prefix.dev]] in July. The [[https://github.com/conda-forge/eon-feedstock][feedstock]] had to wait till
+*December*. I have [[Reconciling eOn for Academia and Open Source][written about the intervening months]] at some length.
 
-~conda-smithy~ locally wants Docker for the Linux builds. That loop did not
-work well for me. I was iterating recipes on a laptop I do not want to turn
-into a docker host, and I needed a channel I could point ~pixi~ or ~micromamba~
-at the same afternoon.
+What I wanted while fiddling with the recipe was a URL I could give to
+~pixi~ or ~micromamba~, preferably the same afternoon. Running the Linux
+builds locally with ~conda-smithy~ meant running Docker on my laptop,
+which I wasn't particularly keen on [fn:: I do still [[https://rgoswami.me/snippets/off-brand-conda/][rerender recipes]]
+for off-brand packages.].
 
-Anyway, the thing that stuck is a small personal forge, same ~recipe.yaml~
-shape as staged-recipes, built with ~rattler-build~, uploaded to
-[[https://prefix.dev][prefix.dev]].
-
-** Failed alternatives
-- ~conda-smithy~ + Docker :: The blessed local path. Fine if you already live
-  in that container. I did not. Rerender tricks for off-brand packages still
-  live in the [[https://rgoswami.me/snippets/off-brand-conda/][smithy snippet]].
-- Wait for staged-recipes :: Correct destination. Wrong inner loop. eOn sat
-  five months between "I need this for a cookbook" and "the feedstock exists".
-- ~mts-forge~ as the ecosystem answer :: The Metatensor playground that this
-  layout started from. It is archived (and the old repository has since been
-  removed). The ecosystem went to ~conda-forge~. The forge idea is still useful
-  for the leftovers.
+I borrowed the layout from ~mts-forge~, the Metatensor playground.
+The packages moved to ~conda-forge~ and ~mts-forge~ was archived and
+eventually removed. I kept finding uses for a little forge of my own.
 
 ** ~rg-forge~
-The repo is [[https://github.com/HaoZeke/rg-forge][HaoZeke/rg-forge]]. The public channel is
-~https://repo.prefix.dev/rg-forge~. Recipes are rattler-build v1
-~recipe.yaml~ files, one directory per package, plus a shared
-~conda_build_config.yaml~. ~pixi~ owns the builder:
+The recipes in [[https://github.com/HaoZeke/rg-forge][HaoZeke/rg-forge]] look much like the ones in
+~staged-recipes~. Each package gets a directory with a v1 ~recipe.yaml~.
+They share a ~conda_build_config.yaml~. For example, to build ~ira~ with
+~rattler-build~ I use
 
 #+begin_src bash
 git clone https://github.com/HaoZeke/rg-forge
@@ -21966,41 +21935,40 @@ micromamba install -c "https://repo.prefix.dev/rg-forge" eon
 #+end_src
 
 ** After the feedstock
-When a package is on ~conda-forge~, the forge recipe goes away. The eOn
-recipe was deleted on *2026-07-27*, after the feedstock was the real install
-path. ~ira~ now has [[https://github.com/conda-forge/ira-feedstock][ira-feedstock]] as well. What stays on ~rg-forge~ is the
-stuff that is not there, or not there in the form I need:
+I deleted the eOn recipe from ~rg-forge~ on *2026-07-27*. By then I
+could get eOn from ~conda-forge~. There is an [[https://github.com/conda-forge/ira-feedstock][ira-feedstock]] too. A
+few things I still have occasion to build for
+~https://repo.prefix.dev/rg-forge~ are
 
-- ~c-capnproto~ and ~capnp-janet~, the C / Janet runtimes I actually ship
+- ~c-capnproto~ and ~capnp-janet~, the C and Janet runtimes I ship
 - the ~*-musl-static~ variants, Zig-built archives under
   ~$PREFIX/musl-static/<name>/~ so they do not collide with host shared libs
 - a ~vesin~ recipe when I need one that is not [[https://github.com/conda-forge/python-vesin-feedstock][python-vesin]]
 
-CI is a Nickel file that writes ~.github/workflows/build.yml~. linux-64,
-osx-64, osx-arm64, linux-aarch64. win-64 is still commented out; that is the
-same ~windows-latest~ / VS 18 mess as in [[Windows Compatibility and Scientific Computing][the Windows post]].
-One broken recipe is ~continue-on-error~ so a bad ~ira~ build does not
-block uploading ~c-capnproto~.
+I use Nickel to write ~.github/workflows/build.yml~. The runners cover
+~linux-64~, ~osx-64~, ~osx-arm64~ and ~linux-aarch64~. I have left
+~win-64~ commented out on account of the ~windows-latest~ and VS 18
+mess in [[Windows Compatibility and Scientific Computing][the Windows post]]. I set ~continue-on-error~ for an individual
+recipe so that a failed build of ~ira~ needn't hold up ~c-capnproto~.
 
 ** Caveats
-A personal forge is not a feedstock.
 
-- There is no bot. Compiler pins drift. I keep ~conda_build_config.yaml~ by
-  hand and I am the one who notices when ~conda-forge~ moved.
-- Split builds are worse than Azure. The matrix is whatever GitHub runners I
-  listed, not the full forge.
-- ~nushell~ was a bad fit for the build scripts. It would not pick up the
-  ~pixi~ Python without a native file. The recipes that matter use ~build.sh~.
-- prefix.dev can host a private channel. I do not put secrets in the public
-  one. Auth stays in ~pixi auth~ / the CI secret, not in the recipe.
+I have to notice changes to the compiler pins on ~conda-forge~ and edit
+~conda_build_config.yaml~ myself. There is no bot to do it for me. I also
+miss the split builds on Azure, particularly for platforms for which I
+haven't got a runner.
 
-The destination is still ~conda-forge~: official source, one package per
-staged-recipes PR, feedstock PRs from a fork. The forge is how I find out the
-recipe works before I ask someone else to review it.
+Somewhat to my annoyance ~nushell~ wouldn't pick up the ~pixi~ Python
+without a native file. I use ~build.sh~ for those recipes. For the upload
+I keep the credentials in ~pixi auth~ or a CI secret. The recipes are
+public, though prefix.dev also hosts private channels.
 
 ** Conclusions
-When the feedstock exists, I delete the forge recipe and point ~pixi~ at
-~conda-forge~.
+
+For ~staged-recipes~ I still use the official sources and send one
+package per pull request. Changes to an existing feedstock go in from
+a fork. The nice bit about the July command above is that somebody
+other than me got to try the package while the recipe was in review.
 
 * DRAFT Easier ~TeX~ preambles with two-phase ~org~ exports
 e.g. as done for my CV
