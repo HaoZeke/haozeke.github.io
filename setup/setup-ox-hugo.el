@@ -326,41 +326,54 @@ otherwise discard that output. The marker is removed again by
             (write-region (point-min) (point-max) pandoc-outfile nil 'silent))))))
   pandoc-outfile)
 
+(defun rg-csl--restore-original-fm (file)
+  "Put the front matter saved before the style rewrite back into FILE.
+The rewrite is only for Pandoc. The published page keeps the style id."
+  (when (and rg-csl--pandoc-original-fm
+             (stringp file)
+             (file-exists-p file))
+    (let ((text (with-temp-buffer
+                  (insert-file-contents file)
+                  (buffer-string))))
+      (save-match-data
+        (when (string-match (concat "\\`"
+                                    (regexp-quote rg-csl--pandoc-fm-fence)
+                                    "\n\\(?:.*\n\\)*?"
+                                    (regexp-quote rg-csl--pandoc-fm-fence)
+                                    "\n")
+                            text)
+          (let ((restored (concat rg-csl--pandoc-fm-fence "\n"
+                                  rg-csl--pandoc-original-fm
+                                  rg-csl--pandoc-fm-fence "\n"
+                                  (substring text (match-end 0)))))
+            (unless (equal restored text)
+              (write-region restored nil file nil 'silent))))))))
+
+
 (defun rg-csl-restore-pandoc-file (orig file bib-list)
   "Run ORIG, then put the original front matter back in FILE.
 ORIG is `org-hugo-pandoc-cite--run-pandoc'. The style rewrite is only
 for Pandoc, so a discarded Pandoc result does not publish an absolute
-style path."
+style path. The front matter is restored even when Pandoc signals an error."
   (unwind-protect
       (rg-csl-keep-note-pandoc-output (funcall orig file bib-list))
-    (save-match-data
-      (when (and rg-csl--pandoc-original-fm (file-exists-p file))
-        (let ((text (with-temp-buffer
-                      (insert-file-contents file)
-                      (buffer-string))))
-          (when (string-match "\\`\\(?:---\\|\\+\\+\\+\\)\n\\(?:.*\n\\)*?\\(?:---\\|\\+\\+\\+\\)\n" text)
-            (write-region (concat rg-csl--pandoc-fm-fence "\n" rg-csl--pandoc-original-fm
-                                  rg-csl--pandoc-fm-fence "\n"
-                                  (substring text (match-end 0)))
-                          nil file nil 'silent)))))))
+    (rg-csl--restore-original-fm file)))
 
 (defun rg-csl-drop-note-marker (content)
-  "Return CONTENT without the note-style marker and its References heading."
+  "Return CONTENT without the note-style marker and its References heading.
+ox-hugo inserts that heading in front of the marker. With Goldmark off
+it also inserts an empty div between the marker's opening tag and its
+close, because its regexp matches only the opening tag. Neither the
+heading nor the marker is published."
   (save-match-data
-    (let ((at (string-search rg-csl--note-marker content)))
-      (if (not at)
-          content
-        (let ((start at)
-              (end (+ at (length rg-csl--note-marker))))
-          (when (string-match "\\`\n  <div></div>" (substring content end))
-            (setq end (+ end (length "\n  <div></div>"))))
-          (when (and (< end (length content)) (= (aref content end) ?\n))
-            (setq end (1+ end)))
-          (let ((before (substring content 0 start)))
-            (when (string-match "\\(?:\\`\\|\n\\)#+ [^\n]*{#references}\n+\n\\'" before)
-              (setq start (+ (match-beginning 0)
-                             (if (= (aref before (match-beginning 0)) ?\n) 1 0)))))
-          (concat (substring content 0 start) (substring content end)))))))
+    (replace-regexp-in-string
+     (concat "\\(?:\\(\\`\\|\n\\)#+ [^\n]*{#references}\n+\\)?"
+             (regexp-quote "<div id=\"refs\" class=\"references\" data-rg-note-style=\"1\">")
+             "\\(?:\n  <div></div>\n\\)?"
+             "</div>\n?")
+     (lambda (found)
+       (if (eq (aref found 0) ?\n) "\n" ""))
+     content t t)))
 
 (defconst rg-bracket-mark-open (string #xE000)
   "Stands for the opening bracket of an escaped pair while ox-hugo runs.

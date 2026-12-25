@@ -403,6 +403,25 @@ The two bodies must match, and no body line may start with a cut tail."
              (goto-char (point-min))
              (not (re-search-forward "independent-parent" nil t)))))))
 
+(ert-deftest rg-note-marker-is-removed-after-ox-hugo ()
+  "The note marker and the References heading ox-hugo adds are not published.
+Goldmark leaves the marker whole. The older renderer inserts an empty
+div inside the marker, because its regexp matches only the opening tag."
+  (require 'ox-hugo-pandoc-cite)
+  (let ((note (concat "See the note.[^fn:1]\n\n"
+                      "[^fn:1]: Ada Lovelace und Grace Hopper.\n\n"
+                      rg-csl--note-marker "\n")))
+    (dolist (goldmark '(t nil))
+      (let ((out (org-hugo-pandoc-cite--fix-pandoc-output
+                  note 1 (list :hugo-goldmark goldmark))))
+        (should (string-match-p "\\[\\^fn:1\\]" out))
+        (should (string-match-p "Ada Lovelace" out))
+        (should-not (string-match-p "data-rg-note-style" out))
+        (should-not (string-match-p "{#references}" out))
+        (should-not (string-match-p "<div></div>" out))
+        (should-not (string-match-p "id=\"refs\"" out))))))
+
+
 (ert-deftest rg-dependent-style-keeps-its-locale ()
   "A German dependent style stays German on both citation routes."
   (should (rg-cite-roundc-locale-p "publizistik"))
