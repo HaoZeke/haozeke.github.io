@@ -201,6 +201,35 @@ def private_member(m):
     assert not hasattr(b, "priv_b") and m.sum_mixed(b) == 6
 
 
+def defined_io(m):
+    p = m.formatted_point(x=1.5, y=2.5, z=3.5)
+    print(p, repr(p))
+    assert str(p) == "point(  1.50,   2.50,   3.50)"
+    q = m.formatted_point.from_string("4 5 6")
+    assert (q.x, q.y, q.z) == (4, 5, 6)
+    expect_error(ValueError, lambda: m.formatted_point.from_string(str(p)))
+    assert str(m.long_record(n=100000)) == "x" * 100000
+
+
+def coarray_component(m):
+    p = m.plain()
+    m.bump(p)
+    print(hasattr(m, "field"), p.n)
+    assert not hasattr(m, "field") and p.n == 1
+
+
+def unlimited_poly(m):
+    c = m.container()
+    items = (5, np.float32(2.5), 2.5, np.int64(5), True, m.container())
+    for item, tag in zip(items, (1, 2, -1, -1, -1, -1), strict=True):
+        m.store_value(c, item)
+        print(repr(item), c.stored_tag)
+        assert c.stored_tag == tag
+    assert (c.stored_int, c.stored_real) == (5, 2.5)
+    expect_error(TypeError, lambda: m.store_value(c, "text"))
+    expect_error(OverflowError, lambda: m.store_value(c, 2**40))
+
+
 parts = {
     6: (alloc_member, alloc_member_nd),
     7: (pointer_member, deferred_char),
@@ -209,7 +238,9 @@ parts = {
     10: (inheritance_opaque, operator_overload, abstract_type),
     11: (polymorphic_dispatch, proc_pointer_comp, proc_pointer_pass,
          iso_env_type, private_member),
+    12: (defined_io, coarray_component, unlimited_poly),
 }
+flags = {"coarray_component": ["--f90flags=-fcoarray=single"]}
 
 
 def main():
@@ -229,6 +260,7 @@ def main():
             subprocess.run([
                 sys.executable, "-m", "numpy.f2py", "-c", str(sources / f"{name}.f90"),
                 "-m", name, "--backend", "meson", "--build-dir", f"build-{name}",
+                *flags.get(name, []),
             ], check=True)
             check(importlib.import_module(name))
 

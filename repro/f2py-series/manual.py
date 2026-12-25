@@ -1,4 +1,4 @@
-"""Extract and run the named examples in Bridging Fortran & Python (parts 1–10)."""
+"""Extract and run named examples in Bridging Fortran & Python (parts 1–10, 12)."""
 
 import argparse
 import re
@@ -58,6 +58,20 @@ class Example:
 
         for filename in ("fortranobject.c", "fortranobject.h"):
             shutil.copyfile(Path(get_include()) / filename, self.path / filename)
+
+    def derived_type(self, filename):
+        import numpy.f2py
+
+        tests = Path(numpy.f2py.__file__).parent / "tests/src/derived_types"
+        shutil.copyfile(tests / filename, self.path / filename)
+
+    def f2py(self, source, name, *flags):
+        self.run(sys.executable, "-m", "numpy.f2py", "-c", source,
+                 "-m", name, "--backend", "meson", *flags)
+
+    def session(self, code):
+        (self.path / "session.txt").write_text(code, encoding="utf-8")
+        self.run(sys.executable, "-m", "doctest", "session.txt")
 
     def python(self, code):
         test = self.path / "check.py"
@@ -209,6 +223,11 @@ programs = {
         "test_inherit": ["Particle: mass=1.5 charge=-1", "ChargedParticle: mass=0.511 spin=0.5"],
         "test_operator": ["v1 + v2 = (4.0, 6.0)", "v1 == v2: 0", "v1 == v1: 1"],
     }),
+    "dio": ([
+        ("dio", "defined_io_mod.f90", "fpoint_wrappers.f90", "test_dio.c"),
+    ], {
+        "test_dio": ['str(p) = "point(  1.50,   2.50,   3.50)"'],
+    }),
 }
 
 
@@ -248,10 +267,33 @@ assert v.view is None and d.label is None""",
         f"{key}.f90": get(f"{key}-source") for key in modules
     })
     for key, name in modules.items():
-        example.run(sys.executable, "-m", "numpy.f2py", "-c", f"{key}.f90",
-                    "-m", name, "--backend", "meson")
+        example.f2py(f"{key}.f90", name)
     for key, test in checks.items():
         example.python(get(f"{key}-python") + "\n" + test + "\n")
+
+    for key, name in (("dio", "defined_io"), ("any", "unlimited_poly")):
+        example = Example(root, name, {})
+        example.derived_type(f"{name}.f90")
+        example.f2py(f"{name}.f90", name)
+        example.session(get(f"{key}-session"))
+
+    grid = Example(root, "grid_store", {
+        "grid_store.f90": get("grid-source"),
+        "check_grid.f90": get("grid-fortran"),
+    })
+    grid.f2py("grid_store.f90", "grid_store", "--f90flags=-fcoarray=single")
+    grid.session(get("grid-session"))
+    grid.run("gfortran", "-fcoarray=single", "grid_store.f90", "check_grid.f90", "-o", "single")
+    grid.run("./single", contains=["image 1 of 1: 1.0 1.0 1.0"])
+    # gfortran prints the full path when libcaf_shmem (GCC 16) exists, or the bare name.
+    library = grid.run("gfortran", "-print-file-name=libcaf_shmem.a").strip()
+    if not Path(library).is_absolute():
+        print("skipping two-image coarray test: libcaf_shmem not found", flush=True)
+        return
+    grid.run("gfortran", "-fcoarray=lib", "grid_store.f90", "check_grid.f90",
+             "-lcaf_shmem", "-o", "shared")
+    grid.run("env", "GFORTRAN_NUM_IMAGES=2", "./shared",
+             contains=["image 1 of 2: 2.0 2.0 2.0", "image 2 of 2: 2.0 2.0 2.0"])
 
 
 groups = (fibonacci, cartesian, objects, wrappers, fork)

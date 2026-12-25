@@ -26,19 +26,20 @@ attempt, including the ~ctypes~ example. I find it quite handy to have the
 intermediate files around, in particular the C file written by ~f2py~. Give
 each run a fresh output directory.
 
-| ~--only~    | Parts | What gets built                                  |
-|-------------+-------+--------------------------------------------------|
-| ~fibonacci~ |     1 | The fixed and free form routines and the wrappers |
-| ~cartesian~ |   2,3 | Passing the three coordinates across the interface |
-| ~objects~   |   4,5 | The Python type and the opaque pointer examples   |
-| ~wrappers~  |  6–10 | The C interfaces written out by hand              |
-| ~fork~      |   6–8 | The same Fortran sources handed off to my fork    |
+| ~--only~    | Parts    | What gets built                                    |
+|-------------+----------+----------------------------------------------------|
+| ~fibonacci~ |        1 | The fixed and free form routines and the wrappers  |
+| ~cartesian~ |      2,3 | Passing the three coordinates across the interface |
+| ~objects~   |      4,5 | The Python type and the opaque pointer examples    |
+| ~wrappers~  | 6–10, 12 | The C interfaces written out by hand               |
+| ~fork~      |  6–8, 12 | The same Fortran sources handed off to my fork     |
 
 ** Getting the right ~f2py~
 
 Take the tag from the post. The six tags for parts 6 through 11 in December
-2026 point to the same tree. Here is the one for [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][part 11]]. I have turned off
-the requirement for a BLAS installation for this build.
+2026 point to the same tree. That tree holds the examples for part 12 too. Here
+is the one for [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][part 11]]. I have turned off the requirement for a BLAS
+installation for this build.
 
 #+begin_src bash
 blog=$PWD
@@ -60,7 +61,7 @@ run=(uv run --no-project --python 3.13 --with meson --with ninja --with packagin
 
 Run this bit from ~build~, i.e. *outside* the NumPy source tree. The first
 command runs all five groups in the table. The second uses the examples in
-~numpy/f2py/tests/src/derived_types~. Drop ~--part 11~ to run parts 6 through 11.
+~numpy/f2py/tests/src/derived_types~. Drop ~--part 11~ to run parts 6 through 12.
 
 #+begin_src bash
 "${run[@]}" python "$blog/repro/f2py-series/manual.py" --output listings
@@ -72,6 +73,12 @@ cd modules
 For the circle, ~compute_area~ gives me ~78.5398178100586~. Also look out for
 a ~TypeError~ on calling a disassociated procedure pointer. I am rather keen
 on getting that particular exception. The check fails if the call succeeds.
+
+~manual.py~ runs the Python sessions printed in part 12 as doctests, comparing
+the output in the article with the output of the build.
+The two-image coarray test runs when the compiler provides ~libcaf_shmem~
+(included with GCC 16).
+When the library is absent, ~manual.py~ skips that check and prints a notice.
 
 ** What about the zero?
 
