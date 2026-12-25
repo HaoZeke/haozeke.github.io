@@ -516,6 +516,22 @@ The published file does not keep the absolute style path Pandoc read."
       (should (string-match-p "Ada Lovelace" body))
       (should-not (string-match-p "M\\. Hamilton" body)))))
 
+(ert-deftest rg-two-names-are-joined-by-a-word ()
+  "The default IEEE style joins two names with \"and\" on both routes.
+The pinned en-US locale also lists an ampersand for that term."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (dolist (route '(pandoc org))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-export
+                  (format "names-%s" route) route nil
+                  (if (eq route 'pandoc)
+                      "See [@workE].\n"
+                    "See [cite:@workE].\n")))))
+      (message "NAMES %s\n%s" route body)
+      (should (string-match-p "Ada Lovelace and Grace Hopper" body))
+      (should-not (string-match-p "&" body)))))
+
 (ert-deftest rg-org-route-requires-its-locale-file ()
   "The Org route stops when the style's locale file is missing.
 Org's citeproc would otherwise fall back to en-US. A language-only

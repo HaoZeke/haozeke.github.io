@@ -86,6 +86,20 @@ read the environment."
         (setcdr (cdr tail) (list :lang-iso-code lang))))))
 (with-eval-after-load 'ox-hugo
   (advice-add 'org-hugo--get-lang :before #'rg-csl--hugo-lang-before))
+(defun rg-csl--long-term-text (orig term terms)
+  "Return the long form of TERM in TERMS, or what ORIG returns.
+ORIG is `citeproc-term-text-from-terms'. It returns the first entry
+named TERM whatever its form. The pinned locales also list a symbol
+form of \"and\", so a style with and=\"text\" would print an ampersand."
+  (let ((long (seq-find (lambda (entry)
+                          (and (equal term (citeproc-term-name entry))
+                               (eq (citeproc-term-form entry) 'long)))
+                        terms)))
+    (if long
+        (citeproc-term-text long)
+      (funcall orig term terms))))
+(with-eval-after-load 'citeproc-term
+  (advice-add 'citeproc-term-text-from-terms :around #'rg-csl--long-term-text))
 ;; Citations. Org citations ([cite:@key] with #+print_bibliography:) are
 ;; formatted by citeproc and printed by the ookcite processor, which writes the
 ;; ids and links that Pandoc's citeproc writes. Posts that cite with [@key]
