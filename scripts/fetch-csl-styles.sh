@@ -6,8 +6,9 @@
 # setup/csl-locales.pin. Those files land in setup/.csl-locales.
 # Org's citeproc ships only en-US, so a German dependent style stays
 # English unless that directory is present. A later run that already
-# has the commit does not use the network. This script does not delete
-# files.
+# has the commit does not use the network. A cached checkout that lost
+# a tracked file gets that file back from the pin.
+# This script does not delete files.
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 # git -C follows GIT_DIR when a caller exported it, and would then
@@ -41,6 +42,22 @@ have_pin() {
   fi
   have=$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)
   [ "$have" = "$pin" ]
+}
+
+# Put back tracked files that a cached checkout at its pin has lost.
+restore_cached() {
+  dest=$1
+  label=$2
+  dirty=$(git -C "$dest" status --porcelain --untracked-files=no)
+  if [ -n "$dirty" ]; then
+    echo "fetch-csl-styles: restoring $label files from the pin" >&2
+    git -C "$dest" checkout --force HEAD -- .
+    dirty=$(git -C "$dest" status --porcelain --untracked-files=no)
+    if [ -n "$dirty" ]; then
+      echo "fetch-csl-styles: $label checkout still differs from its pin" >&2
+      exit 1
+    fi
+  fi
 }
 
 # Detach DEST at PIN of URL. LABEL is the name used in the log.
@@ -81,6 +98,8 @@ if ! have_pin "$styles" "$styles_pin" \
     echo "fetch-csl-styles: $styles_pin is missing apa.csl or dependent/" >&2
     exit 1
   fi
+else
+  restore_cached "$styles" styles
 fi
 
 pin_of "$root/setup/csl-locales.pin" locales
@@ -96,4 +115,6 @@ if ! have_pin "$locales" "$locales_pin" \
     echo "fetch-csl-styles: $locales_pin is missing locales-en-US.xml or locales-de-DE.xml" >&2
     exit 1
   fi
+else
+  restore_cached "$locales" locales
 fi
