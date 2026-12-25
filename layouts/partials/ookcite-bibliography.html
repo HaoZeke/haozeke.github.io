@@ -92,3 +92,10 @@
   {{- end -}}
 {{- end -}}
 {{- $html | safeHTML -}}
+{{- /* The theme loads ookcite-embed only when .Content already holds ook-copy. This partial adds those buttons after .Content, so a page with no OokCite token would leave Copy BibTeX hidden. */ -}}
+{{- $ookDisabled := and (ne .Site.Params.Ookcite nil) (not (partial "integration-enabled.html" .Site.Params.Ookcite)) -}}
+{{- $themeLoads := and (not $ookDisabled) (or (ne $token "") (.HasShortcode "ookcite-collection") (.HasShortcode "ookcite-work") (.HasShortcode "ookcite-bib") (.HasShortcode "ookcite-reading-list") (in .Content "ook-copy") (in .Content "ook-tools")) -}}
+{{- if and (in $html "ook-copy") (not $ookDisabled) (not $themeLoads) -}}
+{{- $ookciteJS := resources.Get "js/ookcite-embed.ts" | js.Build (dict "minify" true "target" "es2020") | resources.Fingerprint "sha512" -}}
+<script defer src="{{ $ookciteJS.RelPermalink }}" integrity="{{ $ookciteJS.Data.Integrity }}"></script>
+{{- end -}}

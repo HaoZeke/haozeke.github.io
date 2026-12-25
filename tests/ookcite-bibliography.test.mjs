@@ -42,8 +42,12 @@ function render(t) {
     assert.equal(existsSync(src), true, `missing theme partial ${name}`);
     cpSync(src, join(site, "layouts", "partials", name));
   }
+  const themeJs = new URL("../themes/hello-friend-ng-hz/assets/js/", import.meta.url).pathname;
+  mkdirSync(join(site, "assets", "js"), { recursive: true });
+  cpSync(themeJs, join(site, "assets", "js"), { recursive: true });
   const run = spawnSync("hugo", ["--source", site, "--destination", join(site, "out"), "--quiet"], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
+  render.token = readFileSync(join(site, "out", "posts", "token", "index.html"), "utf8");
   return readFileSync(join(site, "out", "posts", "p", "index.html"), "utf8");
 }
 
@@ -86,4 +90,16 @@ test("a published entry leaves out its file, annote and annotation fields", { sk
   assert.doesNotMatch(html, /SECRET_/);
   assert.doesNotMatch(html, /\bfile\s*=/);
   assert.doesNotMatch(html, /\bannote\s*=/);
+});
+
+test("a page whose bibliography buttons are added later loads the Copy BibTeX script once", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
+  const html = render(t);
+  assert.equal((html.match(/class="ook-copy/g) || []).length, 6);
+  assert.equal((html.match(/ookcite-embed\./g) || []).length, 1);
+});
+
+test("a page that already has an OokCite token leaves the Copy BibTeX script to the theme", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
+  render(t);
+  assert.equal((render.token.match(/class="ook-copy/g) || []).length, 6);
+  assert.equal((render.token.match(/ookcite-embed\./g) || []).length, 0);
 });
