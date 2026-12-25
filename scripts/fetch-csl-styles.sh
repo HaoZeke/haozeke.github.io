@@ -12,8 +12,10 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 # git -C follows GIT_DIR when a caller exported it, and would then
-# read this site repository instead of the checkout.
-unset GIT_DIR GIT_WORK_TREE
+# read this site repository instead of the checkout. A commit hook
+# also gets GIT_INDEX_FILE, and a restore would then write the CSL
+# files into the index of this site repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_TERMINAL_PROMPT=0
 
 # Leave the pin in $_pin. LABEL names it in errors.

@@ -7,11 +7,14 @@ import test from "node:test";
 
 const script = new URL("../scripts/fetch-csl-styles.sh", import.meta.url).pathname;
 
+// A commit hook that runs these tests exports the site's own index.
+const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...outside } = process.env;
+
 function git(cwd, args) {
   const run = spawnSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...outside,
       GIT_AUTHOR_NAME: "Fixture",
       GIT_AUTHOR_EMAIL: "fixture@example.invalid",
       GIT_COMMITTER_NAME: "Fixture",
@@ -112,4 +115,35 @@ test("a cached pin restores a deleted sentinel without fetching", () => {
   assert.equal(readFileSync(join(styles, "apa.csl"), "utf8"), "apa\n");
   assert.equal(readFileSync(join(locales, "locales-en-US.xml"), "utf8"), "en\n");
   assert.doesNotMatch(changed.stderr, /checking out/);
+});
+
+test("an exported index file does not reach the CSL checkouts", () => {
+  const site = mkdtempSync(join(tmpdir(), "csl-index-"));
+  mkdirSync(join(site, "scripts"), { recursive: true });
+  mkdirSync(join(site, "setup"), { recursive: true });
+  copyFileSync(script, join(site, "scripts", "fetch-csl-styles.sh"));
+  git(site, ["init", "-q"]);
+  git(site, ["add", "scripts"]);
+  const stylesPin = cached(join(site, "setup", ".csl-styles"), {
+    "apa.csl": "apa\n",
+    "dependent/publizistik.csl": "publizistik\n",
+  });
+  const localesPin = cached(join(site, "setup", ".csl-locales"), {
+    "locales-en-US.xml": "en\n",
+    "locales-de-DE.xml": "de\n",
+    "locales-fr-FR.xml": "fr\n",
+  });
+  writeFileSync(join(site, "setup", "csl-styles.pin"), stylesPin + "\n");
+  writeFileSync(join(site, "setup", "csl-locales.pin"), localesPin + "\n");
+  const run = spawnSync("sh", [join(site, "scripts", "fetch-csl-styles.sh")], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_ALLOW_PROTOCOL: "file",
+      GIT_INDEX_FILE: join(site, ".git", "index"),
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.doesNotMatch(run.stderr, /restoring/);
+  assert.equal(git(site, ["ls-files"]), "scripts/fetch-csl-styles.sh");
 });
