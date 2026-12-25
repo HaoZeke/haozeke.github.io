@@ -23981,7 +23981,7 @@ in [[https://ookcite.turtletech.us/shared/R27l38fDpUKv][this shared bibliography
 CLOSED: [2026-03-23 Mon 01:31]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-allocatable-members
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -24002,19 +24002,17 @@ useful to me.
 For the ~f2py~ bits I am using my NumPy fork (the
 [[https://github.com/HaoZeke/numpy/tree/post/f2py-allocatable-members-202612][post/f2py-allocatable-members-202612]] tag).
 
-Allocatable components have been part of Fortran since 2003 (F2018
-7.5.4.1 and 7.5.4.2)[fn:f18part6], and they are everywhere in scientific code. A molecular
-dynamics trajectory stores positions as an allocatable 2D array. A finite
-element mesh stores connectivity the same way.
-
-The question is how to get these arrays into and out of Python without
-scrambling the data. As with the opaque pointer post, we will build each layer
-by hand first, then show how ~f2py~ automates the whole thing.
+Fortran 2003 gave us allocatable components (F2018 7.5.4.1 and
+7.5.4.2)[fn:f18part6]. I can put the coordinates of a trajectory in a
+two-dimensional array, much as I would the connectivity of a finite element
+mesh. Now the number of frames may be the least of my worries. Giving Python
+the right number of rows and columns still leaves ample opportunity to get
+the coordinates of the wrong atom.
 
 ** The Fortran type
 
-Let's start with something small. ~DataVec~ holds a tag and a dynamically-sized
-array:
+For the moment I can dispense with one of the subscripts. ~DataVec~ has
+an integer tag and an array of reals.
 
 #+name: data-source
 #+attr_html: :title datavec_mod.f90
@@ -24031,16 +24029,15 @@ module datavec_mod
 end module datavec_mod
 #+end_src
 
-Nothing fancy yet. The ~allocatable~ attribute means the array does not exist
-until someone allocates it, and the size can change at runtime. From Python we
-want ~None~ when unallocated, a NumPy array when allocated, and assignment to
-resize.
+What should ~d.values~ give me before I have allocated ~values~? I have
+settled on ~None~. Assigning a NumPy array to the property should take
+care of the allocation in Fortran.
 
 ** Manual Fortran wrappers
 
-Following the same pattern as the ~point~ wrappers from the opaque pointer post,
-we need ~bind(c)~ accessor functions for the allocatable member. Four operations,
-each mechanically derived from the type definition:
+For a ~point~ it sufficed to ask for ~x~. For ~values~ I would like to
+ask whether it is allocated, how many entries it has and where they are.
+The fourth routine sets the values.
 
 #+begin_export html
 <details>
@@ -24130,14 +24127,12 @@ end module datavec_wrappers
 </details>
 #+end_export
 
-There isn't much to say about these. They are mechanically derived from the
-type, same as the ~point~ wrappers. The pattern repeats for every member: take a
-~c_ptr~, call ~c_f_pointer~ to get a typed Fortran pointer, do the operation, return
-a C-friendly result. The one thing that is new compared to scalar members is
-~c_loc(obj%values)~. It is worth checking both ~allocated~ and ~size~ here[fn:f2008loc].
+As with ~point~, ~c_f_pointer~ gives me back a Fortran pointer to the
+object. Before taking ~c_loc(obj%values)~ I have to check both ~allocated~
+and ~size~[fn:f2008loc]. Allocating an array of size zero is quite legal.
 
-We can test these from a Fortran driver to make sure the wrappers work before we
-touch C:
+It feels a little odd to test a C interface from Fortran, but I have
+everything I need for the test at hand.
 
 #+name: data-fortran
 #+attr_html: :title test_wrappers.f90
@@ -24173,8 +24168,6 @@ $ ./test_wrappers
  Destroyed.
 #+end_src
 
-So far so good. The wrappers compile and the allocatable member starts
-unallocated.
 
 *** Testing from C
 
@@ -24270,22 +24263,17 @@ Destroyed.
 </details>
 #+end_export
 
-The full allocatable lifecycle works from C: create, set, read back, resize,
-deallocate, destroy. The Fortran side manages all the memory; the C side just
-passes pointers and sizes.
+The second call to the setter replaces the three numbers with ~10.0~
+and ~20.0~. I would be decidedly wary of hanging on to the address I got
+from the first call to ~datavec_values_data~. Fortran is free to reuse that
+storage.
 
 ** The C/Python layer
 
-Now we need to bridge this into Python. This is where allocatables differ from
-scalars. For a scalar ~get_x~ we just returned a ~double~. For an allocatable array
-we need to:
-
-1. Check allocation status
-2. Query the size
-3. Get the raw data pointer
-4. Build a NumPy array from it
-
-Here is the C getter for ~values~:
+For ~get_x~ I could return a ~double~ and be done with it. Here I make
+a copy of the numbers while the address is still good. The NumPy array
+then has a lifetime of its own. I have also lumped the zero length case
+in with the unallocated one in this getter.
 
 #+begin_src c
 #include <Python.h>
@@ -24336,8 +24324,8 @@ PyDataVec_get_values(PyObject *selfobj, void *closure)
 }
 #+end_src
 
-The setter is the reverse: extract the NumPy array's data pointer and size, pass
-them to the Fortran setter:
+For assignment I pass the address and size of the NumPy array to
+~datavec_values_set~.
 
 #+begin_src c
 static int
@@ -24403,19 +24391,18 @@ d.values = None   # deallocates the Fortran array
 print(d.values)   # None
 #+end_src
 
-Assigning ~None~ deallocates. Assigning an array of a different size reallocates.
-The user never sees ~c_ptr~ or ~c_f_pointer~.
+I haven't specified a size anywhere in the Python code. It goes from
+three to four on the second assignment and ~d.values = None~ deallocates
+the array in Fortran.
 
 ** f2py automation
 
-Everything above (the Fortran wrappers, the C getter/setter, the PyCapsule
-boilerplate) is what ~f2py~ generates automatically from the original
-~datavec_mod.f90~. No manual C code, no ~datavec_wrappers~ module. The generated
-output matches the pattern shown above, with one extra refinement: it also
-generates ~_ndim~ and ~_shape~ accessors for N-D generalization.
-
-The generated Fortran wrapper names follow the convention
-~f2py_get_<type>_<member>_<accessor>~. For our ~DataVec~, that is:
+I am quite happy to stop writing getters at this point. Given
+~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
+the C accessors and the code for the capsule. It does rather more than I
+did for ~values~, since it also needs to deal with arrays of higher rank.
+Looking for ~f2py_get_<type>_<member>_<accessor>~ in the generated Fortran
+turns up the following routines for ~DataVec~, along with the setter.
 
 - ~f2py_get_datavec_values_allocated~
 - ~f2py_get_datavec_values_ndim~
@@ -24423,21 +24410,19 @@ The generated Fortran wrapper names follow the convention
 - ~f2py_get_datavec_values_data~
 - ~f2py_set_datavec_values~
 
-Plus ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~, and
-~f2py_set_datavec_tag~, for a total of nine generated Fortran ~bind(c)~
-functions from one type with one allocatable member. One command:
+Add ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~
+and ~f2py_set_datavec_tag~ and we are up to nine ~bind(c)~ procedures for
+one little type. To get the extension used above I ran
 
 #+begin_src sh
 python -m numpy.f2py -c datavec_mod.f90 -m datavec --backend meson
 #+end_src
 
-And the Python usage is identical to what we showed with the manual wrappers
-above.
 
 ** 2D and higher-rank allocatables
 
-The 1D case generalizes to arbitrary rank. The interesting part is the memory
-layout.
+It is quite difficult to get the order of the subscripts wrong when
+there is only one.
 
 *** The column-major problem
 
@@ -24445,9 +24430,12 @@ Fortran stores multi-dimensional arrays in column-major order (F2018 9.5.3.2).
 The leftmost subscript varies fastest. A $3 \times 4$ array in memory reads
 ~(1,1), (2,1), (3,1), (1,2), (2,2), ...~ with columns contiguous.
 
-NumPy defaults to row-major. If we ~memcpy~ the raw Fortran data into a
-row-major NumPy array, the shape and the data layout disagree. A square array makes this look like a transpose. I spent longer than I would like to admit tracking this down in an
-early prototype[fn:rowcol] Fill a 2 by 3 array by rows with the numbers from 1 to 6. A straight copy from Fortran into a C-order array of the same shape gives ~[1, 4, 2]~ for the first row. Both shapes are still ~(2, 3)~.
+NumPy defaults to row-major order. I spent longer than I would like to
+admit tracking down what looked like a transpose[fn:rowcol]. It helps to
+use a rectangular array. Fill a 2 by 3 array by rows with the numbers from
+1 to 6. In Fortran the first three numbers in memory are ~1, 4, 2~.
+A ~memcpy~ into a C-order array of the same shape gives me precisely
+those three numbers in the first row. Both shapes are still ~(2, 3)~.
 
 For the C getter, allocate the NumPy array in Fortran order.
 
@@ -24475,8 +24463,7 @@ PyObject *arr = PyArray_FROM_OTF(value, npy_enum,
                                   NPY_ARRAY_F_CONTIGUOUS);
 #+end_src
 
-This ensures the data arrives in column-major order regardless of what the user
-passed in. NumPy handles the reordering transparently.
+NumPy makes a copy here if the argument needs rearranging.
 
 *** A 2D example
 
@@ -24583,13 +24570,13 @@ component]], for which the target may belong to someone else altogether.
 
 [fn:f18part6] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:f2008loc] F2018 18.2.3.6 requires a pointer or target. Here ~obj~ points at the object whose allocatable component we take the address of (8.5.17). An array argument must also be contiguous and have nonzero size. An allocated array can have size zero.
-[fn:rowcol] The symptom: a $3 \times 4$ matrix comes back as a $4 \times 3$ matrix with the values interleaved in a confusing pattern. The cause: ~memcpy~ into a C-order array. The lesson: always check ~np.isfortran()~ on the result.
+[fn:rowcol] For a square array the result of that copy looks just like the transpose. Try ~np.isfortran()~ on the two-dimensional result as well as comparing the entries.
 [fn:boilerplate] The full PyCapsule lifecycle (destructor, tp_new, tp_init, tp_dealloc, tp_getset registration) follows the exact pattern from [[Types from Fortran to Python via Opaque Pointers][the opaque pointer post]]. The only difference is that allocatable getters return NumPy arrays instead of Python floats.
 * DONE Pointer Members and Deferred-Length Strings :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2026-03-27 Fri 18:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-pointers-and-strings
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -24649,9 +24636,10 @@ contains
 end module
 #+end_src
 
-The ~=> null()~ default initialization means the pointer starts disassociated
-rather than undefined. This is good practice and required a crackfortran fix
-[fn:: more on that below].
+With ~=> null()~ I can ask whether ~view~ is associated as soon as I
+create a ~DataView~. Without that initialization its association status
+would be undefined. Unfortunately ~crackfortran~ found an extra member
+in this declaration[fn:: More on that below.].
 
 *** How pointers differ from allocatables
 
@@ -24659,10 +24647,9 @@ In this case the module owns ~shared_data~. We could just as well have
 allocated a target through a pointer. Either way ~nullify~ breaks the
 association. It does nothing to release the target.
 
-This drives the wrapping strategy: allocatable members get both getters and
-setters. Pointer members get only a getter. A setter would require managing
-pointer association and target lifetimes across the Fortran/C boundary, and
-getting it wrong produces dangling pointers with no runtime check[fn:dangling].
+I have left the setter out of the Python type. Suppose I associated
+~view~ with the data of a temporary NumPy array. What would keep the array
+alive once the call returned?[fn:dangling]
 
 *** Manual Fortran wrappers
 
@@ -24748,9 +24735,9 @@ end module
 </details>
 #+end_export
 
-Compare with the allocatable wrappers from the previous post. The structure is
-identical: take a ~c_ptr~, call ~c_f_pointer~, do the operation. The only
-difference is ~associated()~ instead of ~allocated()~, and there is no setter.
+~attach_view~ and ~detach_view~ are ordinary Fortran procedures. The
+~bind(c)~ wrappers recover the object with ~c_f_pointer~ before calling
+them.
 
 *** Testing from C
 
@@ -24830,9 +24817,9 @@ After detach - Associated: 0
 Destroyed.
 #+end_src
 
-The pointer starts disassociated (~=> null()~), gets associated via
-~attach_view~, reads back the shared data, and gets nullified via
-~detach_view~. The C side never owns the data.
+The two zeroes in the output refer to ~view~. The five numbers in
+~shared_data~ survive both ~detach_view~ and the destruction of the
+~DataView~.
 
 *** The C/Python getter (read-only)
 
@@ -24879,10 +24866,6 @@ PyDataView_set_view(PyObject *selfobj, PyObject *value,
 }
 #+end_src
 
-This is a deliberate choice. Pointer assignment from C into a Fortran derived
-type would require the C side to provide a valid ~TARGET~ variable with the right
-lifetime. Getting this wrong produces dangling pointers, and Fortran gives no
-runtime check for that.
 
 ** The ~=> null()~ crackfortran fix
 
@@ -25174,11 +25157,9 @@ interface loses the distinction between ~""~ and ~None~.
 
 ** f2py automation
 
-Both pointer members and deferred-length characters are handled by the same
-~f2py~ pipeline. For pointer members, the generated code uses ~associated()~
-instead of ~allocated()~ and omits the setter. For deferred-length characters,
-it generates the same pattern of ~_allocated~, ~_len~, ~_get~ and ~_set~ shown
-above.
+Looking through the generated code, I get a getter for ~view~ which
+checks ~associated()~ and no setter. For ~label~ I get all four routines,
+~_allocated~, ~_len~, ~_get~ and ~_set~.
 
 Save the original modules in ~pointer_member_mod.f90~ and
 ~deferred_char_mod.f90~. Compile each in the same directory.
@@ -25221,7 +25202,7 @@ I rather like having both operations spelt out when looking at what
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25254,9 +25235,8 @@ F2018 7.5.6.2[fn:f18part8] gives the order. For our scalar object,
 3. If the entity's parent type is finalizable, finalize the parent component.
 
 F2018 7.5.6.3 paragraph 2 says that ~DEALLOCATE~ on a finalizable entity
-triggers finalization. The opaque pointer destructor already calls
-~deallocate~, so finalization happens with no extra work at the wrapper
-level.
+triggers finalization. This happens to be precisely what I put in the
+destructor for the opaque pointer.
 
 *** The Fortran type
 
@@ -25292,8 +25272,8 @@ end module
 
 *** Manual Fortran wrappers
 
-The wrappers are the same create/destroy pattern. The important thing is the
-destructor:
+The temptation here is to add a call to ~tracked_finalize~ in the
+destructor. Have a look at ~tracked_destroy~.
 
 #+name: final-wrapper
 #+attr_html: :title tracked_wrappers.f90
@@ -25330,10 +25310,9 @@ contains
 end module
 #+end_src
 
-No code calls ~tracked_finalize~ directly. The ~deallocate(obj)~ in the
-destructor is enough. Since ~Tracked~ declares a ~FINAL~ subroutine, the
-Fortran runtime calls ~tracked_finalize~ before releasing the memory. The
-standard does the work.
+~deallocate(obj)~ causes Fortran to call ~tracked_finalize~ before it
+releases the storage. An explicit call would leave me counting the same
+object twice.
 
 *** Testing from C
 
@@ -25383,7 +25362,8 @@ After destroying t2: 2
 </details>
 #+end_export
 
-Each ~destroy~ triggers one finalization. No cleanup code needed on the C side.
+So far I have destroyed two objects and counted two calls. What if I
+give the same object two names in Python?
 
 *** The C/Python chain
 
@@ -25420,18 +25400,18 @@ this as a portable way of deciding /when/ to close a file.
 
 ~crackfortran~ never sees ~final :: tracked_finalize~ because it does not parse
 the type-level ~CONTAINS~ block. A separate scanner
-(~_scan_final_subroutines~) reads the source file and extracts the names. The
-scanned names serve one purpose: excluding final subroutines from routine
-wrapping, since calling a finalizer explicitly from Python makes no sense.
+(~_scan_final_subroutines~) reads the source file and extracts the names.
+I use that list to keep the finalizers out of the Python module. Otherwise
+I could call ~tracked_finalize~ myself and get the extra count after all.
 
 ** Generic type-bound procedures
 
 *** What generics do
 
-A generic TBP (F2018 7.5.5, R751) maps one name to a list of specific
-bindings via ~GENERIC :: generic-spec => binding-name-list~. The compiler
-picks which binding to call from the argument types. Compile-time dispatch,
-not runtime polymorphism.
+A generic type-bound procedure (F2018 7.5.5, R751) lets me give several
+specific bindings the same name with
+~GENERIC :: generic-spec => binding-name-list~. In a Fortran call the
+compiler can tell which one I mean from the arguments.
 
 *** Two ways of scaling a number
 
@@ -25464,9 +25444,9 @@ end module
 
 *** Manual wrappers
 
-Each specific binding gets its own ~bind(c)~ wrapper. The generic name gets
-no wrapper: generic dispatch happens at compile time, and the C boundary
-sits downstream of that[fn:pydispatch].
+I can call ~scale_int~ and ~scale_real~ from C by giving each a
+~bind(c)~ wrapper. That still leaves me to decide what a Python call to
+~scale~ should do[fn:pydispatch].
 
 #+begin_export html
 <details>
@@ -25590,7 +25570,8 @@ Destroyed.
 </details>
 #+end_export
 
-Both specific bindings (~scale_int~, ~scale_real~) work correctly from C.
+In C I had to pick ~scale_int~ for the factor of three and ~scale_real~
+to halve the result.
 
 *** Which specific?
 
