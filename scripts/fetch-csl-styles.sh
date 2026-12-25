@@ -60,7 +60,8 @@ checkout() {
     git -C "$dest" remote add origin "$url"
   fi
   git -C "$dest" fetch --depth 1 origin "$pin"
-  git -C "$dest" checkout --detach FETCH_HEAD
+  # Force the pinned files back when a cached checkout lost one.
+  git -C "$dest" checkout --force --detach FETCH_HEAD
   have=$(git -C "$dest" rev-parse HEAD)
   if [ "$have" != "$pin" ]; then
     echo "fetch-csl-styles: $label checkout is $have, not $pin" >&2
