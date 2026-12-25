@@ -26444,6 +26444,7 @@ change as often as I please.
 * TODO Defined I/O, Coarrays, and Unlimited Polymorphism :@notes:python:fortran:numpy:f2py:ramblings:
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-defined-io-coarray-classstar
+:EXPORT_DESCRIPTION: For Python bindings via f2py, defined I/O writes to a scratch file, CLASS(*) uses type tags, and coarray types stay in a Fortran module.
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -26456,65 +26457,144 @@ Fortran can do all of this. The hard part is getting it through ~bind(c)~.
 
 ** Background
 
-The [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][previous post]] implemented
-polymorphic =class(T)= dispatch via type tags and =SELECT CASE=. That same
-dispatch architecture reappears here for unlimited polymorphism. This post
-covers three features that round out f2py's coverage of F2018 section 7.5.
+The [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][previous post]]
+implemented polymorphic ~class(T)~ dispatch via type tags and ~SELECT CASE~.
+That same dispatch architecture reappears here for unlimited polymorphism.
+This post takes up three Fortran features that look out of reach from C: a type
+that writes its own text, a component held across several images, and an
+argument of any type.
+Defined I/O and ~CLASS(*)~ cross ~bind(c)~ with an address and bookkeeping.
+For a type with a coarray component, the object stays in Fortran.
 
-The code corresponds to the [[https://github.com/HaoZeke/numpy/releases/tag/post/f2py-defined-io-coarray-classstar][post/f2py-defined-io-coarray-classstar]] tag.
+*** Scope
 
-** Defined I/O: Fortran's =WRITE= becomes Python's =str()=
+Defined I/O starts with Fortran and C by hand before turning to what ~f2py~
+generates.
+The coarray section uses a handwritten Fortran module and test program, with
+~f2py~ on top of the module.
+The ~CLASS(*)~ section reads the wrappers that the fork generates.
+I use ~gfortran~ 16.2.1, Python 3.13, and ~meson~ 1.13.1 here.
+For the ~f2py~ sections I use
+[[https://github.com/HaoZeke/numpy/tree/post/f2py-polymorphic-proc-ptrs-202612][my fork of NumPy]]
+at tag ~post/f2py-polymorphic-proc-ptrs-202612~, the same tree as the previous
+post.
+That tree holds the Fortran test sources for all three features
+(~defined_io.f90~, ~coarray_component.f90~, and ~unlimited_poly.f90~);
+~grid_store.f90~ exists only in this article.
+You will need the changes on the fork to generate these wrappers.
+
+** Defined I/O: Fortran's ~WRITE~ becomes Python's ~str()~
 
 *** The feature
+:PROPERTIES:
+:CUSTOM_ID: defined-io-feature
+:END:
 
-Fortran 2008 introduced defined I/O (F2018 12.6.4.8), letting types control their own text representation:
+Defined I/O comes from Fortran 2003 (F2018 12.6.4.8)[fn:f18part12], letting a
+derived type control its own text representation.
+~gfortran~ has supported it since
+[[https://gcc.gnu.org/gcc-7/changes.html][GCC 7]].
 
+#+name: dio-source
+#+attr_html: :title defined_io_mod.f90
 #+begin_src f90
-type :: formatted_point
-  real :: x, y, z
+module defined_io_mod
+  implicit none
+  type :: formatted_point
+    real :: x, y, z
+  contains
+    procedure :: write_point
+    generic :: write(formatted) => write_point
+  end type
 contains
-  procedure :: write_point
-  generic :: write(formatted) => write_point
-end type
-
-subroutine write_point(dtv, unit, iotype, v_list, iostat, iomsg)
-  class(formatted_point), intent(in) :: dtv
-  integer, intent(in) :: unit
-  character(*), intent(in) :: iotype
-  integer, intent(in) :: v_list(:)
-  integer, intent(out) :: iostat
-  character(*), intent(inout) :: iomsg
-  write(unit, '(A,3(F6.2,A))', iostat=iostat) &
-    'point(', dtv%x, ', ', dtv%y, ', ', dtv%z, ')'
-end subroutine
+  subroutine write_point(dtv, unit, iotype, v_list, iostat, iomsg)
+    class(formatted_point), intent(in) :: dtv
+    integer, intent(in) :: unit
+    character(*), intent(in) :: iotype
+    integer, intent(in) :: v_list(:)
+    integer, intent(out) :: iostat
+    character(*), intent(inout) :: iomsg
+    write(unit, '(A,3(F6.2,A))', iostat=iostat, iomsg=iomsg) &
+      'point(', dtv%x, ', ', dtv%y, ', ', dtv%z, ')'
+  end subroutine
+end module
 #+end_src
 
-The =DT= edit descriptor (F2018 13.7.6) triggers this routine during WRITE.
+The ~DT~ edit descriptor (F2018 13.7.6) triggers this routine during ~WRITE~.
+
+The processor passes the reason for the call in ~iotype~ and any trailing
+integers from the edit descriptor in ~v_list~ (F2018 12.6.4.8.3).
+With a small type that prints both arguments, three ~print~ statements produce
+the following values.
+
+| Statement | ~iotype~ | ~v_list~ |
+|-----------+----------+----------|
+| ~print *, p~ | ~LISTDIRECTED~ | empty |
+| ~print '(DT)', p~ | ~DT~ | empty |
+| ~print "(DT'Link List'(10, 4, 2))", p~ | ~DTLink List~ | ~10, 4, 2~ |
+
+~write_point~ ignores both arguments.
+When a defined I/O routine sets a nonzero ~iostat~, the standard asks for an
+explanatory message in ~iomsg~ (F2018 12.6.4.8.3 paragraph 10).
+~write_point~ forwards ~iomsg~ to its own ~WRITE~, so the run-time system
+prints that message if it has to stop the program.
 
 *** The Python analog
 
-Python's =__str__= is the exact equivalent. =str(obj)= or =print(obj)= calls =tp_str= on the type object. So the mapping is natural: Fortran's =write(formatted)= becomes Python's =__str__=.
+~str(obj)~ or ~print(obj)~ calls ~tp_str~ on the type object.
+So the mapping is natural: Fortran's ~write(formatted)~ becomes Python's
+~__str__~.
+Python's ~str()~ has no way to pass a format string or a ~v_list~.
+The generated code always writes with a plain ~(DT)~, so ~str(obj)~ yields one
+of the texts a Fortran type can produce.
 
 *** The wrapper
 
-We generate a Fortran wrapper that writes to an internal file (a character variable used as a WRITE unit):
+Suppose we generate a Fortran wrapper that writes to an internal file (a
+character variable used as a ~WRITE~ unit).
 
+#+name: dio-wrapper
+#+attr_html: :title fpoint_wrappers.f90
 #+begin_src f90
-subroutine fpoint_to_string(cptr, buf, buflen, actual_len) bind(c)
-  type(c_ptr), value :: cptr
-  character(kind=c_char), intent(out) :: buf(*)
-  integer(c_int), value :: buflen
-  integer(c_int), intent(out) :: actual_len
-  type(formatted_point), pointer :: obj
-  character(len=buflen) :: tmp
-  integer :: i
-  call c_f_pointer(cptr, obj)
-  write(tmp, '(DT)') obj        ! invokes write_point
-  actual_len = len_trim(tmp)
-  do i = 1, min(actual_len, buflen)
-    buf(i) = tmp(i:i)
-  end do
-end subroutine
+module fpoint_wrappers
+  use defined_io_mod
+  use iso_c_binding
+  implicit none
+contains
+  function fpoint_create(x, y, z) result(cptr) bind(c)
+    real(c_float), value :: x, y, z
+    type(c_ptr) :: cptr
+    type(formatted_point), pointer :: obj
+    allocate(obj)
+    obj%x = x
+    obj%y = y
+    obj%z = z
+    cptr = c_loc(obj)
+  end function
+
+  subroutine fpoint_destroy(cptr) bind(c)
+    type(c_ptr), value :: cptr
+    type(formatted_point), pointer :: obj
+    call c_f_pointer(cptr, obj)
+    deallocate(obj)
+  end subroutine
+
+  subroutine fpoint_to_string(cptr, buf, buflen, actual_len) bind(c)
+    type(c_ptr), value :: cptr
+    character(kind=c_char), intent(out) :: buf(*)
+    integer(c_int), value :: buflen
+    integer(c_int), intent(out) :: actual_len
+    type(formatted_point), pointer :: obj
+    character(len=buflen) :: tmp
+    integer :: i
+    call c_f_pointer(cptr, obj)
+    write(tmp, '(DT)') obj        ! invokes write_point
+    actual_len = len_trim(tmp)
+    do i = 1, min(actual_len, buflen)
+      buf(i) = tmp(i:i)
+    end do
+  end subroutine
+end module
 #+end_src
 
 Testing from C:
@@ -26524,6 +26604,7 @@ Testing from C:
 <summary>C test (click to expand)</summary>
 #+end_export
 
+#+name: dio-c
 #+attr_html: :title test_dio.c
 #+begin_src c
 #include <stdio.h>
@@ -26549,6 +26630,18 @@ int main() {
 }
 #+end_src
 
+#+name: dio-meson
+#+attr_html: :title meson.build
+#+begin_src meson
+project('defined_io_test', 'c', 'fortran',
+        version : '0.1',
+        default_options : ['warning_level=2', 'buildtype=debug'])
+executable('test_dio',
+           'defined_io_mod.f90',
+           'fpoint_wrappers.f90',
+           'test_dio.c')
+#+end_src
+
 #+begin_src bash
 $ meson setup bbdir && meson compile -C bbdir
 $ ./bbdir/test_dio
@@ -26559,28 +26652,143 @@ str(p) = "point(  1.50,   2.50,   3.50)"
 </details>
 #+end_export
 
-The DT descriptor invokes =write_point=, which formats the coordinates. The C
-wrapper trims trailing spaces and returns a =PyUnicode=. =READ(FORMATTED)= maps
-to a =from_string()= class method that does the reverse.
+The ~DT~ descriptor invokes ~write_point~, which formats the coordinates.
+The C code that ~f2py~ generates for the extension module trims trailing
+spaces, just as ~test_dio.c~ does, and returns a ~PyUnicode~.
+
+*** How long is the text?
+
+The text between the quotation marks in the line printed by ~test_dio~ has 29
+characters, counting the leading blanks from ~F6.2~, since each number takes
+six characters.
+In ~test_dio.c~ above, I passed room for 255 characters.
+Passing 20 in place of 255 stops the whole program with exit status 2.
+
+#+begin_src bash
+$ ./bbdir/test_dio
+At line 33 of file ../fpoint_wrappers.f90
+Fortran runtime error: End of record
+$ echo $?
+2
+#+end_src
+
+Line 33 is the ~WRITE~ in ~fpoint_to_string~.
+The words "End of record" come from ~iomsg=iomsg~ on the inner ~WRITE~; without
+it, ~gfortran~ prints "Fortran runtime error:" and nothing after the colon.
+From Python, the Fortran run-time system calls exit, so the interpreter ends
+with no exception to catch.
+The ~WRITE~ in ~fpoint_to_string~ omits ~iostat~.
+Adding ~iostat~ lets the program keep going, yet we are left with no text.
+
+The generated code in ~defined_io-f2pywrappers2.f90~ measures the record before
+allocating.
+It writes to a scratch file, rewinds to the start, counts characters with
+nonadvancing input until the end of the record (~iostat_eor~), and allocates a
+string of that length.
+
+#+attr_html: :title defined_io-f2pywrappers2.f90
+#+begin_src f90
+    write(unit, '(DT)', iostat=iostat) obj
+    if (iostat == 0) then
+      rewind(unit)
+      do
+        read(unit, '(a)', advance='no', iostat=iostat) c
+        if (iostat /= 0) exit
+        n = n + 1
+      end do
+      if (iostat == iostat_eor) then
+        ! c_loc needs a string that is not of zero length (F2018 18.2.3.6)
+        allocate(character(kind=c_char, len=max(n, 1)) :: record)
+#+end_src
+
+A second wrapper deallocates that string after C has built the Python string.
 
 *** Detection
 
-The TBP scanner gained a new regex for defined I/O generics:
+The TBP scanner gained a new regex for defined I/O generics in
+[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/_dt_routines.py][~_dt_routines.py~]]:
 
+#+attr_html: :title _dt_routines.py
 #+begin_src python
 dio_pat = re.compile(
-    r'^\s*generic\s*(?:,\s*\w+)?\s*::\s*'
+    r'^generic\s*(?:,\s*\w+)?\s*::\s*'
     r'(write|read)\s*\(\s*(formatted|unformatted)\s*\)\s*=>\s*(.+)\s*$',
     re.I)
 #+end_src
 
-Matches are stored with special keys (=__write_formatted__=, =__read_formatted__=) and trigger =tp_str= or =from_string= generation.
+Matches are stored with special keys (~__write_formatted__~,
+~__read_formatted__~) and trigger ~tp_str~ or ~from_string~ generation.
+The scanner matches both ~formatted~ and ~unformatted~ bindings.
+Only the ~formatted~ ones lead to ~tp_str~ or ~from_string~; for ~unformatted~
+bindings nothing is generated.
 
-** Coarray components: local and remote access
+*** Trying it out
+:PROPERTIES:
+:CUSTOM_ID: defined-io-trying-it-out
+:END:
+
+The session below uses
+[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/defined_io.f90][~defined_io.f90~]]
+from the test suite, a larger file than ~defined_io_mod.f90~ above.
+It adds ~read_point~, which reads three numbers with list-directed input
+(~read(unit, *, iostat=iostat) dtv%x, dtv%y, dtv%z~), and a type ~long_record~
+that writes ~n~ copies of the letter ~x~.
+As in the
+[[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][previous post]],
+~src~ is the absolute path of the checkout from which NumPy was built, and the
+commands run in an empty directory outside it.
+The loop builds both ~defined_io~ and ~unlimited_poly~; the second extension is
+used in the ~CLASS(*)~ section below.
+
+#+begin_src bash
+cases="$src/numpy/f2py/tests/src/derived_types"
+for name in defined_io unlimited_poly
+do
+    python -m numpy.f2py -c "$cases/$name.f90" -m "$name" \
+        --backend meson --build-dir "build-$name"
+done
+#+end_src
+
+#+name: dio-session
+#+begin_src python
+>>> import defined_io as dio
+>>> p = dio.formatted_point(x=1.5, y=2.5, z=3.5)
+>>> str(p)
+'point(  1.50,   2.50,   3.50)'
+>>> p
+formatted_point(x=1.5, y=2.5, z=3.5)
+>>> q = dio.formatted_point.from_string("4 5 6")
+>>> q.x, q.y, q.z
+(4.0, 5.0, 6.0)
+>>> dio.formatted_point.from_string(str(p))
+Traceback (most recent call last):
+    ...
+ValueError: read(formatted) of formatted_point failed with iostat=5010
+>>> len(str(dio.long_record(n=100000)))
+100000
+#+end_src
+
+Bare ~p~ still shows the generated ~repr~ with the component names, while
+~str(p)~ calls ~write_point~.
+~from_string~ accepts what ~read_point~ reads: three numbers.
+It refuses the output of ~str(p)~, because list-directed input expects a number
+first and meets the letter ~p~.
+Writing and reading are two independent routines, and it is up to the author of
+the type whether they are inverse to each other.
+At the end of the session, ~long_record(n=100000)~ formats 100000 characters
+through the scratch-file path.
+
+** Coarray components
 
 *** The feature
+:PROPERTIES:
+:CUSTOM_ID: coarray-feature
+:END:
 
-Coarray components (F2018 7.5.4.3) use =CODIMENSION= for distributed memory:
+A coarray program runs as several images.
+Square brackets (cosubscripts) select an image; without them, an image accesses
+its own data (F2018 5.4.7).
+Coarray components (F2018 7.5.4.3) use ~CODIMENSION~ for distributed memory:
 
 #+begin_src f90
 type :: grid_type
@@ -26588,115 +26796,307 @@ type :: grid_type
 end type
 #+end_src
 
-*** Local access: strip and reuse
+*** Where opaque pointers stop
 
-On any single Fortran image, =obj%grid(:,:,:)= (without cosubscripts =[]=) is a regular allocatable array. We just need to strip =CODIMENSION= and reuse the existing allocatable code path. The =_coarray_as_local()= helper does exactly that:
-
-#+begin_src python
-def _coarray_as_local(var):
-    local = copy.deepcopy(var)
-    local['attrspec'] = [
-        a for a in local.get('attrspec', [])
-        if not a.lower().startswith('codimension')
-    ]
-    return local
-#+end_src
-
-I replaced six skip points across the code generators with calls to this helper. The existing allocatable/array code paths then handle everything naturally.[fn:1]
-
-*** Remote access: -fcoarray=single
-
-=-fcoarray=single= (gfortran) is a zero-dependency coarray mode. All
-coarray syntax is valid, =this_image()= returns 1, =num_images()=
-returns 1, and =obj%grid[1]= returns local data. That is enough to drop
-the "requires external runtime" exclusion: the generator emits the
-cosubscript wrappers unconditionally, and users who want real remote
-access supply OpenCoarrays themselves.
-
-The generated remote getter uses cosubscript syntax:
+Since the post on
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointers]],
+the pattern has been the same: allocate the Fortran object, hand its address to
+C, and recover a pointer with ~c_f_pointer~.
 
 #+begin_src f90
-subroutine f2py_get_T_grid_remote(cptr, image, buf, n) bind(c)
-  type(c_ptr), value :: cptr
-  integer(c_int), value :: image
-  real(c_float), intent(out) :: buf(*)
-  integer(c_int), intent(out) :: n
-  type(T), pointer :: obj
-  call c_f_pointer(cptr, obj)
-  n = size(obj%grid)
-  buf(1:n) = obj%grid(:)[image]    ! cosubscript access
-end subroutine
+type(grid_type), pointer :: obj
+call c_f_pointer(cptr, obj)
 #+end_src
 
-In single-image mode, =grid[1]= just returns local data. In multi-image execution (the user supplies their own runtime), the same wrapper accesses remote images. We also expose =this_image()= and =num_images()= as module-level functions.
+~gfortran~ rejects the first line before ~c_f_pointer~ is even reached.
 
-** CLASS(*): wrapping unlimited polymorphism
+#+begin_example
+Error: Variable 'obj' at (1) with coarray component shall be a nonpointer, nonallocatable scalar, which is not a coarray
+#+end_example
+
+The compiler is right.
+Constraint C825 in F2018 8.5.6.1 states: "An entity whose type has a coarray
+ultimate component shall be a nonpointer nonallocatable scalar, shall not be a
+coarray, and shall not be a function result."
+Note 1 of F2018 7.5.4.3 uses a ~grid_type~ as its example too, with a component
+~GRID~ that has three codimensions where the listing above has one, and says:
+"An object of type grid_type cannot be an array, an allocatable object, a
+coarray, or a pointer."
+~c_loc~ on such an object compiles, yet there is no Fortran pointer to turn
+that address back into.
+
+The
+[[https://github.com/HaoZeke/numpy/tree/post/f2py-defined-io-coarray-classstar][March tree of the fork]]
+went ahead anyway and generated a getter with that exact pointer declaration.
+Its tests for coarray components checked only the parser dictionaries, and
+nothing compiled the Fortran generated for them.
+The fork now skips any type with a coarray component and prints a message while
+building: "f2py does not wrap derived type grid_type, as an object with a
+coarray component cannot be a pointer (F2018 C825)".
+Any routine that takes an argument of such a type is skipped with it, and every
+other type and routine in the module is wrapped.
+
+*** Leaving the object where it is
+
+What works is to leave the object as a variable of the module and pass ordinary
+arguments across the interface: the image number, the length, and an array for
+the result.
+Constraint C826 (also in F2018 8.5.6.1) requires the ~SAVE~ attribute on such a
+variable.
+A module variable has ~SAVE~ implicitly (F2018 8.5.16 paragraph 4), and ~save~
+on ~field~ in ~grid_store.f90~ confirms it.
+
+#+name: grid-source
+#+attr_html: :title grid_store.f90
+#+begin_src f90
+module grid_store
+  implicit none
+  type :: grid_type
+    real, allocatable, codimension[:] :: grid(:)
+  end type
+  type(grid_type), save :: field
+contains
+  subroutine fill(n)
+    integer, intent(in) :: n
+    if (allocated(field%grid)) deallocate(field%grid)
+    allocate(field%grid(n)[*])
+    field%grid = this_image()
+  end subroutine
+  subroutine remote(image, n, buf)
+    integer, intent(in) :: image, n
+    real, intent(out) :: buf(n)
+    buf = field%grid(:)[image]
+  end subroutine
+end module
+#+end_src
+
+#+begin_src bash
+$ python -m numpy.f2py -c grid_store.f90 -m grid_store \
+    --backend meson --f90flags=-fcoarray=single
+#+end_src
+
+In NumPy 2.5.5 from PyPI, ~f2py~ stops at a module variable of a derived type
+with ~KeyError: 'void'~, with or without coarrays, so this example needs the
+fork.
+
+~-fcoarray=single~ (~gfortran~) is a zero-dependency coarray mode.
+All coarray syntax is valid, ~this_image()~ returns 1, ~num_images()~
+returns 1, and ~obj%grid[1]~ returns local data.
+
+#+name: grid-session
+#+begin_src python
+>>> import grid_store as gs
+>>> gs.grid_store.fill(3)
+>>> gs.grid_store.remote(1, 3)
+array([1., 1., 1.], dtype=float32)
+>>> gs.grid_store.remote(2, 3)
+array([1., 1., 1.], dtype=float32)
+#+end_src
+
+*** What does one image exercise?
+
+Look at the final call in that session.
+~remote(2, 3)~ returns the same three numbers as ~remote(1, 3)~, though there
+is no second image.
+Passing 99 or 0 does the same, including with ~-fcheck=all~.
+The standard requires an image index no greater than the number of images
+(F2018 9.6 paragraph 4), yet nobody checks it in single-image mode.
+One image exercises the syntax and the interface; it says nothing about
+choosing an image or communicating across images.
+
+GCC 16 ships a
+[[https://gcc.gnu.org/onlinedocs/gcc-16.2.0/gfortran/Shared-memory-Coarrays.html][shared-memory coarray library]]
+(~libcaf_shmem~) that runs several images on one machine, with the image count
+set by ~GFORTRAN_NUM_IMAGES~.
+In ~check_grid.f90~, every image fills its array with its own image number,
+waits at ~sync all~, and reads from the last image.
+
+#+name: grid-fortran
+#+attr_html: :title check_grid.f90
+#+begin_src f90
+program check_grid
+  use grid_store
+  implicit none
+  real :: buf(3)
+  call fill(3)
+  sync all
+  call remote(num_images(), 3, buf)
+  print '(2(a,i0),a,3f4.1)', 'image ', this_image(), ' of ', num_images(), ':', buf
+end program
+#+end_src
+
+#+begin_src bash
+$ gfortran -fcoarray=single grid_store.f90 check_grid.f90 -o single
+$ ./single
+image 1 of 1: 1.0 1.0 1.0
+$ gfortran -fcoarray=lib grid_store.f90 check_grid.f90 -lcaf_shmem -o shared
+$ GFORTRAN_NUM_IMAGES=2 ./shared
+image 1 of 2: 2.0 2.0 2.0
+image 2 of 2: 2.0 2.0 2.0
+#+end_src
+
+With one image the output is ~1.0~; with two images both print ~2.0~.
+The two-image run is the test that exercises the square brackets.
+With two images, asking for image 3 ends in a segmentation fault, including
+with ~-fcheck=all~.
+A wrapper that lets the caller pick an image number should compare it against
+~num_images()~ first.
+
+On this machine ~libcaf_shmem~ is a static archive, and linking it into the
+Python extension fails with a linker request to recompile with ~-fPIC~.
+From Python, ~grid_store~ stays at one image here.
+[[https://github.com/sourceryinstitute/OpenCoarrays][OpenCoarrays]] is another
+library for running several images.
+
+** ~CLASS(*)~: wrapping unlimited polymorphism
 
 *** The feature
+:PROPERTIES:
+:CUSTOM_ID: class-star-feature
+:END:
 
-=CLASS(*)= (F2018 7.3.2.3 paragraph 4) declares an argument that accepts ANY type:
+~CLASS(*)~ (F2018 7.3.2.3 paragraph 4) declares an argument that accepts ANY
+type.
+The excerpt below comes from
+[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/unlimited_poly.f90][~unlimited_poly.f90~]],
+where ~container~ has three components: ~stored_tag~, ~stored_int~, and
+~stored_real~.
 
+#+attr_html: :title unlimited_poly.f90
 #+begin_src f90
-subroutine store_value(container, item)
-  type(container_type), intent(inout) :: container
-  class(*), intent(in) :: item
-  select type (item)
-  type is (integer)
-    container%stored_int = item
-  type is (real)
-    container%stored_real = item
-  end select
-end subroutine
+  subroutine store_value(c, item)
+    type(container), intent(inout) :: c
+    class(*), intent(in) :: item
+    select type (item)
+    type is (integer)
+      c%stored_tag = 1
+      c%stored_int = item
+    type is (real)
+      c%stored_tag = 2
+      c%stored_real = item
+    class default
+      c%stored_tag = -1
+    end select
+  end subroutine store_value
 #+end_src
 
 *** Why it seemed impossible
 
-The set of possible types is unbounded. With =class(T)= we know all extensions at code generation time. =CLASS(*)= accepts literally anything, so we cannot enumerate branches at compile time.[fn:2]
+The set of possible types is unbounded.
+With ~class(T)~ we know all extensions at code generation time.
+~CLASS(*)~ accepts literally anything, so we cannot enumerate branches at
+compile time.[fn:onemodule]
 
 *** The trampoline approach
 
-Suppose we restrict ourselves to a single module. Then we actually know the relevant types: the Fortran intrinsics (integer, real, complex, logical, character) plus every derived type defined in the module. That is a finite set. The C wrapper inspects the Python object type:
+Suppose we restrict ourselves to a single module.
+Then the types we handle are ~logical~, ~integer~, ~real~, and ~complex~ in the
+kinds that C and NumPy share, plus every derived type defined in the module.
+That is a finite set.
+The scalar types take negative tags from ~-1~ to ~-10~, and the derived types
+take positive tags.
+Character types are not in the set.
 
-- =PyLong_Check= -> integer (tag 1)
-- =PyFloat_Check= -> real(8) (tag 4)
+The C wrapper inspects the Python object type, stores the value in a temporary
+C variable, and passes its address as a ~c_ptr~ alongside the tag.
+~f2py~ copies that C code into the extension module from
+[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/cfuncs.py][~cfuncs.py~]].
+~bool~ is tested first and becomes a ~logical~.
+A Python ~int~ becomes a default ~integer~ (tag ~-2~) after a range check;
+~2**40~ raises an ~OverflowError~.
+A Python ~float~ becomes ~real(c_double)~ (tag ~-8~).
 
-It stores the value in a temporary C variable and passes its address as a =c_ptr= alongside the tag. The Fortran wrapper dispatches:
+#+attr_html: :title unlimited_polymodule.c
+#+begin_src c
+    if (PyFloat_Check(obj)) {
+        value->d = PyFloat_AsDouble(obj);
+        *tag = -8;
+        return 1;
+    }
+#+end_src
 
+NumPy scalars keep their kind: ~np.float32~ becomes a default ~real~ here, and
+~np.int64~ becomes an 8-byte integer.
+A ~str~ raises a ~TypeError~.
+The Fortran wrapper in ~unlimited_poly-f2pywrappers2.f90~ dispatches on the
+tag; the excerpt below omits the other eight branches.
+
+#+attr_html: :title unlimited_poly-f2pywrappers2.f90
 #+begin_src f90
-select case (item_tag)
-case (1)  ! integer
-  block
-    integer, pointer :: val
-    call c_f_pointer(item_ptr, val)
-    call store_value(container, val)
-  end block
-case (4)  ! real(8)
-  block
-    real(8), pointer :: val
-    call c_f_pointer(item_ptr, val)
-    call store_value(container, val)
-  end block
+select case (f2py_item_tag)
+case (-2)
+  call c_f_pointer(item, f2py_item_2)
+  call store_value(f2py_c, f2py_item_2)
+case (-8)
+  call c_f_pointer(item, f2py_item_8)
+  call store_value(f2py_c, f2py_item_8)
+case (1)
+  call c_f_pointer(item, f2py_item_11)
+  call store_value(f2py_c, f2py_item_11)
 end select
 #+end_src
 
-Because the =SELECT CASE= branches call the original routine with correctly-typed local variables, Fortran's =SELECT TYPE= in the target routine matches correctly.[fn:3]
+Because the ~SELECT CASE~ branches call the original routine with
+correctly-typed local variables, Fortran's ~SELECT TYPE~ in the target routine
+matches correctly.[fn:atruntime]
 
-** What we built
+*** Trying it out
+:PROPERTIES:
+:CUSTOM_ID: class-star-trying-it-out
+:END:
+
+#+name: any-session
+#+begin_src python
+>>> import numpy as np
+>>> import unlimited_poly as poly
+>>> c = poly.container()
+>>> poly.store_value(c, 5)
+>>> c.stored_tag, c.stored_int
+(1, 5)
+>>> poly.store_value(c, 2.5)
+>>> c.stored_tag, c.stored_real
+(-1, 0.0)
+>>> poly.store_value(c, np.float32(2.5))
+>>> c.stored_tag, c.stored_real
+(2, 2.5)
+>>> poly.store_value(c, "text")
+Traceback (most recent call last):
+    ...
+TypeError: unlimited_poly.unlimited_poly_mod.store_value() 2nd argument (item): no Fortran type for str
+#+end_src
+
+~5~ arrives as an ~integer~ and lands in ~type is (integer)~.
+~2.5~ lands in ~class default~, because a Python ~float~ is a C ~double~ and
+~type is (real)~ matches single precision.
+~np.float32(2.5)~ matches ~type is (real)~.
+A ~type is (real(c_double))~ branch in the Fortran routine takes ~2.5~
+directly.
+The wrapper hands over the kind it received and leaves precision matching to
+the Fortran routine.
+
+** Conclusions
 
 | Feature | Approach | Runtime dependency |
 |---------+----------+--------------------|
-| Defined I/O | Internal file WRITE with DT descriptor | None (gfortran >= 4.9) |
-| Coarray local | Strip CODIMENSION, use allocatable path | None |
-| Coarray remote | Cosubscript access | -fcoarray=single (gfortran builtin) |
-| CLASS(*) | Type tag + SELECT CASE trampoline | None |
+| Defined I/O | Write with ~DT~ to a scratch file, count, allocate | None (GCC 7 or later) |
+| Coarray component | Object stays in the module, ordinary arguments | ~-fcoarray=single~ for one image, a coarray library for more |
+| ~CLASS(*)~ | Type tag and ~SELECT CASE~ trampoline | None |
 
-The common thread: none of these extend the Fortran standard's interoperability rules. They work within =bind(c)= by using Fortran's own internal mechanisms (internal files, local array access, typed local variables) as trampolines between the C calling convention and the full Fortran type system.
+Defined I/O and ~CLASS(*)~ cross ~bind(c)~ within Fortran's existing
+interoperability rules: one uses a scratch file to measure a record before
+allocating, and the other carries a type tag into a ~SELECT CASE~ trampoline.
+A type with a coarray component stays on the Fortran side because C825 forbids
+a pointer to it, so ordinary arguments cross the boundary instead.
+The fork still leaves out derived types with a coarray component, extensions of
+unwrapped parent types, and parameterized derived types with kinds beyond what
+~f2py~ enumerates.
 
-With these additions, f2py's derived type support covers all of F2018 section 7.5.
-
-[fn:1] The original code had six separate =if 'codimension' in attrspec: continue= checks scattered across getters, setters, and allocatable helpers.
-[fn:2] Cross-module types are out of scope. We only wrap what the current module defines.
-[fn:3] The trampoline trick works because Fortran resolves =SELECT TYPE= at runtime, not at compile time.
+[fn:f18part12] I use the numbering in
+[[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]] throughout.
+[fn:onemodule] Cross-module types are out of scope.
+We only wrap what the current module defines.
+[fn:atruntime] The trampoline trick works because Fortran resolves
+~SELECT TYPE~ at runtime, not at compile time.
 
 * TODO From manual wrappers to ~f2py~ automation :@notes:python:fortran:numpy:f2py:ramblings:
 :PROPERTIES:
