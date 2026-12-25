@@ -751,27 +751,56 @@ that locale."
       (setq org-cite-csl-locales-dir saved)
       (delete-directory locales t))))
 
+(defun rg-cite-roundc-assert-pandoc-lang (md conjunction &optional source-line)
+  "Require MD to join the two names with CONJUNCTION.
+The published file has no lang line. SOURCE-LINE, when non-nil,
+stays in the body as text."
+  (let ((body (rg-cite-roundc-body md))
+        (text (with-temp-buffer
+                (insert-file-contents md)
+                (buffer-string))))
+    (message "LANGUAGE %s\n%s" md body)
+    (should (string-match-p (concat "Ada Lovelace" conjunction "Grace") body))
+    (should-not (string-match-p "^lang:" text))
+    (when source-line
+      (should (string-search source-line body)))))
+
 (ert-deftest rg-pandoc-route-reads-the-language-org-exports ()
   "The Pandoc route uses the language Org exports the post in.
 A language line inside a source block is text. A language from a
-setup file counts, and the last of two language lines wins."
+setup file counts, and the last of two language lines wins.
+A language keyword after the first headline is one of those lines."
   (rg-cite-roundc-prepare)
   (rg-cite-roundc-extra-bib)
   (with-temp-file (expand-file-name "lang.setup" rg-cite-roundc-dir)
     (insert "#+LANGUAGE: fr\n"))
-  (dolist (case '(("lang-src" "\n#+begin_src org\n#+language: fr\n#+end_src\n\n" " and " t)
+  (dolist (case '(("lang-src" "\n#+begin_src org\n#+language: fr\n#+end_src\n\n" " and " "#+language: fr")
                   ("lang-setup" "#+SETUPFILE: ./lang.setup\n" " et " nil)
                   ("lang-two" "#+LANGUAGE: fr\n#+LANGUAGE: de\n" " und " nil)))
-    (let* ((md (rg-cite-roundc-pandoc-lang (car case) (cadr case)))
-           (body (rg-cite-roundc-body md))
-           (text (with-temp-buffer
-                   (insert-file-contents md)
-                   (buffer-string))))
-      (message "LANGUAGE %s\n%s" (car case) body)
-      (should (string-match-p (concat "Ada Lovelace" (nth 2 case) "Grace") body))
-      (should-not (string-match-p "^lang:" text))
-      (when (nth 3 case)
-        (should (string-search "#+language: fr" body))))))
+    (rg-cite-roundc-assert-pandoc-lang
+     (rg-cite-roundc-pandoc-lang (car case) (cadr case))
+     (nth 2 case)
+     (nth 3 case)))
+  (let ((org (rg-cite-roundc-write
+              "lang-after" 'pandoc nil
+              (concat "* Note\nSee [@workE].\n\n#+LANGUAGE: fr\n")))
+        (buf nil))
+    (with-temp-buffer
+      (insert-file-contents org)
+      (goto-char (point-min))
+      (insert "#+LANGUAGE: en\n")
+      (write-region (point-min) (point-max) org nil 'silent))
+    (unwind-protect
+        (progn
+          (setq buf (find-file-noselect org))
+          (with-current-buffer buf
+            (org-hugo-export-all-wim-to-md)))
+      (when (buffer-live-p buf)
+        (kill-buffer buf)))
+    (rg-cite-roundc-assert-pandoc-lang
+     (expand-file-name "content/posts/lang-after.md"
+                       (expand-file-name "out" rg-cite-roundc-dir))
+     " et ")))
 
 (ert-deftest rg-pandoc-route-keeps-each-post-language ()
   "Each Pandoc post uses the language Org exports for that post.
@@ -808,20 +837,15 @@ that post wins, and the next post keeps the file language."
             (org-hugo-export-all-wim-to-md)))
       (when (buffer-live-p buf)
         (kill-buffer buf))))
-  (dolist (case '(("lang-sub-fr" " et " t)
-                  ("lang-sub-de" " und " nil)))
-    (let* ((md (expand-file-name
-                (concat "content/posts/" (car case) ".md")
-                (expand-file-name "out" rg-cite-roundc-dir)))
-           (body (rg-cite-roundc-body md))
-           (text (with-temp-buffer
-                   (insert-file-contents md)
-                   (buffer-string))))
-      (message "LANGUAGE %s\n%s" (car case) body)
-      (should (string-match-p (concat "Ada Lovelace" (nth 1 case) "Grace") body))
-      (should-not (string-match-p "^lang:" text))
-      (when (nth 2 case)
-        (should (string-search "#+language: en" body))))))
+  (rg-cite-roundc-assert-pandoc-lang
+   (expand-file-name "content/posts/lang-sub-fr.md"
+                     (expand-file-name "out" rg-cite-roundc-dir))
+   " et "
+   "#+language: en")
+  (rg-cite-roundc-assert-pandoc-lang
+   (expand-file-name "content/posts/lang-sub-de.md"
+                     (expand-file-name "out" rg-cite-roundc-dir))
+   " und "))
 
 (provide 'cite-match)
 ;;; cite-match.el ends here
