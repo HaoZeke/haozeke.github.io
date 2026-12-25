@@ -381,8 +381,9 @@ Extra arguments are ignored so this can run before Pandoc.
 The original front matter is kept so it can be put back afterwards.
 A YAML file also gains lang, and the export stops when the locale
 file for that lang is missing. ox-hugo adds a locale field only
-when HUGO_WITH_LOCALE is set, and the YAML Pandoc reads does not
-copy that field, so #+LANGUAGE would otherwise be dropped."
+when HUGO_WITH_LOCALE is set, and a YAML front matter keeps that
+field in the file Pandoc reads. Pandoc citeproc uses lang when
+that field is present, and otherwise uses locale."
   (let ((text (with-temp-buffer
                 (insert-file-contents file)
                 (buffer-string))))
