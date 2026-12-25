@@ -518,27 +518,42 @@ The published file does not keep the absolute style path Pandoc read."
 
 (ert-deftest rg-org-route-requires-its-locale-file ()
   "The Org route stops when the style's locale file is missing.
-Org's citeproc would otherwise fall back to en-US."
+Org's citeproc would otherwise fall back to en-US. A language-only
+file is not the file citeproc reads for a regional tag."
   (let* ((dir (make-temp-file "rg-locale-" t))
          (german (expand-file-name "german.csl" dir))
+         (bare (expand-file-name "bare.csl" dir))
          (plain (expand-file-name "plain.csl" dir))
+         (english (expand-file-name "english.csl" dir))
          (locales (expand-file-name "locales" dir)))
     (unwind-protect
         (progn
           (make-directory locales)
           (with-temp-file german
             (insert "<style xmlns=\"http://purl.org/net/xbiblio/csl\" default-locale=\"de-DE\"></style>\n"))
+          (with-temp-file bare
+            (insert "<style xmlns=\"http://purl.org/net/xbiblio/csl\" default-locale=\"de\"></style>\n"))
           (with-temp-file plain
             (insert "<style xmlns=\"http://purl.org/net/xbiblio/csl\"></style>\n"))
+          (with-temp-file english
+            (insert "<style xmlns=\"http://purl.org/net/xbiblio/csl\" default-locale=\"en\"></style>\n"))
           (with-temp-file (expand-file-name "locales-en-US.xml" locales)
+            (insert "<locale/>\n"))
+          (with-temp-file (expand-file-name "locales-de.xml" locales)
             (insert "<locale/>\n"))
           (should (equal (rg-csl--style-default-locale german) "de-DE"))
           (should (equal (rg-csl--style-default-locale plain) "en-US"))
+          (should (equal (rg-csl--citeproc-locale-tag "de-DE") "de-DE"))
+          (should (equal (rg-csl--citeproc-locale-tag "de") "de-DE"))
+          (should (equal (rg-csl--citeproc-locale-tag "en") "en-US"))
           (should (equal (rg-csl--require-org-locale plain locales) plain))
+          (should (equal (rg-csl--require-org-locale english locales) english))
           (should-error (rg-csl--require-org-locale german locales))
+          (should-error (rg-csl--require-org-locale bare locales))
           (with-temp-file (expand-file-name "locales-de-DE.xml" locales)
             (insert "<locale/>\n"))
-          (should (equal (rg-csl--require-org-locale german locales) german)))
+          (should (equal (rg-csl--require-org-locale german locales) german))
+          (should (equal (rg-csl--require-org-locale bare locales) bare)))
       (delete-directory dir t))))
 
 (provide 'cite-match)

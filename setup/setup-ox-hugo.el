@@ -241,19 +241,33 @@ The caller's match data is kept, because advice calls this."
             (match-string 1 tag)
           "en-US")))))
 
+(defun rg-csl--citeproc-locale-tag (locale)
+  "Return the locale tag whose file citeproc reads for LOCALE.
+A tag that contains a hyphen is kept, as are la, eu and ar.
+Any other bare language is extended by `citeproc-locale--extend',
+so de is read as de-DE and en as en-US."
+  (cond
+   ((string-match-p "-" locale) locale)
+   ((and (boundp 'citeproc-locale--simple-locales)
+         (member locale citeproc-locale--simple-locales))
+    locale)
+   ((fboundp 'citeproc-locale--extend)
+    (citeproc-locale--extend locale))
+   (t (error "rg-csl: citeproc is not loaded, so locale %s cannot be checked"
+             locale))))
+
 (defun rg-csl--require-org-locale (path locales)
-  "Return PATH when LOCALES has the locale file that CSL file PATH uses.
-Org's citeproc falls back to en-US when that file is absent, so a
-German style would be published in English."
+  "Return PATH when LOCALES has the locale file citeproc will read for PATH.
+citeproc-locale-getter-from-dir opens locales-TAG.xml and, when
+that file is missing, renders en-US. TAG comes from
+`rg-csl--citeproc-locale-tag'. locales-de.xml does not satisfy a
+de-DE style, so a German style is not published in English."
   (let* ((locale (rg-csl--style-default-locale path))
-         (language (car (split-string locale "-")))
-         (exact (expand-file-name (concat "locales-" locale ".xml") locales))
-         (short (expand-file-name (concat "locales-" language ".xml") locales)))
-    (unless (or (file-exists-p exact)
-                (and (not (equal language locale))
-                     (file-exists-p short)))
+         (tag (rg-csl--citeproc-locale-tag locale))
+         (file (expand-file-name (concat "locales-" tag ".xml") locales)))
+    (unless (file-exists-p file)
       (error "rg-csl: CSL locale %s is missing in %s. Run scripts/fetch-csl-styles.sh"
-             locale locales))
+             tag locales))
     path))
 
 (defun rg-csl-oc-style-file (info)
