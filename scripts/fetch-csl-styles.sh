@@ -5,9 +5,9 @@
 # land in setup/.csl-styles. The locale commit is the first word of
 # setup/csl-locales.pin. Those files land in setup/.csl-locales.
 # Org's citeproc ships only en-US, so a German dependent style stays
-# English unless that directory is present. A later run that already
-# has the commit does not use the network. A cached checkout that lost
-# a tracked file gets that file back from the pin.
+# English unless that directory is present. A later run whose checkout
+# is already at its pin does not use the network. A tracked file that
+# differs from that pin is put back from the pin.
 # This script does not delete files.
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -33,7 +33,7 @@ pin_of() {
   fi
 }
 
-# True when DEST is already detached at PIN.
+# True when DEST's HEAD commit is PIN.
 have_pin() {
   dest=$1
   pin=$2
@@ -44,7 +44,7 @@ have_pin() {
   [ "$have" = "$pin" ]
 }
 
-# Put back tracked files that a cached checkout at its pin has lost.
+# Put back tracked files that differ from the pin.
 restore_cached() {
   dest=$1
   label=$2
@@ -77,7 +77,7 @@ checkout() {
     git -C "$dest" remote add origin "$url"
   fi
   git -C "$dest" fetch --depth 1 origin "$pin"
-  # Force the pinned files back when a cached checkout lost one.
+  # Discard local edits so the worktree matches the fetched pin.
   git -C "$dest" checkout --force --detach FETCH_HEAD
   have=$(git -C "$dest" rev-parse HEAD)
   if [ "$have" != "$pin" ]; then
@@ -90,31 +90,28 @@ checkout() {
 pin_of "$root/setup/csl-styles.pin" styles
 styles_pin=$_pin
 styles=$root/setup/.csl-styles
-if ! have_pin "$styles" "$styles_pin" \
-  || [ ! -f "$styles/apa.csl" ] || [ ! -d "$styles/dependent" ]; then
+if have_pin "$styles" "$styles_pin"; then
+  restore_cached "$styles" styles
+else
   checkout "$styles" https://github.com/citation-style-language/styles.git \
     "$styles_pin" styles
-  if [ ! -f "$styles/apa.csl" ] || [ ! -d "$styles/dependent" ]; then
-    echo "fetch-csl-styles: $styles_pin is missing apa.csl or dependent/" >&2
-    exit 1
-  fi
-else
-  restore_cached "$styles" styles
+fi
+if [ ! -f "$styles/apa.csl" ] || [ ! -d "$styles/dependent" ]; then
+  echo "fetch-csl-styles: $styles_pin is missing apa.csl or dependent/" >&2
+  exit 1
 fi
 
 pin_of "$root/setup/csl-locales.pin" locales
 locales_pin=$_pin
 locales=$root/setup/.csl-locales
-if ! have_pin "$locales" "$locales_pin" \
-  || [ ! -f "$locales/locales-en-US.xml" ] \
-  || [ ! -f "$locales/locales-de-DE.xml" ]; then
+if have_pin "$locales" "$locales_pin"; then
+  restore_cached "$locales" locales
+else
   checkout "$locales" https://github.com/citation-style-language/locales.git \
     "$locales_pin" locales
-  if [ ! -f "$locales/locales-en-US.xml" ] \
-    || [ ! -f "$locales/locales-de-DE.xml" ]; then
-    echo "fetch-csl-styles: $locales_pin is missing locales-en-US.xml or locales-de-DE.xml" >&2
-    exit 1
-  fi
-else
-  restore_cached "$locales" locales
+fi
+if [ ! -f "$locales/locales-en-US.xml" ] \
+  || [ ! -f "$locales/locales-de-DE.xml" ]; then
+  echo "fetch-csl-styles: $locales_pin is missing locales-en-US.xml or locales-de-DE.xml" >&2
+  exit 1
 fi

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -65,4 +65,51 @@ test("a cached CSL checkout gets back a deleted pinned file", () => {
   assert.equal(readFileSync(join(styles, "dependent", "publizistik.csl"), "utf8"), "publizistik\n");
   assert.equal(existsSync(join(locales, "locales-fr-FR.xml")), true);
   assert.equal(readFileSync(join(locales, "locales-fr-FR.xml"), "utf8"), "fr\n");
+});
+
+test("a cached pin restores a deleted sentinel without fetching", () => {
+  const site = mkdtempSync(join(tmpdir(), "csl-sentinel-"));
+  mkdirSync(join(site, "scripts"), { recursive: true });
+  mkdirSync(join(site, "setup"), { recursive: true });
+  copyFileSync(script, join(site, "scripts", "fetch-csl-styles.sh"));
+  const styles = join(site, "setup", ".csl-styles");
+  const locales = join(site, "setup", ".csl-locales");
+  const stylesPin = cached(styles, {
+    "apa.csl": "apa\n",
+    "dependent/publizistik.csl": "publizistik\n",
+  });
+  const localesPin = cached(locales, {
+    "locales-en-US.xml": "en\n",
+    "locales-de-DE.xml": "de\n",
+    "locales-fr-FR.xml": "fr\n",
+  });
+  writeFileSync(join(site, "setup", "csl-styles.pin"), stylesPin + "\n");
+  writeFileSync(join(site, "setup", "csl-locales.pin"), localesPin + "\n");
+  const cases = [
+    [join(styles, "apa.csl"), "apa\n"],
+    [join(styles, "dependent", "publizistik.csl"), "publizistik\n", join(styles, "dependent")],
+    [join(locales, "locales-en-US.xml"), "en\n"],
+    [join(locales, "locales-de-DE.xml"), "de\n"],
+  ];
+  for (const [path, body, dir] of cases) {
+    unlinkSync(path);
+    if (dir) rmdirSync(dir);
+    const run = spawnSync("sh", [join(site, "scripts", "fetch-csl-styles.sh")], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_ALLOW_PROTOCOL: "file" },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(readFileSync(path, "utf8"), body);
+    assert.doesNotMatch(run.stderr, /checking out/);
+  }
+  writeFileSync(join(styles, "apa.csl"), "changed\n");
+  writeFileSync(join(locales, "locales-en-US.xml"), "changed\n");
+  const changed = spawnSync("sh", [join(site, "scripts", "fetch-csl-styles.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_ALLOW_PROTOCOL: "file" },
+  });
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.equal(readFileSync(join(styles, "apa.csl"), "utf8"), "apa\n");
+  assert.equal(readFileSync(join(locales, "locales-en-US.xml"), "utf8"), "en\n");
+  assert.doesNotMatch(changed.stderr, /checking out/);
 });

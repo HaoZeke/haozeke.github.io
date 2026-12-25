@@ -330,8 +330,9 @@ The original front matter is kept so it can be put back afterwards."
           rg-csl--pandoc-note-style nil)
     (save-match-data
       (when (string-match "\\`\\(---\\|\\+\\+\\+\\)\n\\(\\(?:.*\n\\)*?\\)\\1\n" text)
-        ;; Read both values before the rewrite. It runs regexps of its
-        ;; own and so replaces the match data.
+        ;; Read the fence, the front matter, and the body start before
+        ;; the rewrite. It runs regexps of its own and so replaces the
+        ;; match data.
         (let* ((fence (match-string 1 text))
                (fm (match-string 2 text))
                (body-start (match-end 0))
