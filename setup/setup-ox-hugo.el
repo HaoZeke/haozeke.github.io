@@ -69,6 +69,23 @@
                                         (file-name-directory load-file-name))))
   (when (file-exists-p vendor-ox-hugo)
     (load vendor-ox-hugo nil 'nomessage)))
+(defun rg-csl--hugo-lang-before (info)
+  "Use the document language of INFO as the language ox-hugo records.
+HUGO_LOCALE still wins when the post names one.
+The default language stays out of this choice so CJK detection can still
+read the environment."
+  (let ((doc (and (consp info) (org-string-nw-p (plist-get info :language)))))
+    (when (and doc
+               (null (plist-get info :lang-iso-code))
+               (null (plist-get info :hugo-locale))
+               (not (equal doc org-export-default-language)))
+      (let ((lang (replace-regexp-in-string "\\`\\([a-z]+_[A-Z]+\\).*\\'" "\\1" doc))
+            (tail info))
+        (while (cddr tail)
+          (setq tail (cddr tail)))
+        (setcdr (cdr tail) (list :lang-iso-code lang))))))
+(with-eval-after-load 'ox-hugo
+  (advice-add 'org-hugo--get-lang :before #'rg-csl--hugo-lang-before))
 ;; Citations. Org citations ([cite:@key] with #+print_bibliography:) are
 ;; formatted by citeproc and printed by the ookcite processor, which writes the
 ;; ids and links that Pandoc's citeproc writes. Posts that cite with [@key]
