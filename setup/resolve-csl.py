@@ -9,6 +9,7 @@ copy of that parent, so a German dependent style stays German.
 Nothing is downloaded. A missing id exits non-zero.
 """
 
+import os
 import re
 import subprocess
 import sys
@@ -18,6 +19,23 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDORED = ROOT / "content-org" / "biblio" / "csl"
 PIN_FILE = ROOT / "setup" / "csl-styles.pin"
 PINNED = ROOT / "setup" / ".csl-styles"
+GIT_LOCAL_ENV_VARS = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_QUARANTINE_PATH",
+        "GIT_GRAFT_FILE",
+        "GIT_SHALLOW_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_PREFIX",
+    }
+)
 PARENT_LINK = re.compile(r"<link\b[^>]*>", re.IGNORECASE)
 REL_PARENT = re.compile(
     r"""rel\s*=\s*['"]independent-parent['"]""", re.IGNORECASE
@@ -44,6 +62,10 @@ def read_pin():
     return line
 
 
+def git_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k not in GIT_LOCAL_ENV_VARS}
+
+
 def pinned_root():
     pin = read_pin()
     if not PINNED.is_dir():
@@ -56,6 +78,7 @@ def pinned_root():
             ["git", "-C", str(PINNED), "rev-parse", "HEAD"],
             text=True,
             stderr=subprocess.DEVNULL,
+            env=git_env(),
         ).strip()
     except (OSError, subprocess.CalledProcessError):
         die(f"pinned checkout {PINNED} has no commit. Run scripts/fetch-csl-styles.sh")

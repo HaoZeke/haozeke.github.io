@@ -15,10 +15,26 @@ root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 # read this site repository instead of the checkout. A commit hook
 # also gets GIT_INDEX_FILE, and a restore would then write the CSL
 # files into the index of this site repository.
-# GIT_COMMON_DIR or GIT_OBJECT_DIRECTORY sends that same checkout
-# to the caller's object store. git then reports a bad HEAD and the
-# hook aborts the commit.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
+# GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES,
+# and the other repo-local git variables redirect object, graft, replace,
+# shallow, or quarantine state to the caller's repository (for instance,
+# GIT_QUARANTINE_PATH forbids ref updates during a fresh checkout).
+# GIT_CONFIG, GIT_CONFIG_COUNT, and GIT_CONFIG_PARAMETERS stay so caller
+# transport and protocol settings still apply.
+unset \
+  GIT_DIR \
+  GIT_WORK_TREE \
+  GIT_IMPLICIT_WORK_TREE \
+  GIT_INDEX_FILE \
+  GIT_COMMON_DIR \
+  GIT_OBJECT_DIRECTORY \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES \
+  GIT_QUARANTINE_PATH \
+  GIT_GRAFT_FILE \
+  GIT_SHALLOW_FILE \
+  GIT_NO_REPLACE_OBJECTS \
+  GIT_REPLACE_REF_BASE \
+  GIT_PREFIX
 export GIT_TERMINAL_PROMPT=0
 
 # Leave the pin in $_pin. LABEL names it in errors.
