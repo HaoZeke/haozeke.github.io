@@ -363,22 +363,21 @@ It is removed again before the page is written.")
          (string-match-p "\\s-class\\s-*=\\s-*[\"']note[\"']"
                          (match-string 0)))))
 
+(defvar rg-csl--pandoc-document-language nil
+  "Language of the post whose Pandoc citations are being formatted.
+Nil outside an export, such as a direct rewrite of a Markdown file.")
+
+(defun rg-csl-with-document-language (orig info &rest args)
+  "Call ORIG with INFO and ARGS while the language of INFO is recorded.
+ORIG is `org-hugo-pandoc-cite--parse-citations'. The Org route reads
+the same value, so both routes agree on the language of a post."
+  (let ((rg-csl--pandoc-document-language
+         (org-string-nw-p (plist-get info :language))))
+    (apply orig info args)))
+
 (defun rg-csl--document-language ()
-  "Return the language of the Org buffer being exported, or \"en\".
-A subtree property wins, then #+LANGUAGE. A buffer that is not
-in Org mode, such as a direct rewrite of a Markdown file, is
-\"en\"."
-  (or (and (derived-mode-p 'org-mode)
-           (or (org-string-nw-p (org-entry-get nil "EXPORT_LANGUAGE" t))
-               (save-excursion
-                 (save-restriction
-                   (widen)
-                   (goto-char (point-min))
-                   (let ((case-fold-search t))
-                     (when (re-search-forward
-                            "^[ \t]*#\\+language:[ \t]*\\(.*\\)$" nil t)
-                       (org-string-nw-p (org-trim (match-string 1)))))))))
-      "en"))
+  "Return the language of the post being exported, or \"en\"."
+  (or rg-csl--pandoc-document-language "en"))
 
 (defun rg-csl--set-yaml-lang (fm tag)
   "Return FM with its lang line set to TAG.
@@ -672,6 +671,8 @@ after this filter returns, so that copy is updated too."
                                       args)
                       new
                       (member "--citeproc" args)))))
+    (advice-add 'org-hugo-pandoc-cite--parse-citations :around
+                #'rg-csl-with-document-language)
     (advice-add 'org-hugo-pandoc-cite--run-pandoc :before
                 #'rg-csl-rewrite-pandoc-file)
     (advice-add 'org-hugo-pandoc-cite--run-pandoc :around

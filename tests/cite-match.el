@@ -704,5 +704,21 @@ that locale."
       (setq org-cite-csl-locales-dir saved)
       (delete-directory locales t))))
 
+(ert-deftest rg-pandoc-route-reads-the-language-org-exports ()
+  "The Pandoc route uses the language Org exports the post in.
+A language line inside a source block is text. A language from a
+setup file counts, and the last of two language lines wins."
+  (rg-cite-roundc-prepare)
+  (rg-cite-roundc-extra-bib)
+  (with-temp-file (expand-file-name "lang.setup" rg-cite-roundc-dir)
+    (insert "#+LANGUAGE: fr\n"))
+  (dolist (case '(("lang-src" "\n#+begin_src org\n#+language: fr\n#+end_src\n\n" " and ")
+                  ("lang-setup" "#+SETUPFILE: ./lang.setup\n" " et ")
+                  ("lang-two" "#+LANGUAGE: fr\n#+LANGUAGE: de\n" " und ")))
+    (let ((body (rg-cite-roundc-body
+                 (rg-cite-roundc-pandoc-lang (car case) (cadr case)))))
+      (message "LANGUAGE %s\n%s" (car case) body)
+      (should (string-match-p (concat "Ada Lovelace" (nth 2 case) "Grace") body)))))
+
 (provide 'cite-match)
 ;;; cite-match.el ends here
