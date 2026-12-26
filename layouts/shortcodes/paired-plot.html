@@ -31,7 +31,26 @@
            loading="{{ .Get "loading" | default "eager" }}" decoding="async">
     </picture>
   </a>
+  {{- $record := index hugo.Data.neb_figures (path.Base $src) -}}
   {{- with .Get "caption" }}
-  <figcaption><p>{{ $.Page.RenderString (dict "display" "inline") . }}</p></figcaption>
+  <figcaption>
+    <p>{{ $.Page.RenderString (dict "display" "inline") . }}</p>
+    {{- with $record }}
+      {{- $code := index hugo.Data.post_code "neb-rmsd-projection" -}}
+      {{- $url := printf "https://github.com/%s/blob/%s/%s/" $code.repository $code.commit $code.path -}}
+      {{- $script := .script -}}
+      {{- if not (hasPrefix $script "https://") }}{{ $script = printf "%s%s" $url $script }}{{ end }}
+    <small class="figure-source">
+      {{ .observation }}.
+      {{- if eq .data "pentamer" }}
+      <a href="{{ $url }}gp.con">GP band</a>
+      {{- if eq .script "pentamer.py" }}, <a href="{{ $url }}standard.con">standard band</a>{{ end }}.
+      {{- else if ne .data "example" }}
+      <a href="https://doi.org/10.24435/materialscloud:6r-3y">eOn archive</a>.
+      {{- end }}
+      <a href="{{ $script }}">{{ path.Base .script }}</a>
+    </small>
+    {{- end }}
+  </figcaption>
   {{- end }}
 </figure>
