@@ -366,12 +366,20 @@ module PostPdf
     end
 
     def figure_css
-      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot|drawing)"/)
+      return "" unless body_html.match?(/<figure class="(?:pdf-figure )?(?:diagram|plot|drawing|paired-plot)"/)
 
       @figure_css ||= begin
         site_css = File.join(__dir__, "../../assets/post-pdf/figures.css")
         path = File.file?(site_css) ? site_css : File.join(__dir__, "../../themes/hello-friend-ng-hz/assets/post-pdf/figures.css")
-        File.read(path, encoding: "UTF-8")
+        css = File.read(path, encoding: "UTF-8")
+        if body_html.include?('class="pdf-figure paired-plot"')
+          css += <<~CSS
+
+            .paired-plot img { max-height: 205mm; object-fit: contain; }
+            .theme-light .paired-plot .for-dark, .theme-dark .paired-plot .for-light { display: none; }
+          CSS
+        end
+        css
       end
     end
 

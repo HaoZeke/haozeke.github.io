@@ -1,0 +1,37 @@
+{{- $src := .Get "src" -}}
+{{- $dark := replaceRE "[.]png$" "-dark.png" $src -}}
+{{- $asset := resources.Get (strings.TrimPrefix "/" $src) -}}
+{{- $night := resources.Get (strings.TrimPrefix "/" $dark) -}}
+{{- if not (and $asset $night) }}{{ errorf "Missing plot pair for %s" $src }}{{ end -}}
+{{- $sizes := "(max-width: 820px) 96vw, 760px" -}}
+{{- $sets := slice -}}
+{{- range slice $asset $night -}}
+  {{- $image := . -}}
+  {{- $sources := slice -}}
+  {{- range slice 640 960 1520 -}}
+    {{- if lt . $image.Width -}}
+      {{- $file := $image.Resize (printf "%dx webp q93" .) -}}
+      {{- $sources = $sources | append (printf "%s %dw" $file.RelPermalink $file.Width) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $sources = $sources | append (printf "%s %dw" $image.RelPermalink $image.Width) -}}
+  {{- $sets = $sets | append (delimit $sources ", ") -}}
+{{- end -}}
+{{- if not (.Page.Store.Get "plot-pairs") -}}
+  {{- .Page.Store.Set "plot-pairs" true -}}
+  {{- $js := resources.Get "js/plot-pairs.js" | minify | fingerprint "sha384" -}}
+  <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}
+<figure class="plot no-invert" data-plot-pair>
+  <a href="{{ $src }}" data-light="{{ $src }}" data-dark="{{ $dark }}">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="{{ index $sets 1 }}" sizes="{{ $sizes }}">
+      <img src="{{ $src }}" srcset="{{ index $sets 0 }}" sizes="{{ $sizes }}"
+           alt="{{ .Get "alt" }}" width="{{ $asset.Width }}" height="{{ $asset.Height }}"
+           loading="{{ .Get "loading" | default "eager" }}" decoding="async">
+    </picture>
+  </a>
+  {{- with .Get "caption" }}
+  <figcaption><p>{{ $.Page.RenderString (dict "display" "inline") . }}</p></figcaption>
+  {{- end }}
+</figure>

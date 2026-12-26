@@ -22,8 +22,8 @@ module PostPdf
       )
     RE
 
-    FIGURE_RE = /\{\{[<%]\s*figure\s+(.*?)\s*[>%]\}\}/m
-    FIGURE_OR_CODE_RE = /#{CODE_PAT}|(?<figure>\{\{[<%]\s*figure\s+(?<fig_attrs>.*?)\s*[>%]\}\})/mx
+    FIGURE_RE = /\{\{[<%]\s*(?:figure|paired-plot)\s+(.*?)\s*[>%]\}\}/m
+    FIGURE_OR_CODE_RE = /#{CODE_PAT}|(?<figure>\{\{[<%]\s*(?:figure|paired-plot)\s+(?<fig_attrs>.*?)\s*[>%]\}\})/mx
     PAGE_REF_OR_CODE_RE = /
       #{CODE_PAT}
       | \{\{[<%]\s*(?:rel)?ref\s+"(?<page>[\w.\/-]*)(?<anchor>\#[^"\s]*)?"\s*[>%]\}\}
@@ -158,6 +158,15 @@ module PostPdf
         cap_html = caption && !caption.empty? ? "<figcaption markdown=\"span\">#{caption}</figcaption>" : ""
         alt = attr_value(attrs, "alt") || plain_caption(caption)
         kind = attr_value(attrs, "class")
+        if kind == "paired-plot" && src.match?(%r{\A/ox-hugo/[\w-]+\.png\z})
+          dark = resolve_asset(src.delete_suffix(".png") + "-dark.png", root: root, base_url: base_url, page_dir: page_dir)
+          allowed_file_uris << dark if allowed_file_uris && dark.start_with?("file://")
+          images = { "light" => href, "dark" => dark }.map do |theme, url|
+            %(<img class="for-#{theme}" src="#{CGI.escapeHTML(url)}" alt="#{CGI.escapeHTML(alt)}" />)
+          end
+          next %(<figure class="pdf-figure paired-plot">#{images.join}#{cap_html}</figure>\n\n)
+        end
+
         classes = %w[diagram plot drawing].include?(kind) ? "pdf-figure #{kind}" : "pdf-figure"
         %(<figure class="#{classes}"><img src="#{CGI.escapeHTML(href)}" alt="#{CGI.escapeHTML(alt)}" />#{cap_html}</figure>\n\n)
       end

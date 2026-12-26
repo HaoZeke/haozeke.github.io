@@ -45,8 +45,8 @@ module ArticleFigures
       | <code\b[^>]*>.*?<\/code>
       | <!--.*?-->
     )
-    | \{\{<\s*figure\s+(?<fig_args>.*?)\s*>\}\}
-    | \{\{%\s*figure\s+(?<fig_pct_args>.*?)\s*%\}\}
+    | \{\{<\s*(?:figure|paired-plot)\s+(?<fig_args>.*?)\s*>\}\}
+    | \{\{%\s*(?:figure|paired-plot)\s+(?<fig_pct_args>.*?)\s*%\}\}
     | !\[(?<md_alt>(?:\\.|[^\]\\\n])*)\]\(
         (?<md_src><[^>\n]+>|[^\s)]+)
         (?:[ \t]+(?:"(?<md_title_dq>(?:\\.|[^"\\\n])*)"|'(?<md_title_sq>(?:\\.|[^'\\\n])*)'))?
@@ -359,6 +359,32 @@ module ArticleFigures
     end
   end
 
+  # Org exports the linked image. Copy its dark companion from the same source
+  # directory so the web page and both PDF editions use the same pair.
+  def prepare_pair(root, src)
+    raise ArgumentError, "Expected a local plot: #{src}" unless src.match?(%r{\A/ox-hugo/[\w-]+\.png\z})
+
+    name = File.basename(src)
+    base = File.realpath(File.join(root, "content-org/images"))
+    paths = Dir.glob(File.join(base, "**", name))
+    raise ArgumentError, "Expected one plot called #{name}" unless paths.one?
+
+    source = paths.first
+    dark = source.delete_suffix(".png") + "-dark.png"
+    [source, dark].each do |path|
+      unless File.file?(path) && File.realpath(path).start_with?(base + "/") && raster_dimensions(path)
+        raise ArgumentError, "Missing or invalid plot: #{path}"
+      end
+    end
+    directory = File.join(root, "static/ox-hugo")
+    target = File.join(directory, File.basename(dark))
+    unless File.realpath(directory).start_with?(File.realpath(root) + "/") && !File.symlink?(target)
+      raise ArgumentError, "Unsafe plot destination: #{target}"
+    end
+
+    FileUtils.cp(dark, target) unless File.file?(target) && FileUtils.compare_file(dark, target)
+  end
+
   def prepare_figure(match, raw_args, open, close, page, root, diagrams, cache, count)
     # Pandoc may quote the figure-number span as an HTML attribute.
     # Its class belongs to the caption, never to the figure shortcode.
@@ -384,7 +410,9 @@ module ArticleFigures
     if width && height && !attrs.key?("width") && !attrs.key?("height")
       args += %( width="#{width}" height="#{height}")
     end
-    ["{{#{open} figure #{args} #{close}}}", count]
+    shortcode = kind == "paired-plot" ? "paired-plot" : "figure"
+    prepare_pair(root, src) if kind == "paired-plot"
+    ["{{#{open} #{shortcode} #{args} #{close}}}", count]
   end
 
   def prepare_markdown_image(match, raw_alt, raw_src, raw_title, page_dir, root, diagrams, cache, count)

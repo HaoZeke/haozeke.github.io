@@ -18,6 +18,36 @@ class TestMarkdown < Minitest::Test
     FileUtils.remove_entry(@root)
   end
 
+  def test_paired_plot_exports_both_local_renderings_once
+    require_relative "../../lib/article_figures"
+    images = File.join(@root, "content-org/images/model")
+    FileUtils.mkdir_p(images)
+    FileUtils.cp(@img, images)
+    FileUtils.cp(@img, File.join(images, "sample-dark.png"))
+    text = '{{< figure src="/ox-hugo/sample.png" class="paired-plot" alt="Energy" caption="Two distances" >}}'
+    page = File.join(@root, "content/posts/model.md")
+    prepared = ArticleFigures.prepare_page(text, page, @root, {}, {})
+    assert_includes prepared, "{{< paired-plot "
+    assert_equal prepared, ArticleFigures.prepare_page(prepared, page, @root, {}, {})
+    html = PostPdf::Markdown.to_html(prepared, root: @root)
+    assert_includes html, 'class="pdf-figure paired-plot"'
+    assert_includes html, 'class="for-light"'
+    assert_includes html, 'class="for-dark"'
+    assert_includes html, "file://#{@img_dir}/sample-dark.png"
+    assert_equal 1, html.scan("Two distances").size
+  end
+
+  def test_paired_plot_requires_both_originals
+    require_relative "../../lib/article_figures"
+    images = File.join(@root, "content-org/images/model")
+    FileUtils.mkdir_p(images)
+    FileUtils.cp(@img, images)
+    text = '{{< figure src="/ox-hugo/sample.png" class="paired-plot" alt="Energy" >}}'
+    assert_raises(ArgumentError) do
+      ArticleFigures.prepare_page(text, "model.md", @root, {}, {})
+    end
+  end
+
   def test_expands_hugo_figure_to_img
     text = <<~MD
       Hello
