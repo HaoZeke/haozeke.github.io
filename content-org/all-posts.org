@@ -22595,7 +22595,7 @@ Despite a plethora of publications
 [@apraNWChemPresentFuture2020;@mejia-rodriguezNWChemRecentOngoing2023], NWChem
 has little to nothing in terms of developer documentation [fn:: A trait shared
 by its ill fated successor, NWChemEx [@kowalskiNWChemNWChemExEvolving2021].].
-For better integration over sockets with EON (described elsewhere), I ended up
+For better integration over sockets with eOn (described elsewhere), I ended up
 having to add user defined parameters, from which this short note stems.
 ** Inputs in NWChem
 The input file format in NWChem, like most codes of the era, consists of a
@@ -22707,7 +22707,7 @@ Although not the design taken by more modern software, the RTDB is pretty intuit
 work with, and probably better than GAMESS, GAUSSIAN, or even the bring your own
 data into a simulation development environment idea of NWChemEx
 [@richardDevelopingComputationalChemistry2019]. Better documentation would
-probably have stemmed the split. Modern tools (e.g. EON) improve upon this by using
+probably have stemmed the split. Modern tools (e.g. eOn) improve upon this by using
 more structured input files, e.g. using TOML ensures typing which can then be
 independently read into C/C++/Fortran etc. though the issue of consistency at
 runtime remains.
@@ -22864,7 +22864,7 @@ CLOSED: [2026-01-10 Sat 02:18]
 :EXPORT_FILE_NAME: eon-acad-foss
 :EXPORT_HUGO_LASTMOD: 2026-12-20
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
-:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("EON")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("eOn")
 :END:
 #+begin_quote
 Or when eOn is not EON...
@@ -23182,7 +23182,7 @@ CLOSED: [2026-02-16 Sun 11:00]
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :link-citations true
-:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("EON" "Fortran Frontiers: Bridging Legacy to Modernity")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("eOn" "Fortran Frontiers: Bridging Legacy to Modernity")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/flang-msvc-capnp.png")
 :END:
 #+BEGIN_QUOTE
@@ -27444,56 +27444,71 @@ This file is too large to be auto-exported on each save.
 CLOSED: [2026-06-02 Tue 18:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-visualizations
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :link-citations true
-:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("EON")
-:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/neb-viz-1d-path.png")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("eOn")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/cycloaddition-sd-web.webp")
 :END:
-#+begin_quote
-By step eight I get 1.03 eV. I have another twenty steps and I still
-get 1.03 eV. Can I stop?
-#+end_quote
+
+At the eighth step of a nudged elastic band (NEB) calculation we obtain a
+barrier of 1.03 eV for the cycloaddition of ethylene and nitrous oxide.
+Twenty steps later we still have 1.03 eV, to two decimal places.
+What have we gained in the intervening twenty steps?
+
+#+caption: Two views of the cycloaddition at steps 8 and 28. The diamond marks the highest image on the last band. The star is an independent estimate of the saddle point from ORCA.
+#+attr_html: :class paired-plot :alt Image 12 moves to the right towards the ORCA structure on the upper plot. The two energy maxima in the lower plot are almost coincident in energy.
+[[file:images/neb-rmsd/ethylene-web.png]]
+
+Image 12 has moved.
+We can see this quite readily in the upper panel which gives the position
+of each image with respect to /both/ end points of the reaction.
+We shall see how to construct this plot and how much we can infer from
+the motion of a point on it.
 
 ** Background
-I am quite fond of plotting the energy along a nudged elastic band
-(NEB). Unfortunately the first question I would ask about the first
-figure below is also one I can't answer from it. Did the calculation
-converge?
 
-In particular there are two rather different uses for a force in the
-output of eOn. I need the slope to draw the curve between my images.
-I also need to know when to stop moving them. Have a look at the
-~f_para~ column in ~neb_*.dat~. It is the first of these that I can get
-from that column.
+There are two uses of the force in this calculation.
+We need a derivative if we wish to interpolate between the energies of
+successive images.
+We also need a criterion for deciding when to stop moving the images.
+It is worth keeping the distinction in mind when reading the column
+labelled ~f_para~ in the ~neb_*.dat~ files written by eOn.
 
-The methods come out of the
-[[https://research.rgoswami.me/research/transition-state/][transition-state work]]
-on my research site. Labels follow the
-[[https://research.rgoswami.me/papers/goswamienhancedclimbingimage2026/][OCI-NEB]]
-paper [@goswamiEnhancedClimbingImage2026], and the 2D panels follow the
+The examples are from our
+[[https://research.rgoswami.me/research/transition-state/][work on locating transition states]].
+We use the notation of the
+[[https://research.rgoswami.me/papers/goswamienhancedclimbingimage2026/][OCI-NEB paper]]
+[@goswamiEnhancedClimbingImage2026] and the two-dimensional
 [[https://research.rgoswami.me/papers/goswamitwodimensionalrmsdprojections2026/][RMSD projection]]
-paper [@goswamiTwodimensionalRMSDProjections2026]. The runs reuse the
-[[https://research.rgoswami.me/papers/goswamireproducibleorchestrationbest2026/][NEB orchestration]]
-setup and the
-[[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html][Atomistic Cookbook eOn + PET-MAD recipe]]
-[@goswamiReproducibleOrchestrationBest2026].
+[@goswamiTwodimensionalRMSDProjections2026].
+The [[https://research.rgoswami.me/papers/goswamireproducibleorchestrationbest2026/][workflow]]
+[@goswamiReproducibleOrchestrationBest2026] and the
+[[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html][Atomistic Cookbook example]]
+describe how to run the calculations.
 
-For most of the plots I have used the 1,3-dipolar cycloaddition of
-ethylene and nitrous oxide to 4,5-dihydro-1,2,3-oxadiazole. Here
-eOn [@chillEONSoftwareLong2014] calls PET-MAD
+In the 1,3-dipolar cycloaddition we form 4,5-dihydro-1,2,3-oxadiazole.
+For the energies and forces eOn [@chillEONSoftwareLong2014] calls PET-MAD
 [@mazitovPETMADLightweightUniversal2025] through
-[[https://docs.metatensor.org/metatomic/][metatomic]] [@bigiMetatensorMetatomicFoundational2026]. I use the
-energy-weighted climbing image method and OCI-NEB. Getting the programs
-to build on Windows kept me occupied for [[Windows Compatibility and Scientific Computing][a post of its own]].
+[[https://docs.metatensor.org/metatomic/][metatomic]] [@bigiMetatensorMetatomicFoundational2026].
+We use energy-weighted springs and OCI-NEB.
+Building the software on Windows is described [[Windows Compatibility and Scientific Computing][separately]].
 
 ** Reproducing the figures
-The [[https://github.com/HaoZeke/nebviz_repro][companion repository]] has a
-pinned environment and a Snakemake workflow. I have not copied the environment
-file into the post, since a pasted copy goes out of date well before the
-pinned one does.
+
+For the plots we can start with the
+[[https://doi.org/10.24435/materialscloud:6r-3y][archived calculations]].
+The [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/neb-rmsd-projection][plotting scripts and instructions]]
+use [[https://scimap.rgoswami.me/#repo=readcon-db][readcon-db]] to keep the energy,
+force and atomic coordinates of each image together.
+This also gives us the same set of images for every choice of abscissa.
+
+To run the calculations themselves we can use the
+[[https://github.com/HaoZeke/nebviz_repro][companion repository]].
+The first ~pixi~ command lists the jobs and the second runs the default
+target.
 
 #+begin_src bash
 git clone https://github.com/HaoZeke/nebviz_repro
@@ -27503,12 +27518,9 @@ pixi run -e cpu dry-run
 pixi run -e cpu all
 #+end_src
 
-The first of the two ~pixi~ invocations lists the jobs Snakemake
-would run. The second runs the default target. To ask for the figures
-explicitly I can use ~pixi run -e cpu figures~.
-
-In a ~pixi shell -e cpu~ at the root of the checkout I can just as
-well call Snakemake directly.
+The target for the figures alone is ~pixi run -e cpu figures~.
+From a ~pixi shell -e cpu~ in the root of the checkout we can also
+ask Snakemake for the rule directly.
 
 #+begin_src bash
 cd eonRuns
@@ -27524,28 +27536,29 @@ and includes the dimer block OCI-NEB needs. ~stack.json~ records ~eonclient~
 2.14.0 at commit 4a52123, readcon 0.8.0, rgpycrumbs 1.7.0, chemparseplot 1.7.0,
 NumPy 2.4.2, and matplotlib 3.10.9.
 
-Every plotted input is a plain text file. The final band is ~neb.con~, the
-per-step energies and forces are in ~neb_*.dat~, and the path snapshots are
-~neb_path*.con~. ~python -m rgpycrumbs.cli eon plt-neb~ draws the profiles and
-landscapes, and the three table diagnostics read the eOn tables directly.
-
-Of course, re-running an NEB calculation to change the label on
-an axis is a fairly expensive way of going about things.
-For the plots below I cut the output down to the columns I needed.
-The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/plot_figures.py][plotting script]] in the blog repository takes these tables as input.
-The checkout above has the workflow for producing the data.
+The final band is ~neb.con~.
+For each step we have the energies and parallel forces in ~neb_*.dat~
+and the geometries in ~neb_path*.con~.
+We need both files to reproduce the opening figure.
 
 ** What goes on the abscissa?
 
-I have plotted the same energies three times. The first time I add up
-the distances between successive images. The second time I number the
-images, so a pair of widely separated structures gets as much room as
-two nearly identical ones. For the third I measure the
-[[https://research.rgoswami.me/glossary/#glossary-rmsd][root-mean-square deviation]] (RMSD) from the reactant in Angstroms.
+We can plot the same energies against three different quantities.
+The most familiar is the accumulated distance along the path.
+For a band with images $X_0,\ldots,X_n$ we add the lengths of the
+successive displacements, starting with $\ell_0=0$.
 
-In the full calculation I use iterative rotations and assignments
-(IRA) for the alignment. The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/reduce_upstream_data.py][little reduction script]] here uses a
-Kabsch fit with the atoms already in corresponding order.
+\[
+ \ell_i=\sum_{j=1}^i\lVert X_j-X_{j-1}\rVert,\qquad
+ \left.\frac{dE}{d\ell}\right|_i=-F_{\parallel,i}.
+\]
+
+The second expression gives us the slopes for a cubic Hermite
+interpolation.
+Here we use the path lengths and the components of the force along the
+tangent reported by eOn.
+For example, we can request a profile with a strip of molecular structures
+from the workflow with
 
 #+begin_src bash
 python -m rgpycrumbs.cli eon plt-neb \
@@ -27555,245 +27568,212 @@ python -m rgpycrumbs.cli eon plt-neb \
   --strip-renderer xyzrender --perspective-tilt 8 --rotation 15x,55y,0z
 #+end_src
 
-#+caption: Energy against path length. The Hermite interpolant uses the energy and its derivative at each image. The bands get lighter with each step. R and P mark the end points and SP the highest image on the last band.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-1d-path.png]]
+#+caption: Energy against distance along the path. For each of the three steps we fit a cubic between neighbouring images using the energies and slopes at both ends. The dots mark the images at step 28.
+#+attr_html: :class paired-plot :alt The barrier falls from about 1.52 eV at step zero to 1.03 eV at step 8. The product is about 0.34 eV below the reactant.
+[[file:images/neb-rmsd/band-path-web.webp]]
 
-For the cycloaddition the energy of the highest image drops from about
-1.52 to 1.03 eV relative to the reactant. The product is about 0.34 eV
-below the reactant. I have labelled the highest image SP in the figures.
-That is a fairly optimistic abbreviation[fn:nebsp].
+The second choice, the image number $i$, is convenient when we have the
+table open alongside the figure.
+Here we space all the images equally.
+If we were to use the same slopes we would be assuming that advancing
+by one image corresponds to travelling one Angstrom along the path.
 
-#+caption: Energy against image number. The force along the path gives me a derivative with respect to distance. I can't use it as the derivative with respect to image number, so here I draw a cubic through the energies.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-1d-index.png]]
+#+caption: Energy against image number. We use a shape-preserving cubic through the energies. Image 12 has the largest energy on the final band.[fn:nebsp]
+#+attr_html: :class paired-plot :alt The highest filled point lies at image 12. The equal horizontal spacing makes it possible to follow one image from step to step.
+[[file:images/neb-rmsd/band-index-web.webp]]
 
-#+caption: Energy against RMSD from the reactant. A step back towards the reactant can decrease the RMSD while adding to the path length.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-1d-rmsd.png]]
+Finally we can ask how far each image is from the reactant.
+We superpose the structures with a fixed correspondence of atoms and
+compute the [[https://research.rgoswami.me/glossary/#glossary-rmsd][root-mean-square deviation]] (RMSD) per atom.
+For these plots we keep the atom identifiers in the CON files.
+The full workflow also supports iterative rotations and assignments (IRA).
 
-I can go a considerable distance and end up quite close to where I
-started. For that matter, I have gone to the trouble of calculating
-the product geometry and used it for all of one point on the last
-abscissa.
+#+caption: Energy against RMSD from the reactant. We interpolate both coordinates in image order. A path can turn back towards the reactant.
+#+attr_html: :class paired-plot :alt The three profiles start at zero and finish at the same RMSD of about 0.63 Angstrom. The highest point on the final band is at 0.44 Angstrom.
+[[file:images/neb-rmsd/band-rmsd-web.webp]]
+
+In the first plot a step back towards the reactant adds to the path
+length. In the last it decreases the abscissa.
+What if the image moves closer to the product while remaining at the
+same distance from the reactant?
 
 ** Projection into two dimensions
-Why not measure the RMSD from the product as well?
-I centre the two structures, superpose them and take the square root
-of the mean squared displacement /per atom/.
-Call the distances of an image from the reactant and product $r$ and
-$p$, and the RMSD between the end points $L$.
 
-On a plot of $p$ against $r$ I have put the reactant at $(0,L)$
-and the product at $(L,0)$.
-The vector joining them is $(L,-L)$.
-Dividing by its length gives me $(1,-1)/\sqrt{2}$ along the line,
-with $(1,1)/\sqrt{2}$ perpendicular to it.
-I move the origin to the reactant and take the scalar product of
-$(r,p-L)$ with each, giving
+We already have the product geometry.
+We can repeat the superposition with the product as the reference.
+Call the two RMSDs $r$ and $p$, and the RMSD between the end points $L$.
+On a plot of $p$ against $r$ the reactant lies at $(0,L)$ and the
+product at $(L,0)$.
+
+#+caption: The two RMSDs for the cycloaddition. We approach the product as we go down the ordinate. The star locates the ORCA structure using the same two fits.
+#+attr_html: :class paired-plot :alt The band follows a shallow curve from upper left to lower right. The highest image and the ORCA reference lie close together.
+[[file:images/neb-rmsd/cycloaddition-web.webp]]
+
+It is convenient to turn the figure so that the line joining the end
+points is horizontal.
+The vector along the line is $(L,-L)$.
+Normalising gives $(1,-1)/\sqrt{2}$ and a perpendicular unit vector
+is $(1,1)/\sqrt{2}$.
+Measuring from the reactant and taking the scalar product of $(r,p-L)$
+with each of these vectors gives
 
 \[
  s=\frac{r-p+L}{\sqrt{2}},\qquad d=\frac{r+p-L}{\sqrt{2}} .
 \]
 
-So $s$ measures progress along the straight line between the end points
-in the $(r,p)$ plane.
-The product sits at $s=\sqrt{2}L$.
-The /orthogonal deviation/ $d$ is the perpendicular distance from a dot
-to that same straight line.
-It tells me how much longer the trip from reactant to product would be
-if I went via this image.
-The excess is $\sqrt{2}d$, nonnegative by the triangle inequality.
+The abscissa $s$ measures progress along the line.
+The product is at $s=\sqrt{2}L$.
+The /orthogonal deviation/ $d$ measures the perpendicular distance from
+the plotted point to that line.
+For image 12 the two RMSDs add up to 0.65168 Angstrom.
+Subtracting the end point RMSD of 0.62669 Angstrom and dividing by
+$\sqrt{2}$ gives $d=0.01767$ Angstrom.
 
-I could change the tangent to the band by moving the neighbouring
-images and leave both $s$ and $d$ alone.
-For that matter I can stretch entirely different bonds and put two
-structures on top of one another in the plot.
-I have worked through both fits and the change of axes in
-[[https://rgoswami.me/posts/neb-rmsd-projection/][Orthogonal to what?]], with three atoms to play with and the
-cycloaddition below.
-For a rather spectacular way of losing the distinction between reactant and
-product, try [[https://rgoswami.me/posts/neb-rmsd-projection/#pentamer][the five atoms in the GPRidge example]].
-Switching on permutations puts the two end points on top of each other.
+If we moved images 11 and 13 we could change the tangent to the band at
+image 12 without changing either of these coordinates.
+We can even change which bond we have stretched and obtain the same
+$(s,d)$.
+We work through the [[https://rgoswami.me/posts/neb-rmsd-projection/][two fits and an example with three atoms]]
+in some detail in the accompanying post.
+The [[https://rgoswami.me/posts/neb-rmsd-projection/#pentamer][five-atom exchange in GPRidge]]
+illustrates why we might want to keep track of the identities of
+otherwise equivalent atoms.
 
-So far I haven't used a single energy or force.
-For the coloured background I project the parallel forces onto the
-tangent in the distance plane to obtain synthetic gradients and fit
-a [[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with an inverse-multiquadric kernel to those
-gradients and the energies [@goswamiTwodimensionalRMSDProjections2026].
+We have yet to use an energy in placing any of the points.
+For the coloured background we fit a
+[[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with an
+inverse multiquadric kernel to the energies and the estimated gradients
+[@goswamiTwodimensionalRMSDProjections2026].
+The derivative along the band gives us one equation for the two
+components of the gradient.
+We take the solution with the smallest norm, as
+[[https://rgoswami.me/posts/neb-rmsd-projection/][derived in the accompanying post]].
 
-#+BEGIN_SRC dot :file ./images/dot/neb-viz-pipeline.png :cmdline -Kdot -Tpng -Gdpi=220 :cache yes :exports none
-digraph NEBProjectionPipeline {
-  graph [
-    fontname="Jost",
-    fontsize=15,
-    bgcolor="white",
-    rankdir=TB,
-    nodesep=0.40,
-    ranksep=0.45,
-    pad=0.18,
-    splines=true
-  ];
-  node [
-    fontname="Jost",
-    fontsize=15,
-    shape=box,
-    style="rounded,filled",
-    fillcolor="white",
-    color="#004D40",
-    fontcolor="#004D40",
-    penwidth=2.0,
-    margin="0.30,0.18",
-    width=3.6
-  ];
-  edge [
-    fontname="Jost",
-    fontsize=13,
-    color="#004D40",
-    fontcolor="#004D40",
-    penwidth=1.8,
-    arrowsize=1.0
-  ];
+#+caption: The cycloaddition in the rotated frame. The diamond is the highest image on the last band. The ORCA structure is shown alongside it below the plot.
+#+attr_html: :class paired-plot :alt A band close to the horizontal axis crosses a ridge. The ORCA star is slightly to the right of the diamond and below it.
+[[file:images/neb-rmsd/cycloaddition-sd-web.webp]]
 
-  neb [
-    label="1. NEB band  ·  3N coords, E, F_parallel",
-    fillcolor="#FF655D",
-    fontcolor="white",
-    color="#FF655D"
-  ];
-  ira [label="2. IRA RMSD  ·  r = d(R), p = d(P)"];
-  grad [label="3. Synthetic gradients in (r, p)"];
-  gp [
-    label="4. Grad-enhanced GP  ·  IMQ kernel, mean + variance",
-    fillcolor="#F1DB4B",
-    color="#004D40"
-  ];
-  sd [label="5. Rotate frame  ·  s progress, d orthogonal"];
-  out [
-    label="6. s-d landscape  ·  path, samples, variance contours",
-    fillcolor="#004D40",
-    fontcolor="white",
-    color="#004D40"
-  ];
-
-  neb -> ira;
-  ira -> grad;
-  grad -> gp;
-  gp -> sd;
-  sd -> out;
-}
-#+END_SRC
-
-#+NAME: fig:neb-viz-pipeline
-#+caption: The two distances from the end points give each of the structures in 3N dimensions a place in the plane. I fit the energies and projected gradients and rotate the axes to s and d.
-#+attr_html: :width 100% :style "max-width:100%;height:auto"
-[[file:./images/dot/neb-viz-pipeline.png]]
-
-#+begin_src bash
-python -m rgpycrumbs.cli eon plt-neb \
-  --con-file results/02_neb/system_100/neb.con \
-  --output-file results/03_figures/blog/neb-viz-2d-cyclo.png \
-  --plot-type landscape --project-path --show-pts --landscape-path all \
-  --plot-structures crit_points --surface-type grad_imq --ira-kmax 14 \
-  --title Cycloaddition --theme ruhi --cmap-landscape ruhi_diverging \
-  --strip-renderer xyzrender --perspective-tilt 8 --rotation 15x,55y,0z \
-  --show-legend --additional-con resources/ewNEB/configurations/system100-sp.xyz \
-  ORCA
-#+end_src
-
-#+caption: Cycloaddition in the s-d frame. Ruhi energy surface, sampled structures as filled dots, the last band as open circles, posterior-variance contours as dashed curves, and the ORCA B3LYP-D3 saddle as a star (strip label: ORCA).
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-2d-cyclo-ruhi.png]]
-
-I am particularly interested in the star. It comes from an independent
-ORCA calculation with B3LYP-D3 [@asgeirssonNudgedElasticBand2021].
-It falls very close to the last PET-MAD band /in this projection/.
-I would still like to see the two structures before pronouncing them
-the same. Quite a few structures can be at the same two distances from
-the end points.
-
-The sampled points lie close to the last band for the cycloaddition.
-Towards the edges I have very few points to go on, which is where the
-dashed contours of the posterior variance spread out.
+The star is of particular interest.
+It comes from an independent ORCA calculation with B3LYP-D3
+[@asgeirssonNudgedElasticBand2021].
+We can compare this structure with image 12 of the PET-MAD band in
+two ways.
+The separation on the map is 0.0094 Angstrom.
+Superposing the two structures directly gives an RMSD of
+0.0140 Angstrom.
+The distinction is important when we use proximity on the map to pick
+out structures for comparison.
 
 ** When the path turns
-The cycloaddition stays near the diagonal. The Grignard addition
-[@birkholzUsingBondingGuide2015] and the bicyclobutane ring opening from the
-mlFSM work [@marksIncorporationInternalCoordinates2025] do not. The diagonal in
-the $r,p$ plot becomes the horizontal axis in the $s,d$ plot.
-A 1D profile counts the bend as extra arc length and drops its direction.
 
-#+caption: Grignard addition. The band bows off the reactant-to-product line, and Birkholz's reference saddle sits just above and left of the highest image (marked SP). The last band zigzags between s of 1 and 2.2 Angstrom, where the images are far apart (see the spacing plot), and the surface below d of -0.5 has almost no samples, so its colour there is the GP mean rather than data. The 1D coordinate counts the whole bend as arc length.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-2d-grignard-ruhi.png]]
+The cycloaddition stays close to the line joining the end points.
+Consider instead the Grignard addition
+[@birkholzUsingBondingGuide2015].
+The two estimates of the saddle have much the same abscissa.
 
-#+caption: Bicyclobutane ring opening. The kink near s of 0.4 Angstrom shows up as off-diagonal motion. The mlFSM reference saddle sits slightly below the highest image (marked SP). The warm region at the lower right has no samples behind it, so read it off the variance contours, not the colour.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-2d-bicyclo-ruhi.png]]
+#+caption: Grignard addition. At nearly the same progress along the end point line the Birkholz reference and the highest image differ by about 0.41 Angstrom in orthogonal deviation.
+#+attr_html: :class paired-plot :alt The band bows upwards before it descends to the product. The star marking the independent structure lies almost directly above the diamond.
+[[file:images/neb-rmsd/grignard-sd-web.webp]]
+
+We would lose this separation by retaining $s$ alone.
+Also, where the band turns, quite a large change in geometry can
+correspond to a small change in $s$.
+We can inspect the images in sequence in the
+[[https://chemparseplot.rgoswami.me/grignard.html][interactive plot]].
+
+#+caption: Bicyclobutane ring opening. The change in direction occurs close to the highest image. The star gives the position of the saddle from the mlFSM study.
+#+attr_html: :class paired-plot :alt The band bends near image 8. The reactant, highest image, reference structure and product are shown below the plot.
+[[file:images/neb-rmsd/bicyclobutane-sd-web.webp]]
+
+In the bicyclobutane example [@marksIncorporationInternalCoordinates2025]
+it is useful to compare the location of the bend with the distribution
+of the sampled images.
+Away from the bands even a smooth set of contours can be the result
+of extrapolation.
+The broken contours give the relative variance of the fit over the
+plotted region. Changing the limits of the plot can change this scale.
 
 ** What the force tables say
-Back to ~f_para~. In eOn,
-[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NEBSplineExtrema.cpp#L166][~printImageData~]] takes the scalar product of the physical force
-with the unit tangent. Change the sign and I have the slope I used for
-the Hermite interpolation. I would be quite surprised to get zero for
-this quantity all the way down to the product.
 
-For an ordinary NEB image the force used to move it has the perpendicular
-component of the physical force and a spring force along the tangent.
-The climbing image gets a different treatment. To check convergence I
-need the projected forces and the choice of images and norm in
-[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NudgedElasticBand.cpp#L427][~convergenceForce~]]. The maximum of the absolute values in the last
-column of the four-column table won't do.
+We can return to the question of convergence.
+In eOn,
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NEBSplineExtrema.cpp#L166][~printImageData~]]
+takes the scalar product of the physical force with the unit tangent to
+give ~f_para~.
+On either side of a barrier the energy changes along a minimum energy
+path. We should therefore expect finite values of ~f_para~ even on a
+converged band.
 
-For example, the highest image in the cycloaddition is number 12.
-Where are the largest slopes? On the product side, at images 13 to 16.
-In the Grignard run I have left in the force spikes, the steps where
-minimum mode following (MMF) backed off and the dimer lost its mode.
+An ordinary NEB image moves under the perpendicular component of the
+physical force and the tangential component of the spring force.
+The climbing image is treated separately.
+We need the forces used in the optimisation, the choice of images and
+the norm specified in
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NudgedElasticBand.cpp#L427][~convergenceForce~]]
+to reproduce the stopping criterion.
 
-#+caption: Cycloaddition over 29 NEB steps (0 to 28). The energy of the highest image relative to the reactant stays near 1.03 eV from step 8 on. The largest absolute tangential force stays above about 2.7 eV/A and ends near 2.9 eV/A.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-convergence.png]]
+#+caption: The barrier and the largest absolute value of the parallel force at each step of the cycloaddition. The vertical line marks step 8.
+#+attr_html: :class paired-plot :alt The barrier settles near 1.03 eV. The largest tangential force remains appreciable and ends near 2.9 eV per Angstrom.
+[[file:images/neb-rmsd/band-steps-web.webp]]
 
-#+caption: Magnitude of the tangential force at each image and step. From step 8 on the largest values occur on images 13 to 16. The dashed line marks image 12.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-force-heatmap.png]]
+Where on the path do we find these large forces?
+The maximum over all the images has obscured a useful piece of
+information.
 
-#+caption: Path-length spacing between neighbouring images on the final band (segment i joins images i and i+1). The cycloaddition is even at about 0.1 Angstrom. The Grignard band has a 5.6 Angstrom first segment and stays above 1.3 Angstrom past segment 7, and the bicyclobutane band opens up at both ends.
-#+ATTR_HTML: :class plot
-[[file:images/neb-viz/neb-viz-sampling-density.png]]
+#+caption: Magnitude of the parallel force for each image of each band. The dashed line marks image 12, the highest image on the last band.
+#+attr_html: :class paired-plot :alt From step 8 onwards the largest absolute force is at image 14 or 15.
+[[file:images/neb-rmsd/band-forces-web.webp]]
 
-** Why the figures say OCI-NEB
-OCI-NEB is the enhanced climbing image NEB with Hessian eigenmode alignment
-from [@goswamiEnhancedClimbingImage2026]. Plain CI-NEB
-[@henkelmanClimbingImageNudged2000] pushes the highest image uphill along the
-band tangent. That reaches the saddle region in few steps. Near the top, though, the
-tangent is a poor estimate of the unstable mode, and most of the iterations go
-into that last stretch. Along a low-curvature mode the climbing image can stop
-moving before it is a first-order saddle, which needs $\nabla E \approx 0$ and
-an index-1 Hessian.
+From step 8 onwards the maximum is at either image 14 or image 15.
+At step 28 it is at image 14, with a magnitude of 2.877 eV/Angstrom.
+The largest slopes are on the product side of the barrier.
+We can identify the corresponding stretch on the plot of energy against
+path length.
+How many images do we have in this region?
 
-Once the curvature indicates that the top image is in
-the transition basin, eOn hands that image to
-[[https://research.rgoswami.me/glossary/#glossary-mmf][MMF]] for the saddle
-search. On the Baker-Chan set with PET-MAD this used 57 percent fewer energy
-and force calls at the median. The 95 percent credible interval is 50 to 64
-percent. On the Pt 111 heptamer set it saved 31 percent across 59 transitions.
-Switching at a fixed 0.5 eV/A threshold cost 46 percent more calls than the
-adaptive criterion.
+#+caption: Distance between successive images on the final band. Segment zero joins the reactant to image 1. The three systems share the same scale.
+#+attr_html: :class paired-plot :alt Cycloaddition spacings cluster near 0.1 Angstrom. The first interval of the Grignard band is about 4.19 Angstrom. The spacing in the ring opening increases at both ends.
+[[file:images/neb-rmsd/band-spacing-web.webp]]
 
-** Related publications
-- The $s,d$ frame: [@goswamiTwodimensionalRMSDProjections2026]
-- OCI-NEB and the call-count numbers: [@goswamiEnhancedClimbingImage2026]
-- The Snakemake / eOn lifecycle: [@goswamiReproducibleOrchestrationBest2026]
+For the cycloaddition the spacings range from 0.059 to 0.177 Angstrom.
+In the Grignard addition the very first pair of images is about 4.19
+Angstrom apart.
+Any detail in the fitted surface between these two images deserves
+some scrutiny.
 
-** Conclusions
-So I can't stop the cycloaddition calculation on the strength of the
-1.03 eV alone. For the Grignard reaction the plot I would look at
-first is the last one. The first pair of images is 5.6 Angstrom apart.
-I would like a few more structures in there before I spent any more
-time fiddling with the interpolation.
+** Switching to minimum mode following
 
-[fn:nebsp] For a first-order saddle I need $\nabla E \approx 0$ and a Hessian with one negative eigenvalue. Neither follows from the position of a dot at the top of a curve.
+In the usual climbing image NEB
+[@henkelmanClimbingImageNudged2000] we reverse the component of the
+physical force along the tangent at the highest image.
+Near a saddle the tangent estimated from the neighbours can differ
+appreciably from the unstable mode.
+The last few steps are then particularly sensitive to the spacing of the
+images and to the local curvature.
+
+In OCI-NEB [@goswamiEnhancedClimbingImage2026] we use the curvature
+to decide when to switch the highest image to
+[[https://research.rgoswami.me/glossary/#glossary-mmf][minimum mode following]].
+On the Baker-Chan set with PET-MAD the median reduction in energy and
+force calls was 57 percent, with a 95 percent credible interval of
+50 to 64 percent.
+On the Pt(111) heptamer set the reduction was 31 percent over
+59 transitions.
+Switching at a fixed threshold of 0.5 eV/Angstrom required 46 percent
+more calls than the adaptive criterion.
+
+** Which figure do we start with?
+
+For comparing calculations we start with the two-dimensional plot,
+keeping the same end points and atom assignments.
+We can put the structure from ORCA on it, follow image 12 between
+steps 8 and 28 and see where the Grignard path turns.
+We retain the energy profile alongside it to read off the barrier.
+To decide whether to stop at step 8 we have to go back to the forces
+used by the optimiser.
+
+[fn:nebsp] To identify a first-order saddle we require $\nabla E \approx 0$
+and a Hessian with one negative eigenvalue.
 
 ** Reading list
 The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][OokCite reading list]] includes all ten works cited here and one
