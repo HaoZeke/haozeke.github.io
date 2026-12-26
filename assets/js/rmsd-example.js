@@ -11,6 +11,10 @@
     return Math.sqrt(2 * (a * a + a * b + b * b)) / 3;
   }
 
+  function fixed(value) {
+    return (Math.abs(value) < 0.00005 ? 0 : value).toFixed(4) + " Å";
+  }
+
   function project(a, b) {
     const r = distance(a - 1, b - 1);
     const p = distance(a - 2, b - 2);
@@ -46,8 +50,12 @@
       input.setAttribute("aria-valuetext", value + " angstroms");
       get(selector).textContent = value + " Å";
     }
-    get("output").textContent = Object.entries({ r, p, s, d })
-      .map(([label, value]) => label + " = " + value.toFixed(4) + " Å").join("    ");
+    get("[data-distances]").textContent = Object.entries({ r, p, s, d })
+      .map(([label, value]) => label + " = " + fixed(value)).join("    ");
+    const h = (a - b) / Math.sqrt(18);
+    get("[data-detour]").textContent = "Extra via this image = " + fixed(r + p - span);
+    get("[data-offset]").textContent = "Signed offset h = " + fixed(h);
+    get("[data-rmsd]").textContent = "RMSD to swapped structure = " + fixed(2 * Math.abs(h));
   }
 
   root.addEventListener("input", update);
