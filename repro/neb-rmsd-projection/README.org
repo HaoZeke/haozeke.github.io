@@ -41,3 +41,56 @@ I keep the atom correspondence supplied with each band, centre the structures
 and allow proper rotations. For the independent XYZ I group the atoms by
 element in CON order, retaining their order within each element.
 The alignment in the [[https://rgoswami.me/posts/neb-visualizations/][landscape plots]] can also search over assignments.
+
+* The pentamer
+
+~gp.con~ and ~standard.con~ are the complete final bands from two runs of
+[[https://github.com/TheochemUI/gpridge/tree/3dc5aa37854802b64182f1c6f67f42fb4f7ce377/examples/lj-pentamer][the GPRidge 1.6.1 example]]. The atoms in each frame have the same five ids.
+To reproduce the two figures without running the searches, use
+
+#+begin_src sh
+uv run --script pentamer.py gp.con standard.con
+#+end_src
+
+The two columns ~stored_eV~ and ~direct_eV~ of ~build/pentamer.csv~ are
+absolute energies. The figure subtracts the energy of the first image.
+For the direct column I evaluate the shifted Lennard-Jones potential with
+ASE using the five recorded positions, no periodic images, epsilon of 1 eV,
+sigma of 1 Angstrom and cutoff of 15 Angstrom. The direct checks on the GP
+band are separate from the 17 calls reported by the search.
+
+~r~, ~p~, ~s~ and ~d~ use the atom ids and the same two references for
+both runs. For ~r_free~ and ~p_free~ I enumerate all 120 assignments on the
+GP band, minimising over proper rotations each time. I leave these two
+columns empty for the standard band. In both figures the images start at 0.
+~assignments-web.png~ has equal scales. The lower panel of
+~pentamer-web.png~ expands the height to make the difference visible.
+
+To repeat the searches with ~gprn~ on PATH, copy ~reactant.con~ and
+~product.con~ from ~examples/lj-pentamer/~ to a fresh directory.
+The separate directories matter. A second search in a used directory can
+reuse observations.
+
+#+begin_src sh
+mkdir gp standard
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --output gp/neb.h5 --write-con gp/band.con
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --nebmode standard \
+     --output standard/neb.h5 --write-con standard/band.con
+#+end_src
+
+Pass the paths to the two new ~band.con~ files in the same order to
+~pentamer.py~. Record the call counts and the convergence and certification
+lines of each run. The number of calls can vary with the build.
+The [[https://gpridge.rgoswami.me/tutorials/gprn_lj_pentamer][GPRidge tutorial]] also fits a surface to the projected data.
+
+From the GPRidge source tree, with the path to this directory in ~example~,
+the following also builds the fitted map and the offline atlas.
+The extra Lennard-Jones calculations supply the fit on the plotting plane.
+
+#+begin_src sh
+MPLBACKEND=Agg uv run --python 3.13 --script examples/plot_neb_rmsd.py \
+    "$example/gp.con" --output figures --atlas
+#+end_src
