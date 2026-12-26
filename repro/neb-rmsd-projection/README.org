@@ -42,6 +42,31 @@ and allow proper rotations. For the independent XYZ I group the atoms by
 element in CON order, retaining their order within each element.
 The alignment in the [[https://rgoswami.me/posts/neb-visualizations/][landscape plots]] can also search over assignments.
 
+* The energy maps in two dimensions
+
+Start with the archive and the four-band example above. Use the
+[[https://github.com/HaoZeke/rgpycrumbs/blob/0fb3873b0eed32a1d800e4349bfc1ea0b615b60f/examples/neb/methodsx.py][MethodsX example in rgpycrumbs]] at that revision. Set ~crumbs~ to the
+path of that checkout. Give ~methodsx.py~ a new directory for ~histories~.
+
+#+begin_src sh
+uv run --python 3.13 --script "$crumbs/examples/neb/methodsx.py" nebviz_results.tar.xz histories
+uv run --python 3.13 --script maps.py histories
+#+end_src
+
+The first command checks the archive and three reference structures,
+imports all the numbered eOn bands into readcon-db and compares the
+coordinates, atom identifiers and energies with the original frames.
+It writes a map in the two RMSDs and a height view in the rotated frame.
+The second command draws the plan view in the rotated frame with
+ChemParsePlot. It checks the final band against ~build/distances.csv~
+and the directional derivative against each stored parallel force.
+The star is a comparison geometry. We supply no energy at the star.
+
+The fit uses the gradient-enhanced inverse multiquadric kernel in
+~fit_neb_map~. The length scale comes from ~estimate_rbf_smoothing~ and
+the smoothing is 0.001, as in the example. Each molecule has its own
+energy zero and its own colour scale.
+
 * The pentamer
 
 ~gp.con~ and ~standard.con~ are the complete final bands from two runs of
