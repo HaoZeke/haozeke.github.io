@@ -1,0 +1,43 @@
+#+title: Two distances from a band of structures
+
+From this directory, run the example with the three labelled atoms first.
+
+#+begin_src sh
+uv run --script figures.py
+#+end_src
+
+The two paths stretch different bonds first.
+The script checks the distances between the configurations, compares the
+closed form with the change of basis in ~chemparseplot~ and inverts it.
+The third figure keeps the sum of the two lengths fixed and compares
+the distance to the midpoint with the orthogonal deviation.
+The three figures in ~build/~ each have a light and a dark version.
+
+* The four bands
+
+I use the numbered bands in [[https://doi.org/10.24435/materialscloud:6r-3y][R. Goswami, Materials Cloud Archive]] (CC BY 4.0)
+for the paper [[https://doi.org/10.1016/j.mex.2026.103851][Two-dimensional RMSD projections]].
+The additional saddle comes from [[https://github.com/HaoZeke/nebviz_repro/tree/5d3316132dcc20a88647ff76f626f3a515147980][the accompanying repository]].
+The large file is about 950 MB.
+
+#+begin_src sh
+curl -fL -o nebviz_results.tar.xz https://archive.materialscloud.org/api/records/4tqnh-hav68/files/nebviz_results.tar.xz/content
+curl -fL -o system100-sp.xyz https://raw.githubusercontent.com/HaoZeke/nebviz_repro/5d3316132dcc20a88647ff76f626f3a515147980/eonRuns/resources/ewNEB/configurations/system100-sp.xyz
+uv run --script figures.py --archive nebviz_results.tar.xz --saddle system100-sp.xyz
+#+end_src
+
+This checks both digests and extracts just the coordinate and energy files
+under ~data/~. For subsequent runs omit ~--archive nebviz_results.tar.xz~.
+~build/distances.csv~ has one row per image. Lengths are in angstrom and
+energies in eV relative to the first image of each band.
+~arc~ is the path coordinate recorded by eOn.
+The two cycloaddition bands share the end points and axes of step 28.
+
+[[https://scimap.rgoswami.me/#repo=readcon-core][readcon]] reads the CON frames. I check column five in every image and check the
+ids again on conversion to ASE. I use [[https://scimap.rgoswami.me/#repo=chemparseplot][chemparseplot]] for the distances and the
+change of basis. See also the [[https://scimap.rgoswami.me/#figure=barrier][Grignard figure and the software behind it]].
+
+I keep the atom correspondence supplied with each band, centre the structures
+and allow proper rotations. For the independent XYZ I group the atoms by
+element in CON order, retaining their order within each element.
+The alignment in the [[https://rgoswami.me/posts/neb-visualizations/][landscape plots]] can also search over assignments.

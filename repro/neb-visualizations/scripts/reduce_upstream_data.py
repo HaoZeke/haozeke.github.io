@@ -80,13 +80,18 @@ def kabsch_rmsd(moving: np.ndarray, reference: np.ndarray) -> float:
 def projected_coordinates(frames: list[tuple[list[str], np.ndarray]]) -> list[tuple[float, float, float, float]]:
     reactant = frames[0][1]
     product = frames[-1][1]
-    span = max(kabsch_rmsd(product, reactant), 1e-8)
+    span = kabsch_rmsd(product, reactant)
+    if math.sqrt(2.0) * span < 1e-12:
+        raise ValueError("The two endpoints coincide in the RMSD plane")
     output: list[tuple[float, float, float, float]] = []
-    for _, coords in frames:
+    for elements, coords in frames:
+        if elements != frames[0][0]:
+            raise ValueError("Expected the same atom order along the band")
         r = kabsch_rmsd(coords, reactant)
         p = kabsch_rmsd(coords, product)
-        progress = (r - p + span) / 2.0
-        deviation = (r + p - span) / 2.0
+        # Project (r, p - span) on (1, -1) / sqrt(2) and (1, 1) / sqrt(2).
+        progress = (r - p + span) / math.sqrt(2.0)
+        deviation = (r + p - span) / math.sqrt(2.0)
         output.append((progress, deviation, r, p))
     return output
 

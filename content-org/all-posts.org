@@ -6912,36 +6912,37 @@ A lot has happened on the tooling end, even though the documentation itself has 
 CLOSED: [2026-02-02 Mon 08:26]
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-cpp-dox-sph-doxyrest
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("C++ documentation practices")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/dot-doxyrest-workflow.png")
 :END:
 #+BEGIN_QUOTE
-Unifying C++ and Python documentation.
+I would quite like to get from the Python documentation to the C++
+function that does the work.
 #+END_QUOTE
 ** Background
 For almost half a decade my C++ projects have been either scoped to where plain
 Doxygen works well enough [fn:: e.g. [[https://docs.dseams.info][d-SEAMS]], or [[https://symengine.org/symengine/md_md_doc_guide.html][Symengine]]], or largely
 undocumented at the C++ API level [fn:: e.g. [[https://eondocs.org][eOn]], which works out since
 computational chemists don't write C++ anyway, the user-docs and YAML are
-enough]. While integrating with Sphinx via ~exhale~ or ~breathe~ [[Documenting C++ with Doxygen and Sphinx - Exhale][shown earlier]] [fn:: or in [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]] works well, it often
-fails to provide a smooth source code view or struggles with modern C++
-constructs.
+enough]. I have [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with
+Sphinx [fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]]. I still run into problems with some
+of the newer C++ constructs. More often I find myself looking for the
+source of a function.
 
-For smaller, well formed libraries, the drawbacks of not being able to read the
-source are manifold, tending towards over-verbose documentation strings. Back in
+For a small library it is quite easy to end up writing more in the
+docstring than in the body of the function. Back in
 2020 during the [[SymEngine and the Season of Docs][season of docs for Symengine]], I
 stuck to pure ~doxygen~ with a [[https://github.com/HaoZeke/doxyYoda][custom theme, doxyYoda]], a setup which served me
 well for Fortran projects like [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: before [[https://forddocs.readthedocs.io/en/stable/][FORD]] became popular
 as well], and continues to be attractive.
 
-Given the advent of ~pixi~, however, it is worth revisiting the ~doxyrest~ setup
-[fn:: a fantastic, if slightly under-documented code]. For the most part, the
-focus will be on implementation within a ~meson~ based project, [[https://rgpot.rgoswami.me][rgpot]], which
-defines an RPC interface for accessing forces and energies, typically for an
-atomistic calculation, before demonstrating the benefit for a much larger
-project, [[https://docs.metatensor.org/metatomic/][metatomic]].
+With ~pixi~ I had an excuse to have another go at ~doxyrest~
+[fn:: A fantastic, if slightly under-documented code.]. I tried it on
+[[https://rgpot.rgoswami.me][rgpot]], a ~meson~ project which lets me ask for the forces and energy
+of a configuration of atoms over RPC. I also wanted much the same thing
+for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably larger and doesn't use ~pixi~.
 
 #+attr_html: :class note-alert
 #+begin_alert
@@ -6954,10 +6955,10 @@ For before/after images see:
 #+end_alert
 
 ** Baseline -- ~rgpot~
-In general, the pipeline relies on Doxygen emitting XML, which ~doxyrest~ parses
-via Lua templates to generate reStructuredText, finally consumed by Sphinx. This
-allows the C++ API to sit naturally alongside Python documentation in a single
-Sphinx project, utilizing modern themes like ~furo~ or ~pydata-sphinx-theme~.
+Doxygen already knows about my C++ functions. Asking it for XML gives
+~doxyrest~ enough information to write the reStructuredText for Sphinx.
+I can then use the same theme, e.g. ~furo~ or ~pydata-sphinx-theme~, for
+the Python and C++ bits of the documentation.
 
 #+BEGIN_SRC dot :file ./images/dot/dot-doxyrest-workflow.png :cmdline -Kdot -Tpng -Gdpi=200 :cache yes :eval never :exports none
 digraph G {
@@ -6990,13 +6991,11 @@ digraph G {
 #+caption: Overview of the ~doxyrest~ build process
 [[file:./images/dot/dot-doxyrest-workflow.png]]
 
-*** The ~pixi~ task workflow
-For ~rgpot~, I opted to encapsulate the build complexity within ~pixi~ tasks.
-This avoids polluting the repository with git submodules for tooling that is
-essentially a build-time dependency, and has better support for managing
-dependencies.
+*** Where are the templates?
 
-The workflow is broken down into dependency retrieval, patching, and generation:
+Installing the ~doxyrest~ executable gets me only part of the way. I
+also need some files from its source tree. I have quite enough git
+submodules as it is, so I put the checkout in a ~pixi~ task.
 
 #+begin_src toml
 [feature.docs.tasks.setup-doxyrest]
@@ -7009,11 +7008,13 @@ https://github.com/vovkos/doxyrest subprojects/doxyrest)
 """
 #+end_src
 
-The ~setup-doxyrest~ task handles the "shallow clone" approach to keep the
-checkout light.
-*** The Build Cycle
-With the infrastructure in place, the actual build is a two-step process defined
-in ~doxybuild~:
+~setup-doxyrest~ leaves a shallow checkout in ~subprojects/doxyrest~.
+It will quite happily use one I already have there.
+
+*** From XML to reStructuredText
+
+~doxybuild~ runs in ~docs/source~, which is also where I keep both
+configuration files.
 
 #+begin_src toml
 [feature.docs.tasks.doxybuild]
@@ -7023,15 +7024,10 @@ depends-on = ["setup-doxyrest"]
 cmd = "doxygen Doxyfile_potlib.cfg && doxyrest -c doxyrest-config.lua"
 #+end_src
 
-We first generate the XML blobs with Doxygen. Immediately after, ~doxyrest~ is
-invoked with a Lua configuration file, which defines the files used to map the
-generated XML into frames. Internally, ~doxyrest~ relies on *Lua Frames* which
-are templates that mix standard ~reStructuredText~ with injected Lua logic
-(delimited by ~%{ ... }~) and variable substitution (via ~$var~).
-
-In principle, one could write custom frames to radically alter the output, for
-C++ projects we simply point ~FRAME_DIR_LIST~ to the standard "C-family" frames
-provided by the repo we cloned earlier.
+What I wanted out of the checkout was the C-family /frames/. A frame is
+a reStructuredText template with bits of Lua in ~%{ ... }~ and variables
+such as ~$var~. I could change the output by writing my own. Here I
+have pointed ~FRAME_DIR_LIST~ at the ones that come with ~doxyrest~.
 
 #+begin_src lua
 INPUT_FILE = "xml/index.xml"
@@ -7048,13 +7044,11 @@ ESCAPE_ASTERISKS = true
 ESCAPE_TRAILING_UNDERSCORES = true
 #+end_src
 
-With this, ~doxyrest~ digests the Doxygen XML into RST files that Sphinx
-can ingest.
-*** Sphinx Configuration
-For ~Sphinx~ to process the generated RST correctly, it needs to load the
-~doxyrest~ extension. Since we are downloading/cloning this into a local
-subdirectory, we must explicitly update the python path in ~docs/source/conf.py~ so
-Sphinx can find it.
+*** Sphinx configuration
+
+One more use for that checkout. The Sphinx extensions live under
+~subprojects/doxyrest/sphinx~, so in ~docs/source/conf.py~ I add that
+directory to the Python search path.
 
 #+attr_html: :title docs/source/conf.py
 #+begin_src python
@@ -7073,7 +7067,7 @@ extensions = [
 ]
 #+end_src
 
-Finally, the standard Sphinx build can pick up the artifacts (exposed as ~docbld~ for CI):
+I have called the task I run in CI ~docbld~.
 
 #+begin_src toml
 [feature.docs.tasks.sphinxbld]
@@ -7084,10 +7078,8 @@ cmd = "sphinx-build docs/source/ docs/build"
 depends-on = ["sphinxbld"]
 #+end_src
 *** CI deployment
-The primary advantage of encapsulating the build logic within ~pixi~ tasks lies
-in the simplification of Continuous Integration (CI) pipelines. Since the
-environment and build steps reside within ~pixi.toml~, the CI configuration need
-only setup ~pixi~ and invoke the target task.
+I am particularly fond of being able to copy the last line of the
+workflow into a terminal when the documentation fails to build.
 
 #+begin_src yaml
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -7098,30 +7090,21 @@ only setup ~pixi~ and invoke the target task.
         run: pixi r docbld
 #+end_src
 
-This reduces the friction of maintenance significantly, as local reproduction of
-CI failures becomes a matter of running ~pixi r docbld~, and integrates easily
-with other actions, like the [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to post artifact links directly on
-Pull Requests. This helps with easier review of the generated output without
-digging through Action logs.
-** Metatomic integration
-For larger projects like [[https://github.com/metatensor/metatomic][metatomic]] which do not use ~pixi~, the process requires a
-bit more manual orchestration. Here, the challenge is replacing the declarative
-task runner with a reliable script that ensures dependencies (like the ~doxyrest~
-~lua~ frames) are present before invoking the build.
+For a change to the appearance of the docs I would much rather see the
+page than the build log. I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the
+built documentation on the pull request.
 
-While a ~Makefile~ or ~bash~ script is the traditional route, using [[https://www.nushell.sh/][nushell]]
-provides a nice balance of readability and cross-platform handling without the
-foot-guns of strict POSIX shell scripting, which are best avoided, despite my
-[[Back to ~bash~][return to bash]].
+** Metatomic
 
-*** The ideal orchestrator script
-Instead of relying solely on ~tox~ and file driven configurations to do the
-heavy lifting of environment setup, we use a ~nu~ script to bootstrap the
-documentation build.
+In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~. I still need the
+executable and the Lua frames before I get to ~tox~. In spite of my
+[[Back to ~bash~][return to bash]], I rather like [[https://www.nushell.sh/][nushell]] for manipulating paths on
+different platforms, so here is my attempt at doing this in ~nu~.
 
-First, we define our environment and ensure the local directory structure exists.
-We check if ~doxyrest~ is available in the path (useful for local development)
-or if we need to fetch it.
+*** Finding ~doxyrest~
+
+I would prefer to use the ~doxyrest~ on my ~PATH~ if I have one. The
+remaining files go into ~docs/subprojects~.
 
 #+name: setup-env
 #+begin_src nushell
@@ -7134,9 +7117,8 @@ or if we need to fetch it.
     if not ($deps_dir | path exists) { mkdir $deps_dir }
 #+end_src
 
-Next, if the binary is missing, we download the pre-compiled release. This avoids
-the complexity of setting up a C++ build chain in the CI environment just for a
-doc tool.
+Otherwise I fetch a binary release. Building a C++ program to document
+another C++ program seemed a little excessive.
 
 #+name: dl-binary
 #+begin_src nushell
@@ -7158,8 +7140,7 @@ doc tool.
     }
 #+end_src
 
-Even with the binary, we still need the Lua frames (themes/templates) from the
-source repository. We clone this shallowly.
+I need the frames in either case.
 
 #+name: clone-frames
 #+begin_src nushell
@@ -7169,8 +7150,8 @@ source repository. We clone this shallowly.
     }
 #+end_src
 
-Finally, we run the pipeline. Note that we prepend the local install directory
-to the ~PATH~ only for the ~doxyrest~ execution block.
+~with-env~ limits the change to ~PATH~ to the call to ~doxyrest~.
+By the time ~tox~ starts I have my usual ~PATH~ back.
 
 #+name: run-pipeline
 #+begin_src nushell
@@ -7188,8 +7169,8 @@ to the ~PATH~ only for the ~doxyrest~ execution block.
     tox -e docs
 #+end_src
 
-Sphinx and CI configurations are similar to the previous project, with the
-complete setup, including a ~bash~ orchestrator, in the [[https://github.com/metatensor/metatomic/pull/148][PR here]].
+The [[https://github.com/metatensor/metatomic/pull/148][pull request]] has the Sphinx and CI configuration and a ~bash~
+version of the script.
 
 #+begin_details
 #+begin_summary
@@ -7213,12 +7194,12 @@ def main [] {
 #+end_src
 #+end_details
 ** Conclusions
-Personally, I like the look of Doxygen still, and for some themes like [[https://shibuya.lepture.com/][shibuya]],
-manual patches are required (e.g. [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch @ rgpot]]). Nevertheless there are
-multi-language projects [fn:: like [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]]] which benefit from having a
-consistent style across languages, so this works out quite well. Probably the
-next step would be consistency across even more languages and esoteric builds, like
-those in [[https://metatensor.org/][Metatensor]].
+I still like the look of Doxygen. In fact I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch]] a
+few things to get along with [[https://shibuya.lepture.com/][shibuya]]. What sells me on this for
+[[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] is being able to look up a function in the same set of
+docs whichever language I happen to be writing in. I am rather curious
+how far I can take this with the other languages and build systems in
+[[https://metatensor.org/][Metatensor]].
 * TODO Adding Tutorials to Sphinx Projects :@programming:documentation:tutorials:sphinx:
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-tut-sph
@@ -21879,48 +21860,36 @@ multiple HPC centers without repeating the setup steps.
 CLOSED: [2026-08-14 Fri]
 :PROPERTIES:
 :EXPORT_FILE_NAME: sane-custom-forge
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
 #+begin_quote
-~conda-forge~ is the destination. The docker loop is not how I get there.
+I needed a conda package for eOn in July. The feedstock turned up in
+December.
 #+end_quote
 ** Background
-Last year I had a pile of packages that needed to exist as conda packages before
-they were allowed to exist on ~conda-forge~. The Atomistic Cookbook recipe for
-eOn + PET-MAD is the one I still quote: I announced a conda build of eOn on
-*July 26 2025* because the cookbook needed it that day. The
-[[https://github.com/conda-forge/eon-feedstock][eon-feedstock]] did not land until
-*December*. The gap is in [[Reconciling eOn for Academia and Open Source][the eOn write-up]]. The graduate students
-who tried the prefix channel in July could install the package. Everyone else
-waited on review.
+On *July 26 2025* I rather rashly announced that there would be a
+conda package for eOn that day. I needed one for the Atomistic Cookbook
+recipe with PET-MAD. Some of the graduate students could install it from
+my channel on [[https://prefix.dev][prefix.dev]] in July. The [[https://github.com/conda-forge/eon-feedstock][feedstock]] had to wait till
+*December*. I have [[Reconciling eOn for Academia and Open Source][written about the intervening months]] at some length.
 
-~conda-smithy~ locally wants Docker for the Linux builds. That loop did not
-work well for me. I was iterating recipes on a laptop I do not want to turn
-into a docker host, and I needed a channel I could point ~pixi~ or ~micromamba~
-at the same afternoon.
+What I wanted while fiddling with the recipe was a URL I could give to
+~pixi~ or ~micromamba~, preferably the same afternoon. Running the Linux
+builds locally with ~conda-smithy~ meant running Docker on my laptop,
+which I wasn't particularly keen on [fn:: I do still [[https://rgoswami.me/snippets/off-brand-conda/][rerender recipes]]
+for off-brand packages.].
 
-Anyway, the thing that stuck is a small personal forge, same ~recipe.yaml~
-shape as staged-recipes, built with ~rattler-build~, uploaded to
-[[https://prefix.dev][prefix.dev]].
-
-** Failed alternatives
-- ~conda-smithy~ + Docker :: The blessed local path. Fine if you already live
-  in that container. I did not. Rerender tricks for off-brand packages still
-  live in the [[https://rgoswami.me/snippets/off-brand-conda/][smithy snippet]].
-- Wait for staged-recipes :: Correct destination. Wrong inner loop. eOn sat
-  five months between "I need this for a cookbook" and "the feedstock exists".
-- ~mts-forge~ as the ecosystem answer :: The Metatensor playground that this
-  layout started from. It is archived (and the old repository has since been
-  removed). The ecosystem went to ~conda-forge~. The forge idea is still useful
-  for the leftovers.
+I borrowed the layout from ~mts-forge~, the Metatensor playground.
+The packages moved to ~conda-forge~ and ~mts-forge~ was archived and
+eventually removed. I kept finding uses for a little forge of my own.
 
 ** ~rg-forge~
-The repo is [[https://github.com/HaoZeke/rg-forge][HaoZeke/rg-forge]]. The public channel is
-~https://repo.prefix.dev/rg-forge~. Recipes are rattler-build v1
-~recipe.yaml~ files, one directory per package, plus a shared
-~conda_build_config.yaml~. ~pixi~ owns the builder:
+The recipes in [[https://github.com/HaoZeke/rg-forge][HaoZeke/rg-forge]] look much like the ones in
+~staged-recipes~. Each package gets a directory with a v1 ~recipe.yaml~.
+They share a ~conda_build_config.yaml~. For example, to build ~ira~ with
+~rattler-build~ I use
 
 #+begin_src bash
 git clone https://github.com/HaoZeke/rg-forge
@@ -21966,41 +21935,40 @@ micromamba install -c "https://repo.prefix.dev/rg-forge" eon
 #+end_src
 
 ** After the feedstock
-When a package is on ~conda-forge~, the forge recipe goes away. The eOn
-recipe was deleted on *2026-07-27*, after the feedstock was the real install
-path. ~ira~ now has [[https://github.com/conda-forge/ira-feedstock][ira-feedstock]] as well. What stays on ~rg-forge~ is the
-stuff that is not there, or not there in the form I need:
+I deleted the eOn recipe from ~rg-forge~ on *2026-07-27*. By then I
+could get eOn from ~conda-forge~. There is an [[https://github.com/conda-forge/ira-feedstock][ira-feedstock]] too. A
+few things I still have occasion to build for
+~https://repo.prefix.dev/rg-forge~ are
 
-- ~c-capnproto~ and ~capnp-janet~, the C / Janet runtimes I actually ship
+- ~c-capnproto~ and ~capnp-janet~, the C and Janet runtimes I ship
 - the ~*-musl-static~ variants, Zig-built archives under
   ~$PREFIX/musl-static/<name>/~ so they do not collide with host shared libs
 - a ~vesin~ recipe when I need one that is not [[https://github.com/conda-forge/python-vesin-feedstock][python-vesin]]
 
-CI is a Nickel file that writes ~.github/workflows/build.yml~. linux-64,
-osx-64, osx-arm64, linux-aarch64. win-64 is still commented out; that is the
-same ~windows-latest~ / VS 18 mess as in [[Windows Compatibility and Scientific Computing][the Windows post]].
-One broken recipe is ~continue-on-error~ so a bad ~ira~ build does not
-block uploading ~c-capnproto~.
+I use Nickel to write ~.github/workflows/build.yml~. The runners cover
+~linux-64~, ~osx-64~, ~osx-arm64~ and ~linux-aarch64~. I have left
+~win-64~ commented out on account of the ~windows-latest~ and VS 18
+mess in [[Windows Compatibility and Scientific Computing][the Windows post]]. I set ~continue-on-error~ for an individual
+recipe so that a failed build of ~ira~ needn't hold up ~c-capnproto~.
 
 ** Caveats
-A personal forge is not a feedstock.
 
-- There is no bot. Compiler pins drift. I keep ~conda_build_config.yaml~ by
-  hand and I am the one who notices when ~conda-forge~ moved.
-- Split builds are worse than Azure. The matrix is whatever GitHub runners I
-  listed, not the full forge.
-- ~nushell~ was a bad fit for the build scripts. It would not pick up the
-  ~pixi~ Python without a native file. The recipes that matter use ~build.sh~.
-- prefix.dev can host a private channel. I do not put secrets in the public
-  one. Auth stays in ~pixi auth~ / the CI secret, not in the recipe.
+I have to notice changes to the compiler pins on ~conda-forge~ and edit
+~conda_build_config.yaml~ myself. There is no bot to do it for me. I also
+miss the split builds on Azure, particularly for platforms for which I
+haven't got a runner.
 
-The destination is still ~conda-forge~: official source, one package per
-staged-recipes PR, feedstock PRs from a fork. The forge is how I find out the
-recipe works before I ask someone else to review it.
+Somewhat to my annoyance ~nushell~ wouldn't pick up the ~pixi~ Python
+without a native file. I use ~build.sh~ for those recipes. For the upload
+I keep the credentials in ~pixi auth~ or a CI secret. The recipes are
+public, though prefix.dev also hosts private channels.
 
 ** Conclusions
-When the feedstock exists, I delete the forge recipe and point ~pixi~ at
-~conda-forge~.
+
+For ~staged-recipes~ I still use the official sources and send one
+package per pull request. Changes to an existing feedstock go in from
+a fork. The nice bit about the July command above is that somebody
+other than me got to try the package while the recipe was in review.
 
 * DRAFT Easier ~TeX~ preambles with two-phase ~org~ exports
 e.g. as done for my CV
@@ -23204,7 +23172,7 @@ languages instead of shells[fn:: At any rate, I do relish not having to transfor
 CLOSED: [2026-02-16 Sun 11:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: windows-compat-sci-cpp
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true
@@ -23213,16 +23181,16 @@ CLOSED: [2026-02-16 Sun 11:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/flang-msvc-capnp.png")
 :END:
 #+BEGIN_QUOTE
-Notes on cross-platform portability for scientific codes with legacy components.
+I called a file ~aux.py~. Three years later I called another one
+~CON.cpp~.
 #+END_QUOTE
 ** Background
-Most computational chemistry codes are developed on Linux. macOS shows up in CI
-matrices or in workshops, a [[https://github.com/conda-forge/eon-feedstock][conda-forge feedstock]] might cover the major
-platforms, but Windows tends to be tested last and debugged reluctantly [fn::
-which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive]. This is simply a
-consequence of the platforms available in most research groups and the
-priorities of the people writing the code [fn:: I haven't had a windows machine
-in over a decade and a half].
+I haven't had a Windows machine in over a decade and a half. This
+is rather inconvenient when somebody tries to install a package I
+maintain on one. Most of the computational chemistry I come across
+is done on Linux. I run into macOS at workshops and both turn up in CI.
+It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows
+[fn:: Which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive.].
 
 I have been maintaining [[https://eondocs.org][eOn]] [fn:whatiseon] for a while now, through a GPR-dimer
 implementation [@goswamiEfficientImplementationGaussian2025b], an on-the-go
@@ -23240,11 +23208,10 @@ Windows-specific failure modes. Each has cost at least one CI cycle and
 occasionally an afternoon.
 
 ** Reserved Filenames
-Windows inherits from DOS a set of [[https://stackoverflow.com/questions/1976007/what-characters-are-forbidden-in-windows-and-linux-directory-names][reserved device names]] that cannot be used as
-filenames, regardless of extension: ~CON~, ~PRN~, ~AUX~, ~NUL~, ~COM1~ through
-~COM9~, ~LPT1~ through ~LPT9~. Case-insensitive, naturally. The [[https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file][Microsoft
-documentation]] is thorough, but in practice most people discover these
-constraints from a CI failure rather than from reading the docs.
+The DOS [[https://stackoverflow.com/questions/1976007/what-characters-are-forbidden-in-windows-and-linux-directory-names][device names]] include ~CON~, ~PRN~, ~AUX~, ~NUL~, ~COM1~
+through ~COM9~ and ~LPT1~ through ~LPT9~. The unfortunate bit for me is
+in the [[https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file][Microsoft documentation]]. Changing case or appending an extension
+doesn't help.
 *** ~aux.py~ in ~asv_runner~ (2023)
 When writing [[https://github.com/airspeed-velocity/asv_runner][asv_runner]], the runner component for the ~asv~ benchmarking tool, I
 had a perfectly reasonable file called ~asv_runner/aux.py~ for auxiliary
@@ -23265,9 +23232,9 @@ Three years later, while adding ~.con~ file support to [[https://github.com/chem
 implementation files ~CON.hpp~ and ~CON.cpp~ after the format they
 implement [fn:confmt]. ~CON~ is of course also a reserved device name.
 
-The files were renamed to ~_CON.hpp~ and ~_CON.cpp~. The list of reserved names
-is short enough to memorize, but apparently long enough to forget between
-projects. The divergence in kernel handling is shown in Figure [[fig:win-filename-clash]].
+I renamed the files to ~_CON.hpp~ and ~_CON.cpp~. Apparently three
+years is quite enough time for me to forget the list in
+Figure [[fig:win-filename-clash]].
 #+BEGIN_SRC dot :file ./images/dot/win-filename-clash.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph FilenameClash {
 rankdir=TB;
@@ -23322,10 +23289,11 @@ check_win -> block_win [label="Match Found"];
 [[file:./images/dot/win-filename-clash.png]]
 
 ** Stack Sizes and Legacy Fortran
-The default stack size on Linux is typically 8 MB (~ulimit -s~). On Windows, it
-is 1 MB. This is rarely a problem for modern C++ since ~Eigen::MatrixXd~ and
-friends allocate on the heap, but it matters enormously for legacy Fortran,
-where local arrays live on the stack by default.
+I generally get 8192 from ~ulimit -s~ on Linux, i.e. 8 MB. The
+[[https://learn.microsoft.com/en-us/cpp/build/reference/stack-stack-allocations][default stack reserve]] for an executable linked with MSVC is 1 MB.
+I seldom have to think about this with ~Eigen::MatrixXd~, since the
+entries live on the heap. Where a compiler puts the local arrays in
+an old Fortran routine is rather more interesting.
 *** The GAGAFE Subroutine
 The eOn code includes Embedded Atom Model potentials implemented in Fortran 77.
 The core routine is called ~GAGAFE~, and I rather enjoy knowing where the name
@@ -23345,12 +23313,9 @@ in the F77 code I wrote when I moved to Seattle in 1988.
 -- [[https://hj.hi.is/indexE.html][Hannes Jónsson]] (private communication)
 #+END_QUOTE
 
-There is something appealing about a subroutine name with a provenance older
-than most of its users. The code has been running continuously for over four
-decades, and it still works.. except on Windows, where the local arrays blow
-the stack.
-
-The subroutine declares arrays dimensioned with compile-time constants:
+I particularly like the fact that the name goes back to a PDP-11.
+Have a look at the dimensions in the version I was trying to run
+on Windows.
 
 #+begin_src fortran
 c parameters.cmn
@@ -23361,10 +23326,11 @@ c gagafeDblexp.f
       DIMENSION RA1(MAXCOO), RA2(MAXCOO), FA1(MAXCOO), FA2(MAXCOO)
 #+end_src
 
-~phi~ and ~phivirst~ alone consume around 3 MB. Including the remaining arrays,
-the total stack footprint is roughly around 3.6 MB which is well beyond the 1 MB
-Windows default.  The client crashes on entry to the potential routine with exit
-code ~3221225725~ (decimal), which is ~0xC00000FD~: ~STATUS_STACK_OVERFLOW~ (see Figure [[fig:win-stack-overflow]]).
+At eight bytes per entry I have already asked for 3,200,000 bytes
+between ~phi~ and ~phivirst~. With the other arrays I get about 3.6 MB
+on the stack in this build. The client dies on entry to the routine.
+Converting the exit code ~3221225725~ to hexadecimal gives
+~0xC00000FD~, or ~STATUS_STACK_OVERFLOW~ (Figure [[fig:win-stack-overflow]]).
 
 #+BEGIN_SRC dot :file ./images/dot/win-stack-overflow.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph StackSize {
@@ -23403,7 +23369,7 @@ arrays -> win_stack [label="Overflows\n(0xC00000FD)", color="#e53935", penwidth=
 #+RESULTS[ceaf77ad1ee100d26d9f20f64e8a429548fba336]:
 #+NAME: fig:win-stack-overflow
 #+LABEL: fig:win-stack-overflow
-#+CAPTION: GAGAFE's 3.6 MB stack arrays fit Linux's 8 MB default and overflow Windows' 1 MB default.
+#+CAPTION: In this build the local arrays in GAGAFE take about 3.6 MB. They fit on an 8 MB stack and overflow a 1 MB stack.
 [[file:./images/dot/win-stack-overflow.png]]
 
 *** The Fix
@@ -23419,21 +23385,18 @@ if is_windows
 endif
 #+end_src
 
-The alternative is refactoring the Fortran to use ~ALLOCATABLE~ arrays or
-~COMMON~ blocks. For code with this kind of lineage, the linker flag is less
-invasive. More on working with inherited Fortran in general can be found in an
-[[Handling Legacy Fortran Code][earlier post]].
+I could have rewritten the Fortran using ~ALLOCATABLE~ arrays or
+~COMMON~ blocks. For once I could leave [[Handling Legacy Fortran Code][the Fortran]] alone and change
+a linker flag.
 ** Stdout Redirection and ~spdlog~
-The ~spdlog~ logging library provides ~stdout_color_sink_mt~, which uses ANSI
-escape codes on Linux and ~WriteConsole~ on Windows for colored output. The
-catch: ~WriteConsole~ [[https://github.com/gabime/spdlog/issues/1147][only works]] when the output handle is an actual
-console [fn:writeconsole]. When a parent process redirects stdout to a file
-as the eOn Python server does for every client job, ~WriteConsole~ fails
-silently.
+The eOn Python server redirects the standard output of each client
+to a file. With ~stdout_color_sink_mt~ I got an empty file on Windows.
+There was nothing on stderr either.
 
-The symptom is that the client produces no stdout whatsoever. stderr is empty.
-The exit code may or may not be informative depending on what else breaks
-downstream. The fix is to select the non-color sink:
+On Linux ~spdlog~ used ANSI escape sequences for the colours. On
+Windows it called ~WriteConsole~, which [[https://github.com/gabime/spdlog/issues/1147][expects a console handle]]
+[fn:writeconsole]. I had given it a file. I could get my output back
+by giving up the colours.
 
 #+begin_src cpp
 #ifdef _WIN32
@@ -23445,8 +23408,8 @@ downstream. The fix is to select the non-color sink:
 #endif
 #+end_src
 
-This took longer to diagnose than it should have, mostly because "no output"
-does not immediately suggest "color codes", a mechanism detailed in Figure [[fig:spdlog-sink-flow]].
+It took me a while to suspect the choice of colour in a log file I
+couldn't read (Figure [[fig:spdlog-sink-flow]]).
 
 #+BEGIN_SRC dot :file ./images/dot/spdlog-sink-flow.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph SpdlogSink {
@@ -23498,10 +23461,12 @@ std_io -> success [label="Works on Files"];
 #+CAPTION: ~spdlog~'s Windows color sink calls ~WriteConsole~, which drops the line when stdout is a file.
 [[file:./images/dot/spdlog-sink-flow.png]]
 
-This has *been fixed* in recent versions of ~spdlog~, and was likely simply masking errors from the ~gagafe~ issue.
+More recent versions of ~spdlog~ have fixed this. In my case I suspect
+it was hiding the error from ~GAGAFE~.
 
 *** Quill macros and MSVC constexpr
-~spdlog~ left. [[https://github.com/odygrd/quill][Quill]] arrived with [[https://github.com/conda-forge/eon-feedstock/pull/24][eon-feedstock v2.12]] / eOn [[https://github.com/TheochemUI/eOn/pull/327][#327]]. The convenience wrappers were:
+We switched to [[https://github.com/odygrd/quill][Quill]] in eOn [[https://github.com/TheochemUI/eOn/pull/327][#327]] ([[https://github.com/conda-forge/eon-feedstock/pull/24][eon-feedstock v2.12]]). I had the
+following convenience macros.
 
 #+begin_src c
 #define EONC_LOG_INFO(...) LOG_INFO(eonc::log::get(), __VA_ARGS__)
@@ -23511,24 +23476,20 @@ That expands into a ~static constexpr MacroMetadata~ initializer. The logger
 argument is only used at runtime. MSVC still tries to evaluate
 ~eonc::log::get()~ as part of the constexpr scope and dies with ~C2440~ /
 "a non-constant (sub-)expression was encountered" [fn:quillmsvc]. GCC and
-Clang ignore the unused argument. The fix is a logger variable, not a
-function call in the macro argument list. Fourteen files.
-
-Same class as ~interface~: MSVC is stricter about a rule the other compilers
-treat as a suggestion.
+Clang ignore the unused argument. I ended up assigning the result of
+~eonc::log::get()~ to a variable and passing that to the macro. So
+much for the convenience of having the call in fourteen files.
 
 ** The MinGW/MSVC ABI Boundary
-On conda-forge, Fortran libraries are built with MinGW (~m2w64~) because there
-is no MSVC Fortran compiler. The entire grimme-lab stack (~xtb~, ~tblite~, ~dftd4~,
-~mctc-lib~) uses MinGW consistently, so internally there is no mismatch. The
-problem appears when a C++ project built with MSVC needs to link against one of
-these libraries.
+The builds of ~xtb~, ~tblite~, ~dftd4~ and ~mctc-lib~ I was using
+from conda-forge were all built with MinGW (~m2w64~). My C++ client
+was built with MSVC.
 
 This surfaced while enabling Windows builds for the [[https://eondocs.org/releases/v2.10.0/release-notes#v2-10-0-2026-02-15][eOn v2.10.0]] conda-forge
 [[https://github.com/conda-forge/eon-feedstock/pull/18][feedstock]]. eOn links against ~libxtb~ for the tight-binding potential, and
 against ~libtorch~ and ~libmetatensor~ for machine learning potentials. The
-latter two come from the MSVC ecosystem. There is no world in which everything
-uses the same compiler [fn:: wake me when we have the one true universal compiler..].
+latter two were built with MSVC [fn:: Wake me when we have the one
+true universal compiler..].
 *** The Import Library Problem
 MinGW produces ~libxtb.dll.a~ (a GNU-style import library). MSVC's linker does
 not understand this format; it expects ~xtb.lib~. The xtb conda package does not
@@ -23629,18 +23590,16 @@ foreach(lib c10 torch torch_cpu torch_global_deps)
 endforeach()
 #+end_src
 
-The CMake version silently skips missing libraries. The meson version treats
-every entry as mandatory. The fix is to add ~required: false~ and check
-~.found()~, which is the meson equivalent of the CMake pattern [fn:mesonreqfalse].
+For an optional library I can do the same in ~meson~ by passing
+~required: false~ and checking ~.found()~ [fn:mesonreqfalse].
 
 The names themselves also fail to match. conda-forge ~libmetatensor~ ships
 ~Library/lib/metatensor.dll.lib~. eOn's Windows ~find_library~ fallback looks
 for ~libmetatensor~ / ~metatensor.lib~. Neither exists. The [[https://github.com/conda-forge/eon-feedstock][feedstock]]
-~build.bat~ copies the DLL import lib under both names before meson setup, and
-does the same ~lib~-prefix dance for ~metatensor_torch~ and
-~metatomic_torch~. That is a packaging alias, not a meson bug. Teach
-~find_library~ both bare and ~lib~-prefixed candidates, or stop relying on
-filename luck when pkg-config is present.
+~build.bat~ copies the import library under both names before
+~meson setup~. I had to do much the same thing for ~metatensor_torch~
+and ~metatomic_torch~. I would much rather ask ~pkg-config~ where the
+library is when I have the option.
 
 ** Cap'n Proto Code Generation and MSVC
 Adding [[https://capnproto.org/][Cap'n Proto]] RPC support to the [[https://github.com/conda-forge/eon-feedstock/pull/23][v2.11.1 feedstock]] exposed three
@@ -23662,9 +23621,8 @@ capnp compile -oc++:outdir --src-prefix=srcdir schema.capnp
 capnpc -o c++:outdir --src-prefix=srcdir schema.capnp
 #+end_src
 
-This is not documented as a platform difference in the Cap'n Proto docs. The
-~capnp compile~ interface is the stable one; ~capnpc~ appears to be a
-convenience wrapper with inconsistent flag parsing across platforms.
+I couldn't find this difference in the Cap'n Proto documentation. I
+could use ~capnp compile~ on both machines.
 
 *** The ~.c++~ File Extension
 ~capnp compile -oc++~ generates ~Potentials.capnp.c++~ and ~Potentials.capnp.h~.
@@ -23764,11 +23722,9 @@ digraph CapnpWs2 {
 [[file:./images/dot/capnp-ws2-chain.png]]
 
 *** ~interface~ is a Windows macro
-The Cap'n Proto work did not end with code generation. On recent eOn
-feedstock bumps (through [[https://github.com/conda-forge/eon-feedstock][v2.16]]), MSVC builds that include Cap'n Proto RPC
-headers fail with a cascade of template errors that mention
-~IPrintDialogServices~ and other COM symbols. Cap'n Proto's types are fine;
-~windows.h~ is not.
+One of the more puzzling things about building the [[https://github.com/conda-forge/eon-feedstock][v2.16 feedstock]]
+was finding ~IPrintDialogServices~ in the middle of an MSVC diagnostic.
+I have fairly little use for a print dialog in an RPC server.
 
 Win32 headers define ~interface~ as a macro (legacy COM sugar). Cap'n Proto
 templates use ~interface~ as a C++ identifier. The preprocessor rewrites the
@@ -23895,13 +23851,12 @@ digraph FlangMsvcCapnp {
 [[file:./images/dot/flang-msvc-capnp.png]]
 
 *** ~LNK2005~: two Fortran files, one ~potinit_~
-v2.14.0 statically linked aluminum and CuH2 into ~eonclient~. Both defined
-~potinit_~. MSVC reports ~LNK2005~. Linux ~ld~ is happier to pick one. The
-feedstock renamed the CuH2 initializer for [[https://github.com/conda-forge/eon-feedstock/issues/15][issue 15]]; v2.15 moved those
-pots behind ~dlopen~ and the patch went away.
 
-Same lesson as ~ws2_32~: the Windows linker is literal. Duplicate symbols
-are not a suggestion.
+In v2.14.0 I had linked the aluminium and CuH2 potentials statically
+into ~eonclient~. Each provided a ~potinit_~. The link I had tried with
+~ld~ went through, but MSVC gave me a ~LNK2005~. For [[https://github.com/conda-forge/eon-feedstock/issues/15][issue 15]] the
+feedstock renamed the CuH2 initializer. In v2.15 we loaded the potentials
+with ~dlopen~ and I could drop the patch.
 
 *** Flang and ~BIND(C)~ by-value structs
 vesin's Fortran module called ~vesin_neighbors~, which takes ~VesinDevice~
@@ -23911,10 +23866,10 @@ and ~VesinOptions~ by value. LLVM Flang on ~x86_64-pc-windows-msvc~ aborts:
 not yet implemented: passing VALUE BIND(C) derived type for this target
 #+end_src
 
-That is ~Optimizer/CodeGen/Target.cpp:102~. No Fortran consumer of vesin
-builds there at all. ~rgpot~ added ~vesin_neighbors_byref~ (pointers in,
-forwarded by value) and rebound the Fortran module. Upstream candidate,
-same pile as the other vesin patches in eOn [[https://github.com/TheochemUI/eOn/pull/389][#389]].
+The diagnostic comes from ~Optimizer/CodeGen/Target.cpp:102~.
+I couldn't compile the Fortran interface to vesin on that target.
+In ~rgpot~, ~vesin_neighbors_byref~ takes pointers and makes the
+by-value call in C. The other vesin patches are in eOn [[https://github.com/TheochemUI/eOn/pull/389][#389]].
 
 *** Tests that include ~dlfcn.h~
 The metatomic ABI test opened the engine with POSIX ~dlfcn.h~. Linux and
@@ -23924,44 +23879,24 @@ The feedstock first skipped the file, then patched it, then upstream grew
 ~main~ and in the v3.0.0 / v3.1.0 tarballs, so the feedstock no longer
 carries the patch.
 
-That makes the *test* portable. The production loaders
-(~MetatomicEngineLoader~, ~XTBEngineLoader~) still ~#ifndef _WIN32~ and
-return ~nullptr~ on Windows. They do not call ~DynLib~. A green ABI test
-is not ~LoadLibrary~ of a metatomic or xtb engine.
-
-A unit test that only exists on POSIX is not a Windows test. It is a
-Linux test that pretends to be portable.
+What did I actually test? ~DynLib~ can open a library on Windows.
+In the versions above, ~MetatomicEngineLoader~ and ~XTBEngineLoader~
+still return ~nullptr~ on Windows. Neither calls ~DynLib~. To test
+whether eOn can load either engine I have to ask the client to use it.
 
 [fn:msvcext] MSVC [[https://learn.microsoft.com/en-us/cpp/build/reference/tc-tp-tc-tp-specify-source-file-type][recognizes]] ~.c~, ~.cpp~, ~.cxx~, and ~.cc~ by default. The ~/Tp~ flag can force a file to be treated as C++, but meson does not inject it for unknown extensions.
-[fn:staticwin] On Linux, shared libraries (~.so~) record their dependencies in ~DT_NEEDED~ entries, resolved at load time. Static libraries (~.a~) on both platforms are just archives of object files -- but the Linux linker pulls symbols transitively from shared deps while the Windows linker requires every static dependency to be listed explicitly.
+[fn:staticwin] For example, a Linux shared object can record its dependencies in ~DT_NEEDED~. In this build I got an archive of object files for ~kj-async~ and had to pass the Winsock library to the final link.
 
 ** Concluding Remarks
-Each failure mode here is shallow once named. Reserved filenames date to DOS.
-The 1 MB stack has been the Windows default for decades. The MinGW/MSVC split
-has been the conda-forge status quo for as long as Fortran packages have
-existed there. Cap'n Proto's code generation defaults (~capnpc~, ~.c++~
-extensions) target a GCC-like compiler stack, and Win32's ~interface~ and
-~far~ macros are older than Cap'n Proto itself. Mixing llvm-flang with MSVC
-link joins the same list: three compilers, one ~build.bat~, and linker errors
-that read as corruption (~LNK1107~), missing files (~LNK1104~), or duplicate
-Fortran names (~LNK2005~). Flang on that target still cannot lower a
-by-value ~BIND(C)~ derived type. MSVC constexpr will not swallow a function
-call that GCC treats as unused. They surface when CI runs on a platform the
-developer does not use daily, with messages ranging from cryptic
-(~0xC00000FD~) to absent (~WriteConsole~) to hard linker and preprocessor
-stops.
+I seem to have spent a disproportionate amount of time getting a
+few hundred lines of Fortran to compile on a machine I don't own.
+The flag I would have had the most trouble guessing from the output
+is still the one which turns off the colours.
 
-What to do: add Windows to the CI matrix early, including the tests that
-~#include <dlfcn.h>~; watch legacy Fortran where stack allocation is the
-default; treat "depends on library X" as distinct from "uses the compiler
-stack that built library X". When static libraries from conda-forge land on
-Windows, check for system libraries that shared builds would pull
-automatically, and check the import-lib *filename* (~metatensor.dll.lib~ is
-not ~metatensor.lib~). When Fortran and C++ share a feedstock activation,
-pin the archiver and runtime ~LIBPATH~ to the linker that produces the
-binary. Keep a short list of DOS device names and Win32 macros that collide
-with C++ identifiers within reach. Do not put ~foo()~ in a macro argument
-that expands next to ~static constexpr~.
+For eOn I would like the Windows job to install the package and run
+a calculation through the Python server. That would have exercised
+the stack in ~GAGAFE~ and the redirection of stdout in one go. I
+would still have had to think of calling a file ~CON.cpp~.
 
 ** Reading list
 The five ~eOn~ and metatensor/metatomic references cited above (GPR-dimer,
@@ -23981,7 +23916,7 @@ in [[https://ookcite.turtletech.us/shared/R27l38fDpUKv][this shared bibliography
 CLOSED: [2026-03-23 Mon 01:31]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-allocatable-members
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -24002,19 +23937,17 @@ useful to me.
 For the ~f2py~ bits I am using my NumPy fork (the
 [[https://github.com/HaoZeke/numpy/tree/post/f2py-allocatable-members-202612][post/f2py-allocatable-members-202612]] tag).
 
-Allocatable components have been part of Fortran since 2003 (F2018
-7.5.4.1 and 7.5.4.2)[fn:f18part6], and they are everywhere in scientific code. A molecular
-dynamics trajectory stores positions as an allocatable 2D array. A finite
-element mesh stores connectivity the same way.
-
-The question is how to get these arrays into and out of Python without
-scrambling the data. As with the opaque pointer post, we will build each layer
-by hand first, then show how ~f2py~ automates the whole thing.
+Fortran 2003 gave us allocatable components (F2018 7.5.4.1 and
+7.5.4.2)[fn:f18part6]. I can put the coordinates of a trajectory in a
+two-dimensional array, much as I would the connectivity of a finite element
+mesh. Now the number of frames may be the least of my worries. Giving Python
+the right number of rows and columns still leaves ample opportunity to get
+the coordinates of the wrong atom.
 
 ** The Fortran type
 
-Let's start with something small. ~DataVec~ holds a tag and a dynamically-sized
-array:
+For the moment I can dispense with one of the subscripts. ~DataVec~ has
+an integer tag and an array of reals.
 
 #+name: data-source
 #+attr_html: :title datavec_mod.f90
@@ -24031,16 +23964,15 @@ module datavec_mod
 end module datavec_mod
 #+end_src
 
-Nothing fancy yet. The ~allocatable~ attribute means the array does not exist
-until someone allocates it, and the size can change at runtime. From Python we
-want ~None~ when unallocated, a NumPy array when allocated, and assignment to
-resize.
+What should ~d.values~ give me before I have allocated ~values~? I have
+settled on ~None~. Assigning a NumPy array to the property should take
+care of the allocation in Fortran.
 
 ** Manual Fortran wrappers
 
-Following the same pattern as the ~point~ wrappers from the opaque pointer post,
-we need ~bind(c)~ accessor functions for the allocatable member. Four operations,
-each mechanically derived from the type definition:
+For a ~point~ it sufficed to ask for ~x~. For ~values~ I would like to
+ask whether it is allocated, how many entries it has and where they are.
+The fourth routine sets the values.
 
 #+begin_export html
 <details>
@@ -24130,14 +24062,12 @@ end module datavec_wrappers
 </details>
 #+end_export
 
-There isn't much to say about these. They are mechanically derived from the
-type, same as the ~point~ wrappers. The pattern repeats for every member: take a
-~c_ptr~, call ~c_f_pointer~ to get a typed Fortran pointer, do the operation, return
-a C-friendly result. The one thing that is new compared to scalar members is
-~c_loc(obj%values)~. It is worth checking both ~allocated~ and ~size~ here[fn:f2008loc].
+As with ~point~, ~c_f_pointer~ gives me back a Fortran pointer to the
+object. Before taking ~c_loc(obj%values)~ I have to check both ~allocated~
+and ~size~[fn:f2008loc]. Allocating an array of size zero is quite legal.
 
-We can test these from a Fortran driver to make sure the wrappers work before we
-touch C:
+It feels a little odd to test a C interface from Fortran, but I have
+everything I need for the test at hand.
 
 #+name: data-fortran
 #+attr_html: :title test_wrappers.f90
@@ -24173,8 +24103,6 @@ $ ./test_wrappers
  Destroyed.
 #+end_src
 
-So far so good. The wrappers compile and the allocatable member starts
-unallocated.
 
 *** Testing from C
 
@@ -24270,22 +24198,17 @@ Destroyed.
 </details>
 #+end_export
 
-The full allocatable lifecycle works from C: create, set, read back, resize,
-deallocate, destroy. The Fortran side manages all the memory; the C side just
-passes pointers and sizes.
+The second call to the setter replaces the three numbers with ~10.0~
+and ~20.0~. I would be decidedly wary of hanging on to the address I got
+from the first call to ~datavec_values_data~. Fortran is free to reuse that
+storage.
 
 ** The C/Python layer
 
-Now we need to bridge this into Python. This is where allocatables differ from
-scalars. For a scalar ~get_x~ we just returned a ~double~. For an allocatable array
-we need to:
-
-1. Check allocation status
-2. Query the size
-3. Get the raw data pointer
-4. Build a NumPy array from it
-
-Here is the C getter for ~values~:
+For ~get_x~ I could return a ~double~ and be done with it. Here I make
+a copy of the numbers while the address is still good. The NumPy array
+then has a lifetime of its own. I have also lumped the zero length case
+in with the unallocated one in this getter.
 
 #+begin_src c
 #include <Python.h>
@@ -24336,8 +24259,8 @@ PyDataVec_get_values(PyObject *selfobj, void *closure)
 }
 #+end_src
 
-The setter is the reverse: extract the NumPy array's data pointer and size, pass
-them to the Fortran setter:
+For assignment I pass the address and size of the NumPy array to
+~datavec_values_set~.
 
 #+begin_src c
 static int
@@ -24403,19 +24326,18 @@ d.values = None   # deallocates the Fortran array
 print(d.values)   # None
 #+end_src
 
-Assigning ~None~ deallocates. Assigning an array of a different size reallocates.
-The user never sees ~c_ptr~ or ~c_f_pointer~.
+I haven't specified a size anywhere in the Python code. It goes from
+three to four on the second assignment and ~d.values = None~ deallocates
+the array in Fortran.
 
 ** f2py automation
 
-Everything above (the Fortran wrappers, the C getter/setter, the PyCapsule
-boilerplate) is what ~f2py~ generates automatically from the original
-~datavec_mod.f90~. No manual C code, no ~datavec_wrappers~ module. The generated
-output matches the pattern shown above, with one extra refinement: it also
-generates ~_ndim~ and ~_shape~ accessors for N-D generalization.
-
-The generated Fortran wrapper names follow the convention
-~f2py_get_<type>_<member>_<accessor>~. For our ~DataVec~, that is:
+I am quite happy to stop writing getters at this point. Given
+~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
+the C accessors and the code for the capsule. It does rather more than I
+did for ~values~, since it also needs to deal with arrays of higher rank.
+Looking for ~f2py_get_<type>_<member>_<accessor>~ in the generated Fortran
+turns up the following routines for ~DataVec~, along with the setter.
 
 - ~f2py_get_datavec_values_allocated~
 - ~f2py_get_datavec_values_ndim~
@@ -24423,21 +24345,19 @@ The generated Fortran wrapper names follow the convention
 - ~f2py_get_datavec_values_data~
 - ~f2py_set_datavec_values~
 
-Plus ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~, and
-~f2py_set_datavec_tag~, for a total of nine generated Fortran ~bind(c)~
-functions from one type with one allocatable member. One command:
+Add ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~
+and ~f2py_set_datavec_tag~ and we are up to nine ~bind(c)~ procedures for
+one little type. To get the extension used above I ran
 
 #+begin_src sh
 python -m numpy.f2py -c datavec_mod.f90 -m datavec --backend meson
 #+end_src
 
-And the Python usage is identical to what we showed with the manual wrappers
-above.
 
 ** 2D and higher-rank allocatables
 
-The 1D case generalizes to arbitrary rank. The interesting part is the memory
-layout.
+It is quite difficult to get the order of the subscripts wrong when
+there is only one.
 
 *** The column-major problem
 
@@ -24445,9 +24365,12 @@ Fortran stores multi-dimensional arrays in column-major order (F2018 9.5.3.2).
 The leftmost subscript varies fastest. A $3 \times 4$ array in memory reads
 ~(1,1), (2,1), (3,1), (1,2), (2,2), ...~ with columns contiguous.
 
-NumPy defaults to row-major. If we ~memcpy~ the raw Fortran data into a
-row-major NumPy array, the shape and the data layout disagree. A square array makes this look like a transpose. I spent longer than I would like to admit tracking this down in an
-early prototype[fn:rowcol] Fill a 2 by 3 array by rows with the numbers from 1 to 6. A straight copy from Fortran into a C-order array of the same shape gives ~[1, 4, 2]~ for the first row. Both shapes are still ~(2, 3)~.
+NumPy defaults to row-major order. I spent longer than I would like to
+admit tracking down what looked like a transpose[fn:rowcol]. It helps to
+use a rectangular array. Fill a 2 by 3 array by rows with the numbers from
+1 to 6. In Fortran the first three numbers in memory are ~1, 4, 2~.
+A ~memcpy~ into a C-order array of the same shape gives me precisely
+those three numbers in the first row. Both shapes are still ~(2, 3)~.
 
 For the C getter, allocate the NumPy array in Fortran order.
 
@@ -24475,8 +24398,7 @@ PyObject *arr = PyArray_FROM_OTF(value, npy_enum,
                                   NPY_ARRAY_F_CONTIGUOUS);
 #+end_src
 
-This ensures the data arrives in column-major order regardless of what the user
-passed in. NumPy handles the reordering transparently.
+NumPy makes a copy here if the argument needs rearranging.
 
 *** A 2D example
 
@@ -24583,13 +24505,13 @@ component]], for which the target may belong to someone else altogether.
 
 [fn:f18part6] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:f2008loc] F2018 18.2.3.6 requires a pointer or target. Here ~obj~ points at the object whose allocatable component we take the address of (8.5.17). An array argument must also be contiguous and have nonzero size. An allocated array can have size zero.
-[fn:rowcol] The symptom: a $3 \times 4$ matrix comes back as a $4 \times 3$ matrix with the values interleaved in a confusing pattern. The cause: ~memcpy~ into a C-order array. The lesson: always check ~np.isfortran()~ on the result.
+[fn:rowcol] For a square array the result of that copy looks just like the transpose. Try ~np.isfortran()~ on the two-dimensional result as well as comparing the entries.
 [fn:boilerplate] The full PyCapsule lifecycle (destructor, tp_new, tp_init, tp_dealloc, tp_getset registration) follows the exact pattern from [[Types from Fortran to Python via Opaque Pointers][the opaque pointer post]]. The only difference is that allocatable getters return NumPy arrays instead of Python floats.
 * DONE Pointer Members and Deferred-Length Strings :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2026-03-27 Fri 18:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-pointers-and-strings
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -24649,9 +24571,10 @@ contains
 end module
 #+end_src
 
-The ~=> null()~ default initialization means the pointer starts disassociated
-rather than undefined. This is good practice and required a crackfortran fix
-[fn:: more on that below].
+With ~=> null()~ I can ask whether ~view~ is associated as soon as I
+create a ~DataView~. Without that initialization its association status
+would be undefined. Unfortunately ~crackfortran~ found an extra member
+in this declaration[fn:: More on that below.].
 
 *** How pointers differ from allocatables
 
@@ -24659,10 +24582,9 @@ In this case the module owns ~shared_data~. We could just as well have
 allocated a target through a pointer. Either way ~nullify~ breaks the
 association. It does nothing to release the target.
 
-This drives the wrapping strategy: allocatable members get both getters and
-setters. Pointer members get only a getter. A setter would require managing
-pointer association and target lifetimes across the Fortran/C boundary, and
-getting it wrong produces dangling pointers with no runtime check[fn:dangling].
+I have left the setter out of the Python type. Suppose I associated
+~view~ with the data of a temporary NumPy array. What would keep the array
+alive once the call returned?[fn:dangling]
 
 *** Manual Fortran wrappers
 
@@ -24748,9 +24670,9 @@ end module
 </details>
 #+end_export
 
-Compare with the allocatable wrappers from the previous post. The structure is
-identical: take a ~c_ptr~, call ~c_f_pointer~, do the operation. The only
-difference is ~associated()~ instead of ~allocated()~, and there is no setter.
+~attach_view~ and ~detach_view~ are ordinary Fortran procedures. The
+~bind(c)~ wrappers recover the object with ~c_f_pointer~ before calling
+them.
 
 *** Testing from C
 
@@ -24830,9 +24752,9 @@ After detach - Associated: 0
 Destroyed.
 #+end_src
 
-The pointer starts disassociated (~=> null()~), gets associated via
-~attach_view~, reads back the shared data, and gets nullified via
-~detach_view~. The C side never owns the data.
+The two zeroes in the output refer to ~view~. The five numbers in
+~shared_data~ survive both ~detach_view~ and the destruction of the
+~DataView~.
 
 *** The C/Python getter (read-only)
 
@@ -24879,10 +24801,6 @@ PyDataView_set_view(PyObject *selfobj, PyObject *value,
 }
 #+end_src
 
-This is a deliberate choice. Pointer assignment from C into a Fortran derived
-type would require the C side to provide a valid ~TARGET~ variable with the right
-lifetime. Getting this wrong produces dangling pointers, and Fortran gives no
-runtime check for that.
 
 ** The ~=> null()~ crackfortran fix
 
@@ -25174,11 +25092,9 @@ interface loses the distinction between ~""~ and ~None~.
 
 ** f2py automation
 
-Both pointer members and deferred-length characters are handled by the same
-~f2py~ pipeline. For pointer members, the generated code uses ~associated()~
-instead of ~allocated()~ and omits the setter. For deferred-length characters,
-it generates the same pattern of ~_allocated~, ~_len~, ~_get~ and ~_set~ shown
-above.
+Looking through the generated code, I get a getter for ~view~ which
+checks ~associated()~ and no setter. For ~label~ I get all four routines,
+~_allocated~, ~_len~, ~_get~ and ~_set~.
 
 Save the original modules in ~pointer_member_mod.f90~ and
 ~deferred_char_mod.f90~. Compile each in the same directory.
@@ -25221,7 +25137,7 @@ I rather like having both operations spelt out when looking at what
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25254,9 +25170,8 @@ F2018 7.5.6.2[fn:f18part8] gives the order. For our scalar object,
 3. If the entity's parent type is finalizable, finalize the parent component.
 
 F2018 7.5.6.3 paragraph 2 says that ~DEALLOCATE~ on a finalizable entity
-triggers finalization. The opaque pointer destructor already calls
-~deallocate~, so finalization happens with no extra work at the wrapper
-level.
+triggers finalization. This happens to be precisely what I put in the
+destructor for the opaque pointer.
 
 *** The Fortran type
 
@@ -25292,8 +25207,8 @@ end module
 
 *** Manual Fortran wrappers
 
-The wrappers are the same create/destroy pattern. The important thing is the
-destructor:
+The temptation here is to add a call to ~tracked_finalize~ in the
+destructor. Have a look at ~tracked_destroy~.
 
 #+name: final-wrapper
 #+attr_html: :title tracked_wrappers.f90
@@ -25330,10 +25245,9 @@ contains
 end module
 #+end_src
 
-No code calls ~tracked_finalize~ directly. The ~deallocate(obj)~ in the
-destructor is enough. Since ~Tracked~ declares a ~FINAL~ subroutine, the
-Fortran runtime calls ~tracked_finalize~ before releasing the memory. The
-standard does the work.
+~deallocate(obj)~ causes Fortran to call ~tracked_finalize~ before it
+releases the storage. An explicit call would leave me counting the same
+object twice.
 
 *** Testing from C
 
@@ -25383,7 +25297,8 @@ After destroying t2: 2
 </details>
 #+end_export
 
-Each ~destroy~ triggers one finalization. No cleanup code needed on the C side.
+So far I have destroyed two objects and counted two calls. What if I
+give the same object two names in Python?
 
 *** The C/Python chain
 
@@ -25420,18 +25335,18 @@ this as a portable way of deciding /when/ to close a file.
 
 ~crackfortran~ never sees ~final :: tracked_finalize~ because it does not parse
 the type-level ~CONTAINS~ block. A separate scanner
-(~_scan_final_subroutines~) reads the source file and extracts the names. The
-scanned names serve one purpose: excluding final subroutines from routine
-wrapping, since calling a finalizer explicitly from Python makes no sense.
+(~_scan_final_subroutines~) reads the source file and extracts the names.
+I use that list to keep the finalizers out of the Python module. Otherwise
+I could call ~tracked_finalize~ myself and get the extra count after all.
 
 ** Generic type-bound procedures
 
 *** What generics do
 
-A generic TBP (F2018 7.5.5, R751) maps one name to a list of specific
-bindings via ~GENERIC :: generic-spec => binding-name-list~. The compiler
-picks which binding to call from the argument types. Compile-time dispatch,
-not runtime polymorphism.
+A generic type-bound procedure (F2018 7.5.5, R751) lets me give several
+specific bindings the same name with
+~GENERIC :: generic-spec => binding-name-list~. In a Fortran call the
+compiler can tell which one I mean from the arguments.
 
 *** Two ways of scaling a number
 
@@ -25464,9 +25379,9 @@ end module
 
 *** Manual wrappers
 
-Each specific binding gets its own ~bind(c)~ wrapper. The generic name gets
-no wrapper: generic dispatch happens at compile time, and the C boundary
-sits downstream of that[fn:pydispatch].
+I can call ~scale_int~ and ~scale_real~ from C by giving each a
+~bind(c)~ wrapper. That still leaves me to decide what a Python call to
+~scale~ should do[fn:pydispatch].
 
 #+begin_export html
 <details>
@@ -25590,7 +25505,8 @@ Destroyed.
 </details>
 #+end_export
 
-Both specific bindings (~scale_int~, ~scale_real~) work correctly from C.
+In C I had to pick ~scale_int~ for the factor of three and ~scale_real~
+to halve the result.
 
 *** Which specific?
 
@@ -25643,7 +25559,7 @@ The [[Parameterized Types and MSVC Complex Portability][kind of a component]] co
 CLOSED: [2026-08-16 Sun 15:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-parameterized-types
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25684,16 +25600,11 @@ is 4. These are the two values in the example. In general a kind number
 is a processor dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
-I ran into four problems getting this to work with ~f2py~. In the
-process of sorting these out I also had occasion to look at complex
-numbers on Windows, which I will get to in a bit.
+** How many getters do I need?
 
-** Manual wrappers: the multi-kind problem
-
-Before looking at f2py's pipeline, consider what we would write by hand. A
-~RealVec(8)~ has ~real(8)~ members (C ~double~). A ~RealVec(4)~ has ~real(4)~
-members (C ~float~). These are different C types, so we need separate wrapper
-sets for each KIND value:
+Consider the return type of a C function which gets ~x~ for me. With
+~RealVec(8)~ I need a ~double~, and with ~RealVec(4)~ I need a ~float~.
+I have written out both sets of wrappers below.
 
 #+begin_export html
 <details>
@@ -25835,7 +25746,7 @@ Count the number of functions I have written just to get at ~x~.
 For $K$ values of the kind parameter and $M$ components we can end
 up with $K \times M$ getters. I haven't even written the setters.
 
-** The pipeline, annotated
+** Where does ~k~ occur?
 
 There are two places to look for ~k~. One is the declaration of ~x~
 in the type. The other is the declaration of an argument in a routine
@@ -25874,7 +25785,7 @@ digraph pdt_pipeline {
 #+attr_html: :alt A missed selector can change the type, the precision or the default kind. The kind itself cannot be assigned to.
 [[file:images/f2py_pdt_pipeline_blog.png]]
 
-** Problem 1: bare type names in Fortran wrappers
+** The default kind
 
 I need to qualify this one. ~type(RealVec)~ is perfectly legal here
 (F2018 7.5.9, C792). I gave ~k~ a default. Write that in the wrapper for
@@ -25910,12 +25821,9 @@ type(realvec(8)), pointer :: obj
 allocate(obj)
 #+end_src
 
-So far so good. Where else have I specified the precision?
+** The arguments of ~set_realvec~
 
-** Problem 2: wrong types for routine arguments
-
-The second problem showed up in routine arguments, not type
-declarations. Consider a routine that takes a ~RealVec~:
+I was quite pleased with this until I tried passing a value to ~set_realvec~.
 
 #+begin_src f90
 subroutine set_realvec(v, vx, vy, vz, vlen)
@@ -25988,7 +25896,7 @@ double vx = 0;
 This is a separate declaration from that of ~v%x~. Getting the type
 of the component right tells me nothing about ~vx~.
 
-** Problem 3: type parameter exposed as Python attribute
+** Assigning to ~v.k~
 
 ~crackfortran~ puts ~k~ in the same dictionary as ~x~, ~y~, ~z~ and
 ~length~. It is tempting to generate five setters and be done with it.
@@ -26015,7 +25923,7 @@ v.k       # 8 here
 v.k = 4   # AttributeError
 #+end_src
 
-** Problem 4: crackfortran could not parse parameterized type arguments
+** A decimal point in a type declaration
 
 I had assumed that ~v~ in ~set_realvec~ was a derived type as far
 as the parser was concerned. Consider the full stop in ~0.0d0~.
@@ -26040,7 +25948,9 @@ to split the type name from its parameters.
 r'\s*\(\s*(?P<name>\w+)\s*(?P<params>\(.*\))?\s*\)'
 #+end_src
 
-With both fixes, crackfortran correctly produces ~typespec='type', typename='realvec'~ for parameterized type arguments. The ~_has_derived_type_args~ check then returns ~True~, which tells ~f90mod_rules~ to hand the routine off to ~derived_type_rules~ instead of the standard wrapping pipeline.
+For ~v~ I now get ~typespec='type', typename='realvec'~ from
+~crackfortran~. That is enough for ~_has_derived_type_args~ to return
+~True~. In ~f90mod_rules~ this sends ~set_realvec~ to ~derived_type_rules~.
 
 ** Compiler compatibility
 
@@ -26051,9 +25961,10 @@ assigns to a component. ~has_pdt_len_support~ tries the allocation and
 ~c_loc~ I use below. A compiler can quite reasonably accept the former
 and reject the latter.
 
-** Bonus: MSVC complex portability
+** Complex numbers with MSVC
 
-While working on the PDT pipeline, we also hit a cross-platform issue with complex-valued members. The generated C code used C11 complex types:
+There is a related problem with the C type of a complex component. Here
+is a bit of the C11 code we were generating.
 
 #+begin_src c
 // Before (GCC/Clang only):
@@ -26062,7 +25973,7 @@ z = re + im * _Complex_I;
 double real_part = creal(z);
 #+end_src
 
-MSVC does not support ~_Complex~. NumPy already has portable equivalents, so we switched to those:
+MSVC balks at ~_Complex~. Fortunately NumPy already has to deal with this.
 
 #+begin_src dot :exports none :file images/f2py_complex_portability_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph complex_port {
@@ -26111,9 +26022,14 @@ double real_part = npy_creal(z);
 
 ** Multi-kind specialization
 
-The fixes above handle a single KIND value (the default). But the whole point of parameterized types is to support multiple precisions. A ~type(RealVec(4))~ holds single-precision reals; a ~type(RealVec(8))~ holds double-precision reals. We need one Python class that handles both.
+Back to ~RealVec~. I can now get at ~x~ for the default ~k~. I still
+want to be able to make a ~RealVec(4)~ and a ~RealVec(8)~ in the same
+Python interpreter.
 
-We generate separate Fortran function sets per KIND value. Each set carries a suffix encoding the kind: ~f2py_create_realvec_k4~, ~f2py_get_realvec_k4_x~, ~f2py_create_realvec_k8~, ~f2py_get_realvec_k8_x~. On the Python side, a single type dispatches to the correct set at runtime.
+I ended up doing much the same thing as in the manual example. Search
+the generated code for ~f2py_create_realvec_k4~ and ~f2py_get_realvec_k4_x~.
+There is a second pair, ~f2py_create_realvec_k8~ and
+~f2py_get_realvec_k8_x~. On the Python end I have only one class.
 
 #+begin_src dot :exports none :file images/f2py_multikind_dispatch_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph multikind_dispatch {
@@ -26174,14 +26090,15 @@ typedef struct {
 #+end_src
 
 The capsule names are ~"f2py.realvec_k4"~ and ~"f2py.realvec_k8"~.
-A small subtlety here. The getter below asks the capsule for its own
-name. The test that selects the accessor is on ~self->kind_value~.
+The getter below asks the capsule for its own name. It uses
+~self->kind_value~ to choose the accessor.
 
 *** The k keyword argument
 
-When the Fortran type has a default KIND value (~integer, kind :: k = kind(0.0d0)~), the ~k~ argument is optional in the Python constructor. It defaults to the Fortran default (8 for double precision). When there is no default (~integer, kind :: k~ with no initializer), the constructor requires ~k~ and raises ~TypeError~ if you omit it.
-
-Either way, the constructed object exposes a read-only ~k~ property:
+I can leave ~k~ out of ~mod.realvec()~ since I wrote
+~integer, kind :: k = kind(0.0d0)~ in Fortran. I get 8 here. Try the
+same thing with ~integer, kind :: k~ and the constructor raises a
+~TypeError~. In either case I can ask for ~v.k~ once I have ~v~.
 
 #+begin_src python
 v = mod.realvec(k=4, x=1.0, y=2.0, z=3.0)
@@ -26189,9 +26106,11 @@ v.k        # 4 (read-only)
 v.k = 8    # AttributeError -- kind is immutable after construction
 #+end_src
 
-*** Getset dispatch
+*** Reading ~v.x~
 
-Getters and setters dispatch on ~self->kind_value~. Each branch calls the kind-specific Fortran accessor and returns a correctly-typed Python value:
+Both getters and setters have to pick a Fortran procedure. Either way
+~PyFloat_FromDouble~ gets a ~double~. With ~k=4~ the conversion comes
+after I have read the single precision value.
 
 #+begin_src c
 static PyObject *
@@ -26219,10 +26138,9 @@ The representation includes the value of ~k~ as well.
 
 ** LEN parameters
 
-Suppose I want to store a hundred numbers instead of three.
-I know the precision when I compile the code. I would quite like
-to be able to decide how many numbers I want to store when I run
-it. This is where a length parameter comes in.
+Suppose I want to store a hundred numbers instead of three. I know
+the precision when I compile the code. Can I leave the number of
+entries till I run it?
 
 *** The FlexVec example
 
@@ -26234,9 +26152,11 @@ type :: FlexVec(n)
 end type FlexVec
 #+end_src
 
-~FlexVec~ has a single LEN parameter ~n~. The ~data~ component is a double-precision array whose extent equals ~n~. There is no multi-specialization here: every ~FlexVec~ stores ~real(kind(0.0d0))~ values regardless of ~n~. Only the array size changes at runtime.
+Whether I allocate space for three numbers or a hundred, each entry in
+~data~ is still a ~real(kind(0.0d0))~. I have made the extent ~n~ a
+length parameter of ~FlexVec~.
 
-*** How LEN differs from KIND in codegen
+*** How many wrappers?
 
 I can get away with one set of functions for ~FlexVec~. The price
 I pay is that I have to carry ~n~ around even when all I want is
@@ -26264,7 +26184,7 @@ end function
 
 ~n~ occurs in both the pointer declaration and the allocation.
 
-*** The c_f_pointer challenge
+*** Recovering the pointer
 
 Look at ~scale~, which is a scalar. I still need ~n~ to declare the
 pointer through which I access it.
@@ -26300,7 +26220,8 @@ function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
 end function
 #+end_src
 
-Unlike allocatable members, there is no ~allocated()~ check. The array exists immediately after allocation because its extent is fixed by the LEN parameter.
+Once I have allocated ~obj~, I have ~n~ entries in ~obj%data~.
+There is no separate allocation to check.
 
 *** Python-side storage
 
@@ -26441,10 +26362,11 @@ change as often as I please.
 
 [fn:f18part9] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]]. See 7.5.3 for derived-type parameters and 7.5.9 for the derived-type specifier.
 
-* TODO Defined I/O, Coarrays, and Unlimited Polymorphism :@notes:python:fortran:numpy:f2py:ramblings:
+* DONE Defined I/O, Coarrays, and Unlimited Polymorphism :@notes:python:fortran:numpy:f2py:bindings:ramblings:
+CLOSED: [2026-12-25 Fri 18:11]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-defined-io-coarray-classstar
-:EXPORT_DESCRIPTION: For Python bindings via f2py, defined I/O writes to a scratch file, CLASS(*) uses type tags, and coarray types stay in a Fortran module.
+:EXPORT_DESCRIPTION: I get f2py to print a Fortran type, ask for data from a nonexistent image and find out why 2.5 misses a SELECT TYPE branch for real.
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -26452,40 +26374,34 @@ change as often as I please.
 :END:
 
 #+begin_quote
-Fortran can do all of this. The hard part is getting it through ~bind(c)~.
+I have managed to get data off the second image of a Fortran program
+running on one image.
 #+end_quote
 
 ** Background
 
-The [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][previous post]]
-implemented polymorphic ~class(T)~ dispatch via type tags and ~SELECT CASE~.
-That same dispatch architecture reappears here for unlimited polymorphism.
-This post takes up three Fortran features that look out of reach from C: a type
-that writes its own text, a component held across several images, and an
-argument of any type.
-Defined I/O and ~CLASS(*)~ cross ~bind(c)~ with an address and bookkeeping.
-For a type with a coarray component, the object stays in Fortran.
+There is a perfectly reasonable explanation for the above, though it took
+writing a second program to check that I could actually get hold of the
+data on another image.
 
-*** Scope
+I had rather less ambitious plans to begin with.
+Having gone to all the trouble of
+[[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][passing a derived type back and forth]]
+between Python and Fortran, I would like to be able to print the thing.
+In particular, if I have already written a routine to do this in Fortran,
+I would be quite put out at having to write it again in C.
 
-Defined I/O starts with Fortran and C by hand before turning to what ~f2py~
-generates.
-The coarray section uses a handwritten Fortran module and test program, with
-~f2py~ on top of the module.
-The ~CLASS(*)~ section reads the wrappers that the fork generates.
-I use ~gfortran~ 16.2.1, Python 3.13, and ~meson~ 1.13.1 here.
-For the ~f2py~ sections I use
-[[https://github.com/HaoZeke/numpy/tree/post/f2py-polymorphic-proc-ptrs-202612][my fork of NumPy]]
-at tag ~post/f2py-polymorphic-proc-ptrs-202612~, the same tree as the previous
-post.
-That tree holds the Fortran test sources for all three features
-(~defined_io.f90~, ~coarray_component.f90~, and ~unlimited_poly.f90~);
-~grid_store.f90~ exists only in this article.
-You will need the changes on the fork to generate these wrappers.
+I use ~gfortran~ 16.2.1, Python 3.13 and ~meson~ 1.13.1.
+The ~f2py~ in the examples comes from
+[[https://github.com/HaoZeke/numpy/tree/post/f2py-polymorphic-proc-ptrs-202612][my fork of NumPy]],
+at the same tag as the last post, ~post/f2py-polymorphic-proc-ptrs-202612~.
+You will find ~defined_io.f90~, ~coarray_component.f90~ and
+~unlimited_poly.f90~ in the test suite there.
+I have written out ~grid_store.f90~ in full below.
 
 ** Defined I/O: Fortran's ~WRITE~ becomes Python's ~str()~
 
-*** The feature
+*** Printing a point
 :PROPERTIES:
 :CUSTOM_ID: defined-io-feature
 :END:
@@ -26539,19 +26455,21 @@ explanatory message in ~iomsg~ (F2018 12.6.4.8.3 paragraph 10).
 ~write_point~ forwards ~iomsg~ to its own ~WRITE~, so the run-time system
 prints that message if it has to stop the program.
 
-*** The Python analog
+*** Which format does ~str~ use?
 
-~str(obj)~ or ~print(obj)~ calls ~tp_str~ on the type object.
-So the mapping is natural: Fortran's ~write(formatted)~ becomes Python's
-~__str__~.
-Python's ~str()~ has no way to pass a format string or a ~v_list~.
-The generated code always writes with a plain ~(DT)~, so ~str(obj)~ yields one
-of the texts a Fortran type can produce.
+~print(obj)~ calls ~str(obj)~, which gets us to the ~tp_str~ slot of
+the Python type.
+I can put a call to ~write_point~ there, via a Fortran ~WRITE~.
+I do lose something in the process.
+There is nowhere in ~str(obj)~ for me to put the integers in ~v_list~,
+or, for that matter, to specify the format.
+The wrapper uses a plain ~(DT)~.
 
-*** The wrapper
+*** Getting the string into C
 
-Suppose we generate a Fortran wrapper that writes to an internal file (a
-character variable used as a ~WRITE~ unit).
+I can write to an internal file, i.e. use a character variable for the
+unit in a ~WRITE~.
+I then have to make up my mind about the length of this variable.
 
 #+name: dio-wrapper
 #+attr_html: :title fpoint_wrappers.f90
@@ -26597,7 +26515,7 @@ contains
 end module
 #+end_src
 
-Testing from C:
+I have allowed for 255 characters and a terminating null in C.
 
 #+begin_export html
 <details>
@@ -26658,11 +26576,11 @@ spaces, just as ~test_dio.c~ does, and returns a ~PyUnicode~.
 
 *** How long is the text?
 
-The text between the quotation marks in the line printed by ~test_dio~ has 29
-characters, counting the leading blanks from ~F6.2~, since each number takes
-six characters.
-In ~test_dio.c~ above, I passed room for 255 characters.
-Passing 20 in place of 255 stops the whole program with exit status 2.
+There are 29 characters between the quotation marks.
+The leading blanks on the numbers count, of course, since I asked for
+six characters apiece with ~F6.2~.
+What happens if I change the 255 in the call to ~fpoint_to_string~ to 20?
+I get an exit status of 2.
 
 #+begin_src bash
 $ ./bbdir/test_dio
@@ -26703,10 +26621,11 @@ string of that length.
 
 A second wrapper deallocates that string after C has built the Python string.
 
-*** Detection
+*** How does ~f2py~ find ~write_point~?
 
-The TBP scanner gained a new regex for defined I/O generics in
-[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/_dt_routines.py][~_dt_routines.py~]]:
+The bit of
+[[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/_dt_routines.py][~_dt_routines.py~]]
+which looks for type-bound procedures also looks for the generic binding.
 
 #+attr_html: :title _dt_routines.py
 #+begin_src python
@@ -26716,11 +26635,9 @@ dio_pat = re.compile(
     re.I)
 #+end_src
 
-Matches are stored with special keys (~__write_formatted__~,
-~__read_formatted__~) and trigger ~tp_str~ or ~from_string~ generation.
-The scanner matches both ~formatted~ and ~unformatted~ bindings.
-Only the ~formatted~ ones lead to ~tp_str~ or ~from_string~; for ~unformatted~
-bindings nothing is generated.
+The scanner picks up both ~formatted~ and ~unformatted~.
+Of the resulting entries, ~__write_formatted__~ and ~__read_formatted__~
+are the ones I use to generate ~tp_str~ and ~from_string~ respectively.
 
 *** Trying it out
 :PROPERTIES:
@@ -26770,17 +26687,18 @@ ValueError: read(formatted) of formatted_point failed with iostat=5010
 
 Bare ~p~ still shows the generated ~repr~ with the component names, while
 ~str(p)~ calls ~write_point~.
-~from_string~ accepts what ~read_point~ reads: three numbers.
-It refuses the output of ~str(p)~, because list-directed input expects a number
-first and meets the letter ~p~.
-Writing and reading are two independent routines, and it is up to the author of
-the type whether they are inverse to each other.
-At the end of the session, ~long_record(n=100000)~ formats 100000 characters
-through the scratch-file path.
+I find it mildly amusing that I cannot read back the point I have
+just printed.
+~read_point~ wants three numbers and the first thing it encounters
+is a ~p~.
+Fortran lets me write the two routines independently, so I have only
+myself to blame.
+The last call, ~long_record(n=100000)~, exercises the business of measuring
+the record on the scratch file.
 
 ** Coarray components
 
-*** The feature
+*** Which image?
 :PROPERTIES:
 :CUSTOM_ID: coarray-feature
 :END:
@@ -26814,7 +26732,6 @@ call c_f_pointer(cptr, obj)
 Error: Variable 'obj' at (1) with coarray component shall be a nonpointer, nonallocatable scalar, which is not a coarray
 #+end_example
 
-The compiler is right.
 Constraint C825 in F2018 8.5.6.1 states: "An entity whose type has a coarray
 ultimate component shall be a nonpointer nonallocatable scalar, shall not be a
 coarray, and shall not be a function result."
@@ -26825,11 +26742,11 @@ coarray, or a pointer."
 ~c_loc~ on such an object compiles, yet there is no Fortran pointer to turn
 that address back into.
 
-The
-[[https://github.com/HaoZeke/numpy/tree/post/f2py-defined-io-coarray-classstar][March tree of the fork]]
-went ahead anyway and generated a getter with that exact pointer declaration.
-Its tests for coarray components checked only the parser dictionaries, and
-nothing compiled the Fortran generated for them.
+I did manage to get this wrong in
+[[https://github.com/HaoZeke/numpy/tree/post/f2py-defined-io-coarray-classstar][March]].
+The getter I generated then had precisely this declaration.
+I had tests for the entries in the parser dictionaries and none which
+compiled the resulting Fortran.
 The fork now skips any type with a coarray component and prints a message while
 building: "f2py does not wrap derived type grid_type, as an object with a
 coarray component cannot be a pointer (F2018 C825)".
@@ -26879,9 +26796,9 @@ In NumPy 2.5.5 from PyPI, ~f2py~ stops at a module variable of a derived type
 with ~KeyError: 'void'~, with or without coarrays, so this example needs the
 fork.
 
-~-fcoarray=single~ (~gfortran~) is a zero-dependency coarray mode.
-All coarray syntax is valid, ~this_image()~ returns 1, ~num_images()~
-returns 1, and ~obj%grid[1]~ returns local data.
+With ~-fcoarray=single~ I can dispense with a coarray library.
+~this_image()~ and ~num_images()~ both return 1, so I know what to expect
+of ~obj%grid[1]~.
 
 #+name: grid-session
 #+begin_src python
@@ -26895,14 +26812,13 @@ array([1., 1., 1.], dtype=float32)
 
 *** What does one image exercise?
 
-Look at the final call in that session.
-~remote(2, 3)~ returns the same three numbers as ~remote(1, 3)~, though there
-is no second image.
-Passing 99 or 0 does the same, including with ~-fcheck=all~.
-The standard requires an image index no greater than the number of images
-(F2018 9.6 paragraph 4), yet nobody checks it in single-image mode.
-One image exercises the syntax and the interface; it says nothing about
-choosing an image or communicating across images.
+The last line is the one I object to.
+Where did ~remote(2, 3)~ get the data from?
+I can put 99 in place of 2, or even 0, and still get the same answer,
+with ~-fcheck=all~ to boot.
+I am required to supply a valid image index (F2018 9.6 paragraph 4).
+With ~-fcoarray=single~ I can check the interface from Python, but have
+learnt very little about fetching data from another image.
 
 GCC 16 ships a
 [[https://gcc.gnu.org/onlinedocs/gcc-16.2.0/gfortran/Shared-memory-Coarrays.html][shared-memory coarray library]]
@@ -26935,9 +26851,9 @@ image 1 of 2: 2.0 2.0 2.0
 image 2 of 2: 2.0 2.0 2.0
 #+end_src
 
-With one image the output is ~1.0~; with two images both print ~2.0~.
-The two-image run is the test that exercises the square brackets.
-With two images, asking for image 3 ends in a segmentation fault, including
+It is the line starting with ~image 1 of 2~ that I wanted.
+I put ones in that array on image 1 and got back the twos from image 2.
+Asking for image 3 in this run gives me a segmentation fault, even
 with ~-fcheck=all~.
 A wrapper that lets the caller pick an image number should compare it against
 ~num_images()~ first.
@@ -26950,13 +26866,13 @@ library for running several images.
 
 ** ~CLASS(*)~: wrapping unlimited polymorphism
 
-*** The feature
+*** Storing a number
 :PROPERTIES:
 :CUSTOM_ID: class-star-feature
 :END:
 
-~CLASS(*)~ (F2018 7.3.2.3 paragraph 4) declares an argument that accepts ANY
-type.
+An argument declared ~CLASS(*)~ can be of any type (F2018 7.3.2.3
+paragraph 4).
 The excerpt below comes from
 [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorphic-proc-ptrs-202612/numpy/f2py/tests/src/derived_types/unlimited_poly.f90][~unlimited_poly.f90~]],
 where ~container~ has three components: ~stored_tag~, ~stored_int~, and
@@ -26980,19 +26896,16 @@ where ~container~ has three components: ~stored_tag~, ~stored_int~, and
   end subroutine store_value
 #+end_src
 
-*** Why it seemed impossible
+*** Which types can I pass from Python?
 
-The set of possible types is unbounded.
-With ~class(T)~ we know all extensions at code generation time.
-~CLASS(*)~ accepts literally anything, so we cannot enumerate branches at
-compile time.[fn:onemodule]
+There is an apparent snag here with the ~SELECT CASE~ from the
+[[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][last post]].
+What on earth do I put in the list of cases for ~CLASS(*)~?
 
-*** The trampoline approach
-
-Suppose we restrict ourselves to a single module.
-Then the types we handle are ~logical~, ~integer~, ~real~, and ~complex~ in the
-kinds that C and NumPy share, plus every derived type defined in the module.
-That is a finite set.
+Fortunately I also have to write the other end of this interface.
+I can list exactly the types I know how to pass from Python.[fn:onemodule]
+I have ~logical~, ~integer~, ~real~ and ~complex~ in the kinds shared
+by C and NumPy, and the derived types I wrap in the module.
 The scalar types take negative tags from ~-1~ to ~-10~, and the derived types
 take positive tags.
 Character types are not in the set.
@@ -27036,9 +26949,10 @@ case (1)
 end select
 #+end_src
 
-Because the ~SELECT CASE~ branches call the original routine with
-correctly-typed local variables, Fortran's ~SELECT TYPE~ in the target routine
-matches correctly.[fn:atruntime]
+Take ~case (-8)~.
+By the time ~store_value~ gets called I have a Fortran pointer to a
+~real(c_double)~.
+I can leave the ~SELECT TYPE~ in ~store_value~ alone.[fn:atruntime]
 
 *** Trying it out
 :PROPERTIES:
@@ -27065,38 +26979,36 @@ Traceback (most recent call last):
 TypeError: unlimited_poly.unlimited_poly_mod.store_value() 2nd argument (item): no Fortran type for str
 #+end_src
 
-~5~ arrives as an ~integer~ and lands in ~type is (integer)~.
-~2.5~ lands in ~class default~, because a Python ~float~ is a C ~double~ and
-~type is (real)~ matches single precision.
-~np.float32(2.5)~ matches ~type is (real)~.
-A ~type is (real(c_double))~ branch in the Fortran routine takes ~2.5~
-directly.
-The wrapper hands over the kind it received and leaves precision matching to
-the Fortran routine.
+I have managed to store ~5~.
+Where did my ~2.5~ go?
 
-** Conclusions
+I asked for ~type is (real)~.
+On this machine that is single precision, and the Python ~float~ got
+me to ~case (-8)~.
+So I ended up in ~class default~, set ~stored_tag~ to ~-1~ and never
+touched ~stored_real~.
+I can either add a ~type is (real(c_double))~ branch to the Fortran
+routine or, as in the last successful call, pass ~np.float32(2.5)~.
 
-| Feature | Approach | Runtime dependency |
-|---------+----------+--------------------|
-| Defined I/O | Write with ~DT~ to a scratch file, count, allocate | None (GCC 7 or later) |
-| Coarray component | Object stays in the module, ordinary arguments | ~-fcoarray=single~ for one image, a coarray library for more |
-| ~CLASS(*)~ | Type tag and ~SELECT CASE~ trampoline | None |
+** What can I wrap?
 
-Defined I/O and ~CLASS(*)~ cross ~bind(c)~ within Fortran's existing
-interoperability rules: one uses a scratch file to measure a record before
-allocating, and the other carries a type tag into a ~SELECT CASE~ trampoline.
-A type with a coarray component stays on the Fortran side because C825 forbids
-a pointer to it, so ordinary arguments cross the boundary instead.
-The fork still leaves out derived types with a coarray component, extensions of
-unwrapped parent types, and parameterized derived types with kinds beyond what
-~f2py~ enumerates.
+| What I would like to do | What crosses the interface |
+|-------------------------+----------------------------|
+| ~str(p)~ | The characters written by ~write_point~, once I have counted them |
+| ~remote(2, 3)~ | Two integers and an array. The ~grid_type~ object stays in Fortran |
+| ~store_value(c, 2.5)~ | An address and a tag for a double |
+
+I am still missing types with coarray components, extensions of types
+I cannot wrap, and parameterized derived types with kinds I have not
+enumerated.
+Of these, the first is particularly irritating.
+I can get at every element of ~field%grid~ from Python and I cannot
+have a pointer to ~field~.
 
 [fn:f18part12] I use the numbering in
 [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]] throughout.
-[fn:onemodule] Cross-module types are out of scope.
-We only wrap what the current module defines.
-[fn:atruntime] The trampoline trick works because Fortran resolves
-~SELECT TYPE~ at runtime, not at compile time.
+[fn:onemodule] I only look in the module I am wrapping.
+[fn:atruntime] Fortran picks a branch of ~SELECT TYPE~ at run time.
 
 * TODO From manual wrappers to ~f2py~ automation :@notes:python:fortran:numpy:f2py:ramblings:
 :PROPERTIES:
@@ -27201,7 +27113,7 @@ I use a lot of ~git-subrepo~ [fn:: for production archives], which isn't a good 
 :EXPORT_HUGO_SECTION: /
 :EXPORT_FILE_NAME: about
 :EXPORT_DATE: 1995-08-10
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :images '("/ox-hugo/avatarCollage.jpg")
 :END:
 
@@ -27225,8 +27137,11 @@ It is difficult to keep this section short and not let it spill
 into an unstructured memoir. For a while I considered trying to consolidate my
 online presences but that turned out to be completely impossible without a
 series of posts and avatars[fn:notrefs]. I did however eventually set up a
-sporadically updated [[Collection of WebLinks][collection of web-links]] involving me. The [[https://rgoswami.me/tools/][tools I send people]] are on a shorter page. There is also, a
-separate list of quotes, or other things I have something to say about.
+sporadically updated [[Collection of WebLinks][collection of web-links]] involving me.
+The [[https://rgoswami.me/tools/][tools I send people]] are on a shorter page.
+So are [[https://rgoswami.me/selected/][six posts from the blog]].
+There is also a separate list of quotes, or other things I have something to
+say about.
 ** Tangible Positions
 - From May 2025, I am [[http://archive.today/AlM2e][now associated]] with [[https://www.epfl.ch/labs/cosmo/][labCOSMO]] at the École Polytechnique Fédérale de Lausanne (EPFL), working closely with [[https://guillaume.fraux.fr/][Dr. Guillaume Fraux]] and [[https://people.epfl.ch/michele.ceriotti?lang=en][Prof. Michele Ceriotti]]
 ** Intangible Positions
@@ -27251,7 +27166,10 @@ me[fn:growingUp]. Many of these are tangible, but better ordered in this manner.
 - I [[https://web.archive.org/web/20230602192203/https://english.hi.is/staff/rog32][was associated]] with the [[https://hj.hi.is/researchgroup.html][reputed Jonsson group]] of the [[https://web.archive.org/web/20240526181613/https://raunvisindastofnun.hi.is/the_science_institute][Science Institute]] at the
   [[https://english.hi.is/school_of_engineering_and_natural_sciences][University of Iceland]], where I benefited from the guidance of the erudite and
   inspiring [[https://hj.hi.is/indexE.html][Prof. Hannes Jonsson]]
-  + From January 2021 to 2025, I held a three year doctoral fellowship [[https://en.rannis.is/news/allocation-from-the-icelandic-research-fund-for-the-financial-year-2021-1][from the Icelandic Research Fund (Rannís)]] for my project on "_Magnetic interactions of itinerant electrons modeled using Bayesian machine learning_" tenable at the Science Institute with [[https://hj.hi.is/indexE.html][Prof. Hannes Jónsson]] as my supervisor and [[https://english.hi.is/staff/birgirhr][Prof. Birgir Hrafnkelsson]] as my co-supervisor
+  + From 2021 to 2024 I held a doctoral fellowship
+    [[https://en.rannis.is/news/allocation-from-the-icelandic-research-fund-for-the-financial-year-2021-1][from the Icelandic Research Fund (Rannís)]] at the Science Institute.
+    My project was "_Magnetic interactions of itinerant electrons modeled using Bayesian machine learning_".
+    [[https://hj.hi.is/indexE.html][Prof. Hannes Jónsson]] supervised it with [[https://english.hi.is/staff/birgirhr][Prof. Birgir Hrafnkelsson]] as co-supervisor.
 - My doctoral committee was here, which includes the very excellent inputs of
   [[https://english.hi.is/staff/elvarorn][Dr. Elvar Jonsson]]
 - From August 2021 to June 2025, I was with [[https://labs.quansight.org/][Quansight Labs]] as a Software Engineer (I-->II) and reported to ([[https://rgommers.github.io/][Dr. Ralf Gommers]] --> [[https://melissawm.github.io/about-me/][Dr. Melissa Weber Mendonça]])
@@ -27519,7 +27437,7 @@ This file is too large to be auto-exported on each save.
 CLOSED: [2026-06-02 Tue 18:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-visualizations
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
@@ -27528,17 +27446,21 @@ CLOSED: [2026-06-02 Tue 18:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/neb-viz-1d-path.png")
 :END:
 #+begin_quote
-Notes on reading eOn NEB output past the energy profile, with RMSD axes, 2D projections and force tables.
+By step eight I get 1.03 eV. I have another twenty steps and I still
+get 1.03 eV. Can I stop?
 #+end_quote
 
 ** Background
-A smooth nudged elastic band (NEB) energy profile with the climbing image
-near the top is not enough on its own. It does not say which images were
-still moving, what the final forces were, or whether the band went the long
-way round. Those details sit in the run directory's ~neb_*.dat~ files. A
-first-order saddle is a critical point, $\nabla E \approx 0$, with an index-1
-Hessian (one negative eigenvalue). A smooth profile does not measure the
-gradient or the index.
+I am quite fond of plotting the energy along a nudged elastic band
+(NEB). Unfortunately the first question I would ask about the first
+figure below is also one I can't answer from it. Did the calculation
+converge?
+
+In particular there are two rather different uses for a force in the
+output of eOn. I need the slope to draw the curve between my images.
+I also need to know when to stop moving them. Have a look at the
+~f_para~ column in ~neb_*.dat~. It is the first of these that I can get
+from that column.
 
 The methods come out of the
 [[https://research.rgoswami.me/research/transition-state/][transition-state work]]
@@ -27552,15 +27474,13 @@ setup and the
 [[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html][Atomistic Cookbook eOn + PET-MAD recipe]]
 [@goswamiReproducibleOrchestrationBest2026].
 
-Most of the figures use the 1,3-dipolar cycloaddition of ethylene and nitrous
-oxide to 4,5-dihydro-1,2,3-oxadiazole. The system is small, but a run still
-uses the whole stack. eOn [@chillEONSoftwareLong2014] loads PET-MAD
+For most of the plots I have used the 1,3-dipolar cycloaddition of
+ethylene and nitrous oxide to 4,5-dihydro-1,2,3-oxadiazole. Here
+eOn [@chillEONSoftwareLong2014] calls PET-MAD
 [@mazitovPETMADLightweightUniversal2025] through
-[[https://docs.metatensor.org/metatomic/][metatomic]]
-[@bigiMetatensorMetatomicFoundational2026]. Energy-weighted CI and OCI-NEB run on top. The
-Grignard and bicyclobutane paths bend away from the straight line, so I leave
-them for later. Building this stack on Windows needed its own post, in
-[[Windows Compatibility and Scientific Computing][Windows Compatibility and Scientific Computing]].
+[[https://docs.metatensor.org/metatomic/][metatomic]] [@bigiMetatensorMetatomicFoundational2026]. I use the
+energy-weighted climbing image method and OCI-NEB. Getting the programs
+to build on Windows kept me occupied for [[Windows Compatibility and Scientific Computing][a post of its own]].
 
 ** Reproducing the figures
 The [[https://github.com/HaoZeke/nebviz_repro][companion repository]] has a
@@ -27580,9 +27500,8 @@ The first of the two ~pixi~ invocations lists the jobs Snakemake
 would run. The second runs the default target. To ask for the figures
 explicitly I can use ~pixi run -e cpu figures~.
 
-What does this buy me over calling Snakemake directly?
-With a ~pixi shell -e cpu~ at the root of the checkout, the dry run
-and the ~figures~ task amount to the following.
+In a ~pixi shell -e cpu~ at the root of the checkout I can just as
+well call Snakemake directly.
 
 #+begin_src bash
 cd eonRuns
@@ -27609,14 +27528,17 @@ For the plots below I cut the output down to the columns I needed.
 The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/plot_figures.py][plotting script]] in the blog repository takes these tables as input.
 The checkout above has the workflow for producing the data.
 
-** One dimension, three coordinates
-A standard NEB profile fixes the horizontal axis before you look at it. I plot
-three versions. Path length is the arc length along the band. Image index
-lets me compare bands with different numbers of images. The third axis is the
-root-mean-square deviation (RMSD) from the reactant, as defined in the
-[[https://research.rgoswami.me/glossary/#glossary-rmsd][glossary]], computed
-after alignment with iterative rotations and assignments (IRA). Its unit is
-Angstroms of atomic displacement.
+** What goes on the abscissa?
+
+I have plotted the same energies three times. The first time I add up
+the distances between successive images. The second time I number the
+images, so a pair of widely separated structures gets as much room as
+two nearly identical ones. For the third I measure the
+[[https://research.rgoswami.me/glossary/#glossary-rmsd][root-mean-square deviation]] (RMSD) from the reactant in Angstroms.
+
+In the full calculation I use iterative rotations and assignments
+(IRA) for the alignment. The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/reduce_upstream_data.py][little reduction script]] here uses a
+Kabsch fit with the atoms already in corresponding order.
 
 #+begin_src bash
 python -m rgpycrumbs.cli eon plt-neb \
@@ -27626,39 +27548,69 @@ python -m rgpycrumbs.cli eon plt-neb \
   --strip-renderer xyzrender --perspective-tilt 8 --rotation 15x,55y,0z
 #+end_src
 
-#+caption: Energy against path length. The peak is the highest-image energy relative to the reactant on this band. The piecewise cubic Hermite spline uses the parallel forces, so the curve matches dE/ds at every image instead of wiggling between points. The coloured curves go from dark to light as the optimization proceeds. The last band is drawn separately. R, SP, and P sit in a strip under the panel, off the curve. SP marks the highest image.
+#+caption: Energy against path length. The Hermite interpolant uses the energy and its derivative at each image. The bands get lighter with each step. R and P mark the end points and SP the highest image on the last band.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-path.png]]
 
-For the cycloaddition, the path-length plot is the familiar one. From the
-initial band to the last one, the highest image drops from about 1.52 eV
-above the reactant to about 1.03 eV. The product ends about 0.34 eV below the
-reactant. The max parallel force on this band is still near 2.9 eV/A. The
-band is not force-converged, and 1.03 eV is only the energy of that highest
-image. This plot has no way to show motion perpendicular to the band, gaps
-between images, or a top image in a narrow channel.
+For the cycloaddition the energy of the highest image drops from about
+1.52 to 1.03 eV relative to the reactant. The product is about 0.34 eV
+below the reactant. I have labelled the highest image SP in the figures.
+That is a fairly optimistic abbreviation[fn:nebsp].
 
-#+caption: Energy against image index. Even spacing makes bands with different image counts comparable. The curve is a smooth cubic through the energies and not a Hermite spline, since the force slopes are not dE/d(index). Same strip layout as the path-length panel.
+#+caption: Energy against image number. The force along the path gives me a derivative with respect to distance. I can't use it as the derivative with respect to image number, so here I draw a cubic through the energies.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-index.png]]
 
-#+caption: Energy against RMSD from the reactant, so the horizontal coordinate measures Angstroms of real geometric change. Structures stay below the axes to keep the curve readable.
+#+caption: Energy against RMSD from the reactant. A step back towards the reactant can decrease the RMSD while adding to the path length.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-rmsd.png]]
 
-The path-length plot can look smooth while the image-index
-plot shows images still sliding along the band. The RMSD plot picks up
-geometric changes that path length absorbs into arc length.
+I can go a considerable distance and end up quite close to where I
+started. For that matter, I have gone to the trouble of calculating
+the product geometry and used it for all of one point on the last
+abscissa.
 
 ** Projection into two dimensions
-The 2D projection plots the geometry directly. Each structure gets two IRA RMSD
-coordinates, $r$ to the reactant and $p$ to the product. I project the NEB
-parallel forces into the same plane as synthetic gradients. A gradient-enhanced
-[[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with
-an inverse-multiquadric kernel is then fit to the energies and gradients together. A
-rotation then maps $r,p$ to reaction progress $s$ and orthogonal deviation $d$.
-The RMSD projection paper [@goswamiTwodimensionalRMSDProjections2026] has the
-derivation and the cases where it fails.
+Why not measure the RMSD from the product as well?
+I centre the two structures, superpose them and take the square root
+of the mean squared displacement /per atom/.
+Call the distances of an image from the reactant and product $r$ and
+$p$, and the RMSD between the end points $L$.
+
+On a plot of $p$ against $r$ I have put the reactant at $(0,L)$
+and the product at $(L,0)$.
+The vector joining them is $(L,-L)$.
+Dividing by its length gives me $(1,-1)/\sqrt{2}$ along the line,
+with $(1,1)/\sqrt{2}$ perpendicular to it.
+I move the origin to the reactant and take the scalar product of
+$(r,p-L)$ with each, giving
+
+\[
+ s=\frac{r-p+L}{\sqrt{2}},\qquad d=\frac{r+p-L}{\sqrt{2}} .
+\]
+
+So $s$ measures progress along the straight line between the end points
+in the $(r,p)$ plane.
+The product sits at $s=\sqrt{2}L$.
+The /orthogonal deviation/ $d$ is the perpendicular distance from a dot
+to that same straight line.
+It tells me how much longer the trip from reactant to product would be
+if I went via this image.
+The excess is $\sqrt{2}d$, nonnegative by the triangle inequality.
+
+I could change the tangent to the band by moving the neighbouring
+images and leave both $s$ and $d$ alone.
+For that matter I can stretch entirely different bonds and put two
+structures on top of one another in the plot.
+I have worked through both fits and the change of axes in
+[[https://rgoswami.me/posts/neb-rmsd-projection/][Orthogonal to what?]], with three atoms to play with and the
+cycloaddition below.
+
+So far I haven't used a single energy or force.
+For the coloured background I project the parallel forces onto the
+tangent in the distance plane to obtain synthetic gradients and fit
+a [[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with an inverse-multiquadric kernel to those
+gradients and the energies [@goswamiTwodimensionalRMSDProjections2026].
 
 #+BEGIN_SRC dot :file ./images/dot/neb-viz-pipeline.png :cmdline -Kdot -Tpng -Gdpi=220 :cache yes :exports none
 digraph NEBProjectionPipeline {
@@ -27723,7 +27675,7 @@ digraph NEBProjectionPipeline {
 #+END_SRC
 
 #+NAME: fig:neb-viz-pipeline
-#+caption: Projection pipeline. The 3N-dimensional NEB output goes to IRA RMSD coordinates, then synthetic gradients, then a gradient-enhanced GP surface, and finally the rotated s-d frame.
+#+caption: The two distances from the end points give each of the structures in 3N dimensions a place in the plane. I fit the energies and projected gradients and rotate the axes to s and d.
 #+attr_html: :width 100% :style "max-width:100%;height:auto"
 [[file:./images/dot/neb-viz-pipeline.png]]
 
@@ -27743,23 +27695,23 @@ python -m rgpycrumbs.cli eon plt-neb \
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-2d-cyclo-ruhi.png]]
 
-The panel shows the GP energy surface, the sampled structures, the path
-history, the variance contours, and an external reference saddle. For the
-cycloaddition the sample points stay close to the last band, so the
-optimizer did not leave that channel. The ORCA B3LYP-D3 saddle
-[@asgeirssonNudgedElasticBand2021] comes from an independent calculation and
-falls in the same part of the $s,d$ plane as the PET-MAD/eOn band. The dashed
-variance contours are tight near the samples and widen toward the edges, where
-the surface has few data points. If the highest-image energy and the ORCA
-barrier differ, the plot shows the offset between the band and that reference.
-A pair of numbers cannot.
+I am particularly interested in the star. It comes from an independent
+ORCA calculation with B3LYP-D3 [@asgeirssonNudgedElasticBand2021].
+It falls very close to the last PET-MAD band /in this projection/.
+I would still like to see the two structures before pronouncing them
+the same. Quite a few structures can be at the same two distances from
+the end points.
+
+The sampled points lie close to the last band for the cycloaddition.
+Towards the edges I have very few points to go on, which is where the
+dashed contours of the posterior variance spread out.
 
 ** When the path turns
 The cycloaddition stays near the diagonal. The Grignard addition
 [@birkholzUsingBondingGuide2015] and the bicyclobutane ring opening from the
-mlFSM work [@marksIncorporationInternalCoordinates2025] do not. Both bow away
-from the reactant-product diagonal in the $s,d$ plane. A 1D profile counts that
-bend as extra arc length and drops its direction.
+mlFSM work [@marksIncorporationInternalCoordinates2025] do not. The diagonal in
+the $r,p$ plot becomes the horizontal axis in the $s,d$ plot.
+A 1D profile counts the bend as extra arc length and drops its direction.
 
 #+caption: Grignard addition. The band bows off the reactant-to-product line, and Birkholz's reference saddle sits just above and left of the highest image (marked SP). The last band zigzags between s of 1 and 2.2 Angstrom, where the images are far apart (see the spacing plot), and the surface below d of -0.5 has almost no samples, so its colour there is the GP mean rather than data. The 1D coordinate counts the whole bend as arc length.
 #+ATTR_HTML: :class plot
@@ -27770,27 +27722,29 @@ bend as extra arc length and drops its direction.
 [[file:images/neb-viz/neb-viz-2d-bicyclo-ruhi.png]]
 
 ** What the force tables say
-The tables say whether the band is force-converged. A first-order saddle is a
-critical point, $\nabla E \approx 0$, with an index-1 Hessian (one negative
-eigenvalue). A barrier that has stopped changing means the highest-image
-energy is steady from step to step. That is not $\nabla E \approx 0$, and it
-says nothing about the Hessian index.
+Back to ~f_para~. In eOn,
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NEBSplineExtrema.cpp#L166][~printImageData~]] takes the scalar product of the physical force
+with the unit tangent. Change the sign and I have the slope I used for
+the Hermite interpolation. I would be quite surprised to get zero for
+this quantity all the way down to the product.
 
-I check the GP surfaces against these tables every time. The Grignard run
-has force spikes, minimum mode following (MMF) back-off steps, and lost dimer
-modes. I kept those steps in the figures. Removing them would misrepresent
-the run.
+For an ordinary NEB image the force used to move it has the perpendicular
+component of the physical force and a spring force along the tangent.
+The climbing image gets a different treatment. To check convergence I
+need the projected forces and the choice of images and norm in
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NudgedElasticBand.cpp#L427][~convergenceForce~]]. The maximum of the absolute values in the last
+column of the four-column table won't do.
 
-On the cycloaddition the checks are narrower. Has the maximum parallel force
-dropped? Which images still carry large parallel forces? How even is the
-final spacing? The highest-image energy is on the same figure so the flat
-trace sits next to the forces. The flat trace is not a check.
+For example, the highest image in the cycloaddition is number 12.
+Where are the largest slopes? On the product side, at images 13 to 16.
+In the Grignard run I have left in the force spikes, the steps where
+minimum mode following (MMF) backed off and the dimer lost its mode.
 
-#+caption: Highest-image energy relative to the reactant (top) and max parallel force (bottom) for the cycloaddition, over the 29 NEB steps (0 to 28). The energy stays near 1.03 eV from step 8 on. The max parallel force never drops below about 2.7 eV/A and ends near 2.9 eV/A. A flat energy trace does not locate a critical point. The band is not force-converged.
+#+caption: Cycloaddition over 29 NEB steps (0 to 28). The energy of the highest image relative to the reactant stays near 1.03 eV from step 8 on. The largest absolute tangential force stays above about 2.7 eV/A and ends near 2.9 eV/A.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-convergence.png]]
 
-#+caption: Parallel-force magnitude by image and optimization step for the cycloaddition. The dashed line marks the highest image (12). From step 8 on, the large forces sit on images 13 to 16, on the product side of the climbing image, and not at the top. Those forces are why the band is not force-converged.
+#+caption: Magnitude of the tangential force at each image and step. From step 8 on the largest values occur on images 13 to 16. The dashed line marks image 12.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-force-heatmap.png]]
 
@@ -27823,16 +27777,13 @@ adaptive criterion.
 - The Snakemake / eOn lifecycle: [@goswamiReproducibleOrchestrationBest2026]
 
 ** Conclusions
-On the cycloaddition the highest image levels off near 1.03 eV above the
-reactant, and the largest parallel force stays near 2.9 eV/A, mostly on
-images 13 to 16. The band is not force-converged, so 1.03 eV stays the
-highest-image energy of an unconverged path. A saddle energy needs
-$\nabla E \approx 0$ and an index-1 Hessian. The RMSD axis and the $s,d$
-projection show that the sampled structures stayed in one channel, and that
-the ORCA saddle sits in the same region. On the Grignard and
-bicyclobutane bands, the projection and the spacing plot show bends and gaps.
-The 1D profile records those only as extra arc length. The companion
-repository regenerates the figures from the eOn output.
+So I can't stop the cycloaddition calculation on the strength of the
+1.03 eV alone. For the Grignard reaction the plot I would look at
+first is the last one. The first pair of images is 5.6 Angstrom apart.
+I would like a few more structures in there before I spent any more
+time fiddling with the interpolation.
+
+[fn:nebsp] For a first-order saddle I need $\nabla E \approx 0$ and a Hessian with one negative eigenvalue. Neither follows from the position of a dot at the top of a curve.
 
 ** Reading list
 The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][OokCite reading list]] includes all ten works cited here and one
@@ -27841,7 +27792,7 @@ additional paper by Henkelman and Jónsson on estimating the tangent to the band
 CLOSED: [2026-12-13 Sun 17:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: plots-in-the-hub
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_DATE: 2026-12-13
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png")
@@ -27875,8 +27826,10 @@ one of my talks on the subject will attest.
 The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
 Incidentally this is a fairly good reason to keep the structures at
 the bottom of the plot. The two distances to the end points do not
-uniquely specify a structure. I've gone into some detail about this
-in the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
+uniquely specify a structure.
+I get 0.0140 Angstrom if I superpose the two structures directly.
+I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates
+from the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
 For those of you rather more interested in the NEB than in where
 I put the PNGs, I've collected the [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] in
 OokCite. One can get the lot as a BibTeX file.

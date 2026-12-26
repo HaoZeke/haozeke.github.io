@@ -1,0 +1,51 @@
+{{- $js := resources.Get "js/rmsd-example.js" | minify | fingerprint "sha384" -}}
+{{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<div class="rmsd-model no-sembr" hidden data-rmsd-model data-pagefind-ignore>
+  <fieldset>
+    <legend>Stretch the two bonds</legend>
+    <label for="oc-length">O to C
+      <input id="oc-length" type="range" min="1" max="2" value="2" step=".01">
+      <span aria-hidden="true" data-oc></span>
+    </label>
+    <label for="cn-length">C to N
+      <input id="cn-length" type="range" min="1" max="2" value="1" step=".01">
+      <span aria-hidden="true" data-cn></span>
+    </label>
+    <svg viewBox="0 0 340 192" aria-hidden="true" focusable="false">
+      <g fill="currentColor" text-anchor="middle" font-size="14">
+        <line data-chain y1="33" y2="33" stroke="currentColor" stroke-width="2"/>
+        <g fill="#fff" font-weight="bold">
+          <g data-o><circle r="15" fill="#bf4719"/><text y="5">O</text></g>
+          <g transform="translate(170,33)"><circle r="15" fill="#00685d"/><text y="5">C</text></g>
+          <g data-n><circle r="15" fill="#663aac"/><text y="5">N</text></g>
+        </g>
+        <path d="M22 64H318 M22 106H318" stroke="currentColor" stroke-dasharray="2 4" opacity=".35"/>
+        <g font-size="11" text-anchor="start">
+          <text x="26" y="74">0.10</text><text x="26" y="103">0.05</text>
+        </g>
+        <path d="M22 60V148H318" fill="none" stroke="currentColor"/>
+        <text x="18" y="76" text-anchor="end" font-style="italic">d</text>
+        <text x="170" y="178" font-style="italic">s</text>
+        <text x="22" y="171">R</text><text x="318" y="171">P</text>
+        <path data-curve fill="none" stroke="currentColor" stroke-width="1.5" opacity=".65"/>
+        <line data-rise y1="148" stroke="#e16e40" stroke-width="2.5"/>
+        <circle data-point r="6" fill="#e16e40" stroke="currentColor" stroke-width="1.5"/>
+      </g>
+    </svg>
+    <output for="oc-length cn-length" aria-live="polite" aria-atomic="true">
+      <span data-distances></span>
+      <span data-detour></span>
+      <span data-offset></span>
+      <span data-rmsd></span>
+    </output>
+    <div>
+      <button type="button" data-swap>Swap the lengths</button>
+      <button type="button" data-equal>Set both to 1.5 &#197;</button>
+    </div>
+    <small>The curve stretches one bond at a time. The orange line measures
+      <i>d</i>. Swapping the lengths reverses the sign of <i>h</i>.
+      The vertical scale is enlarged.</small>
+  </fieldset>
+</div>
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
