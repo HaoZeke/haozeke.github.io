@@ -1,0 +1,175 @@
+#+author: Rohit Goswami
+#+hugo_base_dir: ../
+#+hugo_front_matter_format: yaml
+#+hugo_front_matter_key_replace: description>summary
+#+hugo_auto_set_lastmod: nil
+#+property: header-args :eval never-export
+
+* DONE Where did EESSI put my libraries? :@notes:eon:hpc:linux:meson:
+CLOSED: [2026-12-25 Fri 19:35]
+:PROPERTIES:
+:EXPORT_FILE_NAME: eon-eessi
+:EXPORT_DESCRIPTION: Two MPI switches, one missing module and an empty LD_LIBRARY_PATH. I wanted to change a few lines of eOn and run the tests.
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("EON")
+:END:
+
+** A module for a moving target
+
+It would be a nuisance to have to write an easyconfig for every commit
+I make to [[https://eondocs.org/][eOn]].
+For one thing I should occasionally like to run the tests /before/
+committing anything :)
+
+On my own machine I can get a development environment with ~pixi~.
+On a cluster I generally have a perfectly serviceable MPI installation
+which somebody has taken the trouble to set up for the machine.
+In particular, when testing a calculator with several ranks per image,
+I should like to use the same MPI as the calculator.
+Fetching a second copy with the rest of my dependencies rather
+complicates matters.
+
+So what changes when I edit a line in the NEB code?
+Certainly nothing in my installation of FFTW.
+I can give EasyBuild the bit which stays put and carry on running
+Meson in my checkout.
+
+The [[https://github.com/TheochemUI/eOn/blob/6dfe42444860e51b3264678fd2f02a3ba4508265/eessi/eOn-devel-2026.06-GCCcore-15.2.0.eb][easyconfig]] is called ~eOn-devel~.
+You can read it from one end to the other without finding a tarball
+of eOn.
+It loads ~foss/2026.1~ from the [[https://www.eessi.io/docs/using_eessi/building_on_eessi/][European Environment for Scientific Software Installations]]
+(EESSI), along with the build tools.
+The tarball I /do/ need is that of Cap'n Proto.
+The in-process interface to ~rgpot~ brings in the remote procedure
+call code, which needs both ~capnp~ and ~capnp-rpc.pc~.
+
+** I have installed it. Where is it?
+
+I run this once from the root of a ~develop~ checkout.
+I need the network twice, once to fetch the sources and again for
+the Meson wraps on the first configure.
+
+#+begin_src bash
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+mkdir -p "${EESSI_USER_INSTALL:-$HOME/eessi}"
+module load EESSI-extend/2026.06-easybuild
+eb --umask=022 eessi/eOn-devel-2026.06-GCCcore-15.2.0.eb
+#+end_src
+
+I have spelt out the version of ~EESSI-extend~ since a site can require
+an exact match on module names.
+If you set ~EESSI_USER_INSTALL~, make the directory /before/ the
+~module load~.
+Also, save ~set -u~ for after the module loads.
+The initialisation reads a variable which may well be unset.
+
+It took me a while to appreciate the ~022~.
+For a user installation ~EASYBUILD_UMASK~ is ~077~.
+The build succeeded and Lmod reported the module as unknown.
+In the rootless environment the process doing the lookup needed search
+permission on the directories leading to the module file.
+The mask applies to the installation, so changing it for the next
+~module load~ would have been a little late.
+I use a prefix intended to be readable by others.
+
+In a fresh shell, including the one in the batch job, I load
+
+#+begin_src bash
+source /cvmfs/software.eessi.io/versions/2026.06/init/bash
+module load EESSI-extend/2026.06-easybuild
+module load eOn-devel/2026.06-GCCcore-15.2.0
+module load buildenv/default-foss-2026.1
+hash -r
+pkg-config --exists capnp-rpc
+capnp --version
+#+end_src
+
+#+begin_example
+Cap'n Proto version 1.4.0
+#+end_example
+
+I can now find the library to link against.
+How does the executable find it?
+
+** An empty variable
+
+The variable in question is ~LD_LIBRARY_PATH~.
+On EESSI 2026.06 it is unset.
+For a while I was looping over the ~EBROOT~ variables and adding the
+~lib~ and ~lib64~ directories myself.
+It is worth looking at the end of the path printed by ~command -v gcc~
+after that last module load.
+
+#+begin_example
+buildenv/default-foss-2026.1/bin/rpath_wrappers/gcc_wrapper/gcc
+#+end_example
+
+I had been doing the work of the wrapper.
+The modules supply ~LIBRARY_PATH~.
+At link time the wrapper takes the directories on that list and the
+ones supplied with ~-L~ and puts the run paths into the binary.
+Even ~mpicc~ gets there by looking up ~gcc~ on ~PATH~.
+I leave the ~LDFLAGS~ from ~buildenv~ alone.
+
+#+begin_src bash
+export CC=mpicc CXX=mpicxx FC=mpif90
+meson setup build-eessi \
+  --prefix "$PWD/../eon-prefix" --libdir lib \
+  --buildtype release -Dwith_tests=true \
+  -Dpython.install_env=prefix -Drgpot:with_mpi=enabled
+meson compile -C build-eessi
+readelf -d build-eessi/client/eonclient | grep -E 'RPATH|RUNPATH'
+#+end_src
+
+That last command gives me the directories the loader will search,
+including the ones for Cap'n Proto and OpenMPI.
+I use a new build directory when changing compilers.
+Meson has an excellent memory.
+
+** Which MPI?
+
+I have left ~with_mpi~ off and set ~rgpot:with_mpi~ to ~enabled~.
+The first switch belongs to the eOn client.
+The second gets me groups of ranks within a calculator.
+For instance, I can set ~ranks_per_image~ to a positive number for the
+images on a band.
+Without the second switch ~rgpot~ objects to that setting.
+
+#+begin_src bash
+mkdir -p "$PWD/../eon-tmp"
+export TMPDIR="$PWD/../eon-tmp"
+export OMP_NUM_THREADS=1
+meson test -C build-eessi --suite eon
+#+end_src
+
+One more distinction cost me a test run.
+Inside a rootless namespace ~id -u~ can print 0.
+OpenMPI objects to starting the ranks as root.
+Having got past the launcher, I still had PMIx rejecting the clients
+at the security handshake.
+The [[https://eondocs.org/install/eessi][build notes]] give the settings for that particular isolated
+environment.
+I leave them out of my batch scripts for an ordinary account on a
+shared machine.
+
+I keep coming back to the three skips in the [[https://github.com/TheochemUI/eOn/blob/a2582ac73f44840e3c1bf75198b1c3f96b8af910/docs/source/install/eessi.md][record of the October run]].
+At ~6f0199ee4~ on 2 October, 54 of the 57 tests passed in 84 seconds
+on eight cores.
+The other three, ~test_rgpot_mpi_fault~, ~test_rgpot_mpi_abort~ and
+~test_rgpot_mpi_params~, all have MPI in the name.
+What was missing?
+~libcpmdc~.
+All three return 77 in the absence of the CPMD engine.
+
+For the November run with the wrappers, ~test_bench_parity~ took
+22 to 27 seconds by itself and missed a 30 second timeout with the
+rest of the suite running.
+With the 120 second timeout the record at ~0bb29da9e~ reads 75 passed,
+five skipped and zero failures.
+The [[https://eondocs.org/install/eessi][instructions in the manual]] also cover keeping a local Cargo
+configuration out of the build.
+
+After an edit I can go straight back to
+~meson test -C build-eessi --suite eon~.
+I rather like the fact that my entire installation of ~eOn-devel~ can
+survive my deleting eOn.
