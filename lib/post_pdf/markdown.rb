@@ -158,8 +158,9 @@ module PostPdf
         cap_html = caption && !caption.empty? ? "<figcaption markdown=\"span\">#{caption}</figcaption>" : ""
         alt = attr_value(attrs, "alt") || plain_caption(caption)
         kind = attr_value(attrs, "class")
-        if kind == "paired-plot" && src.match?(%r{\A/ox-hugo/[\w-]+\.png\z})
-          dark = resolve_asset(src.delete_suffix(".png") + "-dark.png", root: root, base_url: base_url, page_dir: page_dir)
+        if kind == "paired-plot" && src.match?(%r{\A/ox-hugo/[\w-]+\.(?:png|webp)\z})
+          variant = src.sub(/(\.[^.]+)\z/) { |extension| "-dark#{extension}" }
+          dark = resolve_asset(variant, root: root, base_url: base_url, page_dir: page_dir)
           allowed_file_uris << dark if allowed_file_uris && dark.start_with?("file://")
           images = { "light" => href, "dark" => dark }.map do |theme, url|
             %(<img class="for-#{theme}" src="#{CGI.escapeHTML(url)}" alt="#{CGI.escapeHTML(alt)}" />)
