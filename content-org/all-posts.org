@@ -27568,14 +27568,39 @@ the product geometry and used it for all of one point on the last
 abscissa.
 
 ** Projection into two dimensions
-Why not measure the RMSD from the product as well? Call the two
-distances $r$ and $p$. Now each structure gives me a point in a plane.
-I project the parallel forces into that plane to obtain synthetic
-gradients and fit a [[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] to the energies and gradients
-with an inverse-multiquadric kernel. A rotation gives me the progress
-along the reaction $s$ and the orthogonal deviation $d$. We discuss
-where this works and where it fails in
-[@goswamiTwodimensionalRMSDProjections2026].
+Why not measure the RMSD from the product as well?
+I centre the two structures, superpose them and take the square root
+of the mean squared displacement /per atom/.
+Call the distances of an image from the reactant and product $r$ and
+$p$, and the RMSD between the end points $L$.
+
+On a plot of $p$ against $r$ I have put the reactant at $(0,L)$
+and the product at $(L,0)$.
+The vector joining them is $(L,-L)$.
+Dividing by its length gives me $(1,-1)/\sqrt{2}$ along the line,
+with $(1,1)/\sqrt{2}$ perpendicular to it.
+I move the origin to the reactant and take the scalar product of
+$(r,p-L)$ with each, giving
+
+\[
+ s=\frac{r-p+L}{\sqrt{2}},\qquad d=\frac{r+p-L}{\sqrt{2}} .
+\]
+
+So $s$ tells me how far along the line I have got.
+For $d$ I can ask how much longer the trip from reactant to product
+would be if I went via this image.
+The excess is $\sqrt{2}d$.
+This puts the product at $s=\sqrt{2}L$ and keeps $d$ nonnegative
+for exact distances.
+It tells me nothing about which bond I stretched to get there.
+I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked through the RMSD and the change of axes]]
+with three atoms and the cycloaddition below.
+
+So far I haven't used a single energy or force.
+For the coloured background I project the parallel forces onto the
+tangent in the distance plane to obtain synthetic gradients and fit
+a [[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with an inverse-multiquadric kernel to those
+gradients and the energies [@goswamiTwodimensionalRMSDProjections2026].
 
 #+BEGIN_SRC dot :file ./images/dot/neb-viz-pipeline.png :cmdline -Kdot -Tpng -Gdpi=220 :cache yes :exports none
 digraph NEBProjectionPipeline {
@@ -27674,9 +27699,9 @@ dashed contours of the posterior variance spread out.
 ** When the path turns
 The cycloaddition stays near the diagonal. The Grignard addition
 [@birkholzUsingBondingGuide2015] and the bicyclobutane ring opening from the
-mlFSM work [@marksIncorporationInternalCoordinates2025] do not. Both bow away
-from the reactant-product diagonal in the $s,d$ plane. A 1D profile counts that
-bend as extra arc length and drops its direction.
+mlFSM work [@marksIncorporationInternalCoordinates2025] do not. The diagonal in
+the $r,p$ plot becomes the horizontal axis in the $s,d$ plot.
+A 1D profile counts the bend as extra arc length and drops its direction.
 
 #+caption: Grignard addition. The band bows off the reactant-to-product line, and Birkholz's reference saddle sits just above and left of the highest image (marked SP). The last band zigzags between s of 1 and 2.2 Angstrom, where the images are far apart (see the spacing plot), and the surface below d of -0.5 has almost no samples, so its colour there is the GP mean rather than data. The 1D coordinate counts the whole bend as arc length.
 #+ATTR_HTML: :class plot
@@ -27757,7 +27782,7 @@ additional paper by Henkelman and Jónsson on estimating the tangent to the band
 CLOSED: [2026-12-13 Sun 17:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: plots-in-the-hub
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_DATE: 2026-12-13
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png")
@@ -27791,8 +27816,10 @@ one of my talks on the subject will attest.
 The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
 Incidentally this is a fairly good reason to keep the structures at
 the bottom of the plot. The two distances to the end points do not
-uniquely specify a structure. I've gone into some detail about this
-in the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
+uniquely specify a structure.
+I get 0.0140 Angstrom if I superpose the two structures directly.
+I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates
+from the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
 For those of you rather more interested in the NEB than in where
 I put the PNGs, I've collected the [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] in
 OokCite. One can get the lot as a BibTeX file.

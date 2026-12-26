@@ -1,0 +1,358 @@
+#+author: Rohit Goswami
+#+hugo_base_dir: ../
+#+hugo_front_matter_format: yaml
+#+hugo_front_matter_key_replace: description>summary
+#+hugo_auto_set_lastmod: nil
+#+bibliography: biblio/myWork.bib
+#+property: header-args :eval never-export
+
+* DONE How far apart are two dots on an NEB plot? :@notes:science:eon:neb:visualization:python:
+CLOSED: [2026-12-25 Fri 19:00]
+:PROPERTIES:
+:EXPORT_FILE_NAME: neb-rmsd-projection
+:EXPORT_DESCRIPTION: Image 12 and an ORCA saddle are 0.0094 angstrom apart on my plot. I get a different answer if I superpose the molecules. Where did the rest go?
+:EXPORT_HUGO_PANDOC_CITATIONS: t
+:EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("EON")
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/ethylene-web.png")
+:END:
+
+#+begin_quote
+I get 0.0094 Angstrom from the dots and 0.0140 Angstrom from the
+molecules.
+#+end_quote
+
+** Background
+
+In [[https://rgoswami.me/posts/plots-in-the-hub/][a post ostensibly about where to put PNG files]]
+I made rather a fuss about the words /in the projection/.
+I had two estimates of the saddle point for the cycloaddition of ethylene
+and nitrous oxide.
+One was image 12 of a nudged elastic band (NEB).
+The other came from a separate calculation with ORCA.
+I had practically managed to hide one under the symbol for the other.
+
+It occurs to me that in [[https://rgoswami.me/posts/neb-visualizations/][Visual Diagnostics for NEB Paths]]
+I went from a set of Cartesian coordinates to a pair of axes labelled
+$s$ and $d$ in a paragraph.
+Having taken the trouble to put Angstroms on /both/ axes, I ought to be
+able to say what I measured.
+
+** A distance between two structures
+
+Suppose I have two files, each with the positions of the same $N$ atoms.
+I subtract the coordinates in one from those in the other, square the
+length of each of the $N$ little arrows and average.
+Taking the square root gets me back to a length, the root-mean-square
+deviation (RMSD).
+I divide by $N$ here.
+Dividing by the number of Cartesian components, $3N$, would make all my
+distances smaller by a factor of $\sqrt{3}$.
+
+There is an irritating feature of this prescription.
+I can move the origin in one file by a metre and get an RMSD of a metre
+for two copies of the same molecule.
+
+Write $x_i$ and $y_i$ for the positions, $Q$ for a rotation and $\pi$
+for a correspondence between the atoms.
+For the moment I have decided which atom goes with which.
+What translation $t$ should I add to $Qy_{\pi(i)}$?
+
+\[
+ f(t)=\frac{1}{N}\sum_i \|x_i-Qy_{\pi(i)}-t\|^2 .
+\]
+
+Setting the derivative with respect to $t$ to zero gives
+$t=\bar x-Q\bar y$, where the bars denote the two centroids.
+So much for the metre.
+Put $X_i=x_i-\bar x$ and $Y_i=y_i-\bar y$.
+The distance I use in the [[https://doi.org/10.1016/j.mex.2026.103851][paper]]
+[@goswamiTwodimensionalRMSDProjections2026] is then
+
+\[
+ \delta(X,Y)=\min_{Q,\pi}
+ \sqrt{\frac{1}{N}\sum_i\|X_i-QY_{\pi(i)}\|^2}.
+\]
+
+I have used $\delta$ since I am going to need $d$ for something else.
+All the atoms get the same weight.
+$Q$ is a proper rotation, i.e. I cannot turn one enantiomer into the
+other by reflecting the coordinates.
+
+For a given ordering of the atoms, expanding the square leaves me with
+just one term which depends on $Q$.
+I want to make $\sum_i X_i\cdot QY_{\pi(i)}$ as large as possible.
+This is the [[https://doi.org/10.1107/S0567739476001873][Kabsch fit]].
+With the same atoms in the same order in every image I can stop here.
+
+The order of the hydrogens in somebody else's XYZ file need not have
+anything to do with the order in mine.
+This is where the search over $\pi$ comes in.
+I allow exchanges within a species.
+In the landscape plots I used [[https://doi.org/10.1021/acs.jcim.1c00567][iterative rotations and assignments]]
+(IRA) to find a correspondence.
+There is a choice to be made here.
+If I am following one particular hydrogen from one end of the band to the
+other, allowing it to trade places with another hydrogen rather defeats
+the purpose.
+
+** How do I get a plane out of this?
+
+I have a reactant $R$, a product $P$ and an image $X$ somewhere in
+between.
+I calculate
+
+\[
+ L=\delta(R,P),\quad r=\delta(X,R),\quad p=\delta(X,P).
+\]
+
+That last pair is already enough to make a plot.
+Where do the end points go?
+The distance from the reactant to itself is zero, so I have to put $R$
+at $(0,L)$ and $P$ at $(L,0)$.
+The line joining them has equation $r+p=L$.
+For $L=0$ I have only one point and no way of choosing a direction
+from it to the other one.
+
+I would like to read from left to right.
+Subtracting the position of $R$ from that of $P$ gives $(L,-L)$,
+of length $\sqrt{2}L$.
+Divide through by this length to get a unit vector along the line.
+Turn it through a right angle to get the second one.
+
+\[
+ e_s=\frac{(1,-1)}{\sqrt{2}},\qquad
+ e_d=\frac{(1,1)}{\sqrt{2}}.
+\]
+
+Move the origin to $R$.
+The vector to my image is now $(r,p-L)$.
+Taking the scalar product with each of the two unit vectors gives
+
+\[
+ \begin{aligned}
+ s &= (r,p-L)\cdot e_s = \frac{r-p+L}{\sqrt{2}},\\
+ d &= (r,p-L)\cdot e_d = \frac{r+p-L}{\sqrt{2}}.
+ \end{aligned}
+\]
+
+This accounts for the slightly odd length of the horizontal axis.
+The product is at $s=\sqrt{2}L$.
+I have occasionally been tempted to divide by 2 instead, which puts the
+product at $L$.[fn:scale]
+Try it with the distance between any two dots.
+It shrinks by a factor of $\sqrt{2}$.
+
+*** What does the height tell me?
+
+Consider going from $R$ to $P$ via $X$.
+The extra distance I cover in these two hops is $r+p-L$.
+Divide by $\sqrt{2}$ and I have $d$.
+It is the perpendicular distance to the straight line joining the two
+end points /on the plot/.
+I haven't even looked at the neighbouring images yet.
+In particular, I could throw every other intermediate image away and
+get the same $d$ for this one.
+
+There is a useful check on the signs.
+The triangle inequality gives me
+
+\[
+ |r-p|\le L\le r+p
+ \quad\Longrightarrow\quad
+ 0\le s\le\sqrt{2}L,\qquad d\ge 0 .
+\]
+
+To see why the triangle inequality survives the alignments, line up
+$R$ and $P$ separately with $X$.
+The ordinary triangle inequality holds for the three arrays in this
+common frame.
+Fitting $R$ directly to $P$ can only shorten the remaining side.
+This argument needs the same set of allowed rotations and relabellings
+throughout, and the minima in the definition of $\delta$.
+
+A tiny negative number at an end point is quite unexceptional in
+floating point arithmetic.
+For an appreciably negative $d$ at a sampled image I would check the
+assignments and the reference structures.
+A numerical search can miss the best assignment.
+The coloured surface below zero in the [[https://rgoswami.me/posts/neb-visualizations/][other post]]
+has a much more mundane explanation.
+I asked for the value of the fit on a rectangular grid.
+
+** Two bonds
+
+I can arrange to lose a fair amount of information with all of three
+atoms.
+Put an O at $-a$, a C at zero and an N at $b$ on a line.
+I have picked three different elements so there is no question of
+permuting them.
+Please don't attach any chemical significance to the bond lengths :)
+
+#+caption: I can get from R to P via A or via B.
+#+attr_html: :class plot :alt At R both bonds are 1 Angstrom. A and B have opposite long bonds. At P both are 2 Angstrom.
+[[file:images/neb-rmsd/two-chains-web.png]]
+
+If the two lengths change by $u$ and $v$, the displacements are
+$(-u,0,v)$.
+The mean is $(v-u)/3$.
+All the atoms are in order along the line, so centring suffices.
+Subtracting the square of the mean from the mean of the squares gives
+
+\[
+ \delta^2=\frac{u^2+v^2}{3}-\left(\frac{v-u}{3}\right)^2
+         =\frac{2}{9}(u^2+uv+v^2).
+\]
+
+For the trip from $R$ to $P$, $u=v=1$ and $L=\sqrt{2/3}$ Angstrom.
+Getting to $A$ changes just the first length, and going on to $P$ changes
+just the second.
+Either way I get $\sqrt{2}/3$ Angstrom.
+Interchanging $u$ and $v$ in the expression above does precisely nothing.
+
+#+caption: The orange segment measures d. A and B share the orange dot.
+#+attr_html: :class plot :alt The endpoint diagonal becomes horizontal. Two paths coincide above it. Shading marks the region allowed by the triangle inequalities.
+[[file:images/neb-rmsd/rotate-web.png]]
+
+So for both $A$ and $B$ I have $s=0.5774$ and $d=0.0893$ Angstrom.
+How far is $A$ from $B$?
+Put $u=-1$ and $v=1$ in the same expression.
+I get 0.4714 Angstrom between the structures and zero between the dots.
+For that matter, the structure halfway along a straight interpolation,
+with both lengths 1.5 Angstrom, is 0.2357 Angstrom from $A$.
+There goes another perfectly plausible interpretation of the 0.0893.
+
+#+html: {{< rmsd-example >}}
+
+There is nothing special about the two corners I have picked.
+Stretch one bond a little, then interchange the lengths.
+The structures move and the dot stays put.
+Stretch the two equally and the dot travels along $d=0$.
+
+*** Which step lost the information?
+
+I can undo the rotation with pencil and paper.
+
+\[
+ r=\frac{s+d}{\sqrt{2}},\qquad
+ p=L+\frac{d-s}{\sqrt{2}}.
+\]
+
+It was the business of keeping just two distances that did it.
+For any two images $X$ and $Y$, write $D$ for the distance between
+their dots.
+Pythagoras gives
+
+\[
+ D^2=(\Delta s)^2+(\Delta d)^2=(\Delta r)^2+(\Delta p)^2 .
+\]
+
+Each of the last two differences in absolute value is at most
+$\delta(X,Y)$, again by the triangle inequality.
+Consequently $D/\sqrt{2}$ is a lower bound on the RMSD between the
+structures.
+I have no corresponding guarantee that two structures are close when
+$D$ is small.
+The example above is particularly unkind in this respect.
+I could multiply all the lengths by a hundred and the two dots would
+still coincide.
+
+** Back to the cycloaddition
+
+I have taken the numbered bands from the [[https://doi.org/10.24435/materialscloud:6r-3y][archive]]
+and kept the atom identities fixed.
+This is enough to repeat the calculation with
+[[https://chemparseplot.rgoswami.me/][~chemparseplot~]].
+The numbering in the files starts at zero.
+
+#+begin_src python
+from pathlib import Path
+
+from chemparseplot.parse.eon.con_io import read_con_as_ase
+from chemparseplot.parse.eon.neb_history import native_rmsd
+from chemparseplot.parse.projection import compute_projection_basis, project_to_sd
+
+folder = Path("data/system_100")
+band = read_con_as_ase(folder / "neb_path_028.con")
+for atoms in band:
+    atoms.pbc = False
+
+ends = band[0], band[-1]
+r, p = native_rmsd(band, ends)
+basis = compute_projection_basis(r, p)
+s, d = project_to_sd(r, p, basis)
+print(r[12], p[12], s[12], d[12])
+#+end_src
+
+~compute_projection_basis~ takes the actual first and last pairs of
+distances and normalises their difference.
+I keep ~ends~ and ~basis~ when I go back to step 8.
+Recomputing them for every curve would rather complicate comparing two
+calculations in which the end points had moved.
+
+#+caption: I have used the same abscissa for the two panels.
+#+attr_html: :class plot :alt Open circles show step 8. By step 28 image 12 has shifted right and almost covers the independent ORCA saddle. Image 8 sits furthest above the line.
+[[file:images/neb-rmsd/ethylene-web.png]]
+
+The energy of image 12 relative to $R$ went from 1.034214 to
+1.025562 eV.
+Both round to the 1.03 eV I was complaining about.
+In the meantime $s$ went from 0.5842 to 0.6067 Angstrom.
+Also, the image furthest up in the top panel is number 8.
+Its energy is only 0.2561 eV above the reactant.
+
+For step 28 I get $L=0.626690$ Angstrom.
+Here are the numbers for the two symbols I had difficulty separating.
+
+| Structure |        r |        p |        s |        d |
+|-----------+----------+----------+----------+----------|
+| Image 12  | 0.441533 | 0.210150 | 0.606749 | 0.017673 |
+| ORCA      | 0.447025 | 0.202476 | 0.616059 | 0.016129 |
+
+All four columns are in Angstrom.
+For instance, add the first two entries for image 12, subtract 0.626690
+and divide by $\sqrt{2}$.
+That gets me the last column.
+Using the last two columns to measure the distance between the dots
+gives me 0.009437 Angstrom, the same answer I get from the first two.
+
+I can of course dispense with the end points altogether.
+I put the atoms of the [[https://github.com/HaoZeke/nebviz_repro/blob/5d3316132dcc20a88647ff76f626f3a515147980/eonRuns/resources/ewNEB/configurations/system100-sp.xyz][ORCA structure]]
+in the order of the CON file, retaining the order within each element,
+and fit it directly to image 12.
+The RMSD of the nine atoms comes out to 0.013950 Angstrom.
+I am quite happy with the agreement in this case.
+For the two sets of bond lengths above I should have been rather badly
+misled.
+
+** A few more dots
+
+#+caption: Twenty images apiece. Diamonds mark the highest energies.
+#+attr_html: :class plot :alt The cycloaddition barely rises from the axis. Grignard addition reaches 0.54 Angstrom and bicyclobutane opening reaches 0.31. Neither maximum coincides with its diamond.
+[[file:images/neb-rmsd/three-bands-web.png]]
+
+I have resisted the temptation to make each of the three bands fill its
+panel.
+The maximum $d$ for the cycloaddition is 0.0351 Angstrom.
+For the Grignard addition it is 0.5365 Angstrom.
+Even here the highest energy is at image 6 and the largest detour at
+image 9.
+As for how far the band has travelled, the Grignard file ends at a path
+coordinate of 34.147 Angstrom.
+The last dot on my plot is at 2.760 Angstrom.
+The former adds displacements along the band.
+I can get the latter from precisely two structures.
+
+I have put the [[https://rgoswami.me/data/neb-rmsd/distances.csv][80 rows of numbers]] in a CSV file.
+The [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/neb-rmsd-projection][script and instructions]]
+include the XYZ comparison, the check on the inverse and the commands for
+getting the four bands.
+Running ~uv run --script figures.py~ on its own makes the first two figures
+without the large archive.
+The [[https://rgpycrumbs.rgoswami.me/cycloaddition.html][cycloaddition]]
+can also be turned about and inspected at leisure.
+
+[fn:scale] I did just that in the first version of the script which reduces
+the eOn tables for the blog. Multiply the old $s$ and $d$ columns by
+$\sqrt{2}$ to compare them with the orthonormal axes here.
