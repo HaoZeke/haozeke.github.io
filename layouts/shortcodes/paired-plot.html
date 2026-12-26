@@ -19,6 +19,8 @@
 {{- end -}}
 {{- if not (.Page.Store.Get "plot-pairs") -}}
   {{- .Page.Store.Set "plot-pairs" true -}}
+  {{- $css := resources.Get "css/plot-pairs.css" | minify | fingerprint "sha384" -}}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
   {{- $js := resources.Get "js/plot-pairs.js" | minify | fingerprint "sha384" -}}
   <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
 {{- end -}}
