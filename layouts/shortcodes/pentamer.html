@@ -1,0 +1,60 @@
+{{- $js := resources.Get "js/pentamer.js" | minify | fingerprint "sha384" -}}
+{{- $css := resources.Get "css/pentamer.css" | minify | fingerprint "sha384" -}}
+{{- if ne (len hugo.Data.pentamer) 9 -}}{{ errorf "Expected nine pentamer frames" }}{{- end -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<div class="exchange-model no-sembr" hidden data-pentamer
+     data-frames="{{ hugo.Data.pentamer | jsonify }}" data-pagefind-ignore>
+  <fieldset>
+    <legend>Follow the exchange</legend>
+    <p id="exchange-instructions">Go from image 4 to image 1. Watch the orange dot when you
+      allow all the assignments. What moved on the left?</p>
+    <label for="exchange-image">
+      <span>Image</span>
+      <input id="exchange-image" aria-describedby="exchange-instructions" type="range" min="0" max="8" step="1" value="4">
+      <span aria-hidden="true" data-image></span>
+    </label>
+    <svg viewBox="0 0 356 206" aria-hidden="true" focusable="false">
+      <g fill="currentColor" text-anchor="middle" font-size="14">
+        <text x="80" y="17">Along the x axis</text>
+        <text x="268" y="17">Distances</text>
+        <g fill="none" stroke="currentColor" opacity=".4">
+          <path d="M 6,109 H 154 M 80,35 V 183"/>
+          <path d="M 196,35 V 181 H 342"/>
+        </g>
+        <g fill="white" font-weight="bold" font-size="15">
+          {{ range $index, $color := slice "#00665d" "#00665d" "#56436f" "#ad3812" "#ad3812" }}
+            <g data-atom="{{ $index }}">
+              <circle r="12" fill="{{ $color }}" stroke="currentColor" stroke-width=".75"/>
+              <text y="5">{{ $index }}</text>
+            </g>
+          {{ end }}
+        </g>
+        <text x="80" y="201">y</text>
+        <text x="10" y="99">z</text>
+        <text x="268" y="201">r</text>
+        <text x="185" y="106">p</text>
+        <g stroke="currentColor" fill="none">
+          <line data-baseline x1="196" y1="51" x2="326" y2="181" stroke-dasharray="5 4"/>
+          <polyline data-path stroke-width="1.8"/>
+          <g data-sites></g>
+          <circle data-current r="6.4" fill="#ed9741" stroke-width="2"/>
+        </g>
+        <text data-start x="213" y="45">R</text>
+        <text data-end x="336" y="170">P</text>
+      </g>
+    </svg>
+    <label for="exchange-free">
+      <input type="checkbox" id="exchange-free">
+      Allow all 120 assignments
+    </label>
+    <output for="exchange-image exchange-free" aria-live="polite" aria-atomic="true">
+      <span data-rp></span>
+      <span data-coords></span>
+      <span data-energy></span>
+      <span data-gap></span>
+    </output>
+    <small>The left view drops x. Both fits on the right use x, y and z.
+      Each energy is relative to the reactant.</small>
+  </fieldset>
+</div>
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
