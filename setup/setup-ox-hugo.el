@@ -69,6 +69,10 @@
                                         (file-name-directory load-file-name))))
   (when (file-exists-p vendor-ox-hugo)
     (load vendor-ox-hugo nil 'nomessage)))
+
+;; Copy plot originals before preparing the light and dark Hugo sources.
+(add-to-list 'org-hugo-external-file-extensions-allowed-for-copying "webp")
+
 (defun rg-csl--hugo-lang-before (info)
   "Use the document language of INFO as the language ox-hugo records.
 HUGO_LOCALE still wins when the post names one.
