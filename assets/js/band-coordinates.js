@@ -46,10 +46,13 @@
     perpendicular(raw, [x, y], rawPoint({r: r - h, p: p - h}));
     perpendicular(rotated, plotPoint(point), plotPoint({s, d: 0}));
     label("image-number", image.value + " / 19");
-    label("distances", "r = " + length(r) + "    p = " + length(p));
+    label("r", "r = " + length(r));
+    label("p", "p = " + length(p));
     label("sum", "r + p \u2212 L = " + length(2 * h));
-    label("coordinates", "s = " + length(s) + "     d = " + length(d));
-    label("energy", "Step " + step + ", image " + image.value + ", E = " + number(energy) + " eV");
+    label("s", "s = " + length(s));
+    label("d", "d = " + length(d));
+    label("selection", "Step " + step + ", image " + image.value);
+    label("energy", "E = " + number(energy) + " eV");
   }
   function selectBand(which) {
     step = which;
