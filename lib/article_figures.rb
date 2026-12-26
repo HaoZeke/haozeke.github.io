@@ -362,7 +362,7 @@ module ArticleFigures
   # Org exports the linked image. Copy its dark companion from the same source
   # directory so the web page and both PDF editions use the same pair.
   def prepare_pair(root, src)
-    raise ArgumentError, "Expected a local plot: #{src}" unless src.match?(%r{\A/ox-hugo/[\w-]+\.png\z})
+    raise ArgumentError, "Expected a local plot: #{src}" unless src.match?(%r{\A/ox-hugo/[\w-]+\.(?:png|webp)\z})
 
     name = File.basename(src)
     base = File.realpath(File.join(root, "content-org/images"))
@@ -370,7 +370,7 @@ module ArticleFigures
     raise ArgumentError, "Expected one plot called #{name}" unless paths.one?
 
     source = paths.first
-    dark = source.delete_suffix(".png") + "-dark.png"
+    dark = source.sub(/(\.[^.]+)\z/) { |extension| "-dark#{extension}" }
     [source, dark].each do |path|
       unless File.file?(path) && File.realpath(path).start_with?(base + "/") && raster_dimensions(path)
         raise ArgumentError, "Missing or invalid plot: #{path}"
