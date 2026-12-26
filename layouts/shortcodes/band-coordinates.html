@@ -1,0 +1,73 @@
+{{- $js := resources.Get "js/band-coordinates.js" | minify | fingerprint "sha384" -}}
+{{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
+{{- $data := os.ReadFile "static/data/neb-rmsd/distances.csv" | transform.Unmarshal -}}
+{{- $images := slice -}}
+{{- range $row := $data -}}
+  {{- if eq (index $row 0) "system_100" -}}
+    {{- $images = $images | append (dict "step" (index $row 1) "image" (index $row 2) "r" (index $row 4) "p" (index $row 5) "energy" (index $row 8)) -}}
+  {{- end -}}
+{{- end -}}
+{{- if ne (len $images) 40 -}}{{ errorf "Expected two cycloaddition bands of twenty images" }}{{- end -}}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+<div class="rmsd-model band-coordinates no-sembr" hidden data-band-images="{{ $images | jsonify }}" data-pagefind-ignore>
+  <fieldset>
+    <legend>One image in two coordinate systems</legend>
+    <label for="band-image">Image
+      <input id="band-image" type="range" min="0" max="19" value="12" step="1">
+      <span aria-hidden="true" data-image-number></span>
+    </label>
+    <div role="group" aria-label="Optimisation step">
+      <button type="button" data-step="8" aria-pressed="false">Step 8</button>
+      <button type="button" data-step="28" aria-pressed="true">Step 28</button>
+    </div>
+    <div class="projection-panes" aria-hidden="true">
+      <svg viewBox="0 0 232 224" focusable="false">
+        <path d="M32 15V188H210" stroke="currentColor" fill="none"/>
+        <path d="M32 26L194 188" stroke="currentColor" stroke-dasharray="3 3"/>
+        <g fill="currentColor" font-size="13" text-anchor="middle">
+          <text x="20" y="29">R</text><text x="194" y="204">P</text>
+          <text x="112" y="211">r (&#197;)</text>
+          <text transform="translate(17 107) rotate(-90)">p (&#197;)</text>
+          <text x="124" y="24" font-weight="bold">Two RMSDs</text>
+        </g>
+        <path data-path fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <g data-dots fill="currentColor"></g>
+        <path data-guide fill="none" stroke="currentColor" stroke-dasharray="2 3" opacity=".7"/>
+        <line data-perp stroke="var(--distance-ink)" stroke-width="3.2"/>
+        <circle data-point r="5" fill="var(--distance-ink)" stroke="currentColor"/>
+      </svg>
+      <svg viewBox="0 0 232 224" focusable="false">
+        <path d="M38 38V188H212M38 122H209M38 56H209" stroke="currentColor" stroke-opacity=".28" fill="none"/>
+        <path d="M38 38V188H212" stroke="currentColor" fill="none"/>
+        <g fill="currentColor" font-size="12" text-anchor="middle">
+          <text x="38" y="204">R</text><text x="209" y="204">P</text>
+          <text x="119" y="211">s (&#197;)</text>
+          <text x="21" y="60">0.04</text><text x="21" y="126">0.02</text>
+          <text x="22" y="39">d (&#197;)</text>
+          <text x="130" y="24" font-size="13" font-weight="bold">Expanded d axis</text>
+        </g>
+        <path data-path fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <g data-dots fill="currentColor"></g>
+        <line data-perp stroke="var(--distance-ink)" stroke-width="3.2"/>
+        <circle data-point r="5" fill="var(--distance-ink)" stroke="currentColor"/>
+      </svg>
+    </div>
+    <output for="band-image" aria-live="polite" aria-atomic="true">
+      <span class="quantities" data-distances>
+        <span data-r></span> <span data-p></span>
+      </span>
+      <span data-sum></span>
+      <span class="quantities">
+        <span data-s></span> <span data-d></span>
+      </span>
+      <span class="quantities">
+        <span data-selection></span> <span data-energy></span>
+      </span>
+    </output>
+    <div>
+      <button type="button" data-maximum="energy">Highest energy</button>
+      <button type="button" data-maximum="d">Largest deviation</button>
+    </div>
+  </fieldset>
+</div>
+<script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
