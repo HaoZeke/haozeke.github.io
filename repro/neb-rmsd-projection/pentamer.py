@@ -9,6 +9,7 @@
 
 import argparse
 import csv
+import json
 import os
 from itertools import permutations
 from pathlib import Path
@@ -69,6 +70,7 @@ def fit_all(atoms, reference):
 def compare(gp, standard):
     band, stored, direct, roles = read_images(gp)
     other, other_stored, other_direct, _ = read_images(standard)
+    np.testing.assert_allclose(other_stored, other_direct, rtol=0, atol=1e-6)
     ends = (band[0], band[-1])
     for end, ref in zip(ends, (other[0], other[-1]), strict=True):
         np.testing.assert_array_equal(end.arrays["atom_id"], ref.arrays["atom_id"])
@@ -123,8 +125,22 @@ def compare(gp, standard):
             name, "barriers, file and LJ:", pred.max() - pred[0], exact.max() - exact[0]
         )
     print("GP image labels:", roles)
+    # The view along x hides one dimension. The RMSDs use all three.
+    frames = []
+    for i, image in enumerate(band):
+        centered = image.positions - image.positions.mean(axis=0)
+        frames.append(
+            {
+                "yz": centered[:, 1:].round(7).tolist(),
+                "fixed": [float(r[i]), float(p[i])],
+                "free": [float(free[0][i]), float(free[1][i])],
+                "stored": float(stored[i] - stored[0]),
+                "direct": float(direct[i] - direct[0]),
+            }
+        )
     return (
         out,
+        frames,
         (r, p, free),
         (
             s,
@@ -237,7 +253,10 @@ def main():
     parser.add_argument("--out", type=Path, default=Path(__file__).parent / "build")
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True, parents=True)
-    rows, planes, bands = compare(args.gp, args.standard)
+    rows, frames, planes, bands = compare(args.gp, args.standard)
+    (args.out / "pentamer.json").write_text(
+        json.dumps(frames, indent=2) + "\n", encoding="utf-8"
+    )
     with (args.out / "pentamer.csv").open("w", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(
