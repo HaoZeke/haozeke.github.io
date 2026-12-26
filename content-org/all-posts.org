@@ -23172,7 +23172,7 @@ languages instead of shells[fn:: At any rate, I do relish not having to transfor
 CLOSED: [2026-02-16 Sun 11:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: windows-compat-sci-cpp
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true
@@ -23181,16 +23181,16 @@ CLOSED: [2026-02-16 Sun 11:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/flang-msvc-capnp.png")
 :END:
 #+BEGIN_QUOTE
-Notes on cross-platform portability for scientific codes with legacy components.
+I called a file ~aux.py~. Three years later I called another one
+~CON.cpp~.
 #+END_QUOTE
 ** Background
-Most computational chemistry codes are developed on Linux. macOS shows up in CI
-matrices or in workshops, a [[https://github.com/conda-forge/eon-feedstock][conda-forge feedstock]] might cover the major
-platforms, but Windows tends to be tested last and debugged reluctantly [fn::
-which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive]. This is simply a
-consequence of the platforms available in most research groups and the
-priorities of the people writing the code [fn:: I haven't had a windows machine
-in over a decade and a half].
+I haven't had a Windows machine in over a decade and a half. This
+is rather inconvenient when somebody tries to install a package I
+maintain on one. Most of the computational chemistry I come across
+is done on Linux. I run into macOS at workshops and both turn up in CI.
+It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows
+[fn:: Which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive.].
 
 I have been maintaining [[https://eondocs.org][eOn]] [fn:whatiseon] for a while now, through a GPR-dimer
 implementation [@goswamiEfficientImplementationGaussian2025b], an on-the-go
@@ -23208,11 +23208,10 @@ Windows-specific failure modes. Each has cost at least one CI cycle and
 occasionally an afternoon.
 
 ** Reserved Filenames
-Windows inherits from DOS a set of [[https://stackoverflow.com/questions/1976007/what-characters-are-forbidden-in-windows-and-linux-directory-names][reserved device names]] that cannot be used as
-filenames, regardless of extension: ~CON~, ~PRN~, ~AUX~, ~NUL~, ~COM1~ through
-~COM9~, ~LPT1~ through ~LPT9~. Case-insensitive, naturally. The [[https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file][Microsoft
-documentation]] is thorough, but in practice most people discover these
-constraints from a CI failure rather than from reading the docs.
+The DOS [[https://stackoverflow.com/questions/1976007/what-characters-are-forbidden-in-windows-and-linux-directory-names][device names]] include ~CON~, ~PRN~, ~AUX~, ~NUL~, ~COM1~
+through ~COM9~ and ~LPT1~ through ~LPT9~. The unfortunate bit for me is
+in the [[https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file][Microsoft documentation]]. Changing case or appending an extension
+doesn't help.
 *** ~aux.py~ in ~asv_runner~ (2023)
 When writing [[https://github.com/airspeed-velocity/asv_runner][asv_runner]], the runner component for the ~asv~ benchmarking tool, I
 had a perfectly reasonable file called ~asv_runner/aux.py~ for auxiliary
@@ -23233,9 +23232,9 @@ Three years later, while adding ~.con~ file support to [[https://github.com/chem
 implementation files ~CON.hpp~ and ~CON.cpp~ after the format they
 implement [fn:confmt]. ~CON~ is of course also a reserved device name.
 
-The files were renamed to ~_CON.hpp~ and ~_CON.cpp~. The list of reserved names
-is short enough to memorize, but apparently long enough to forget between
-projects. The divergence in kernel handling is shown in Figure [[fig:win-filename-clash]].
+I renamed the files to ~_CON.hpp~ and ~_CON.cpp~. Apparently three
+years is quite enough time for me to forget the list in
+Figure [[fig:win-filename-clash]].
 #+BEGIN_SRC dot :file ./images/dot/win-filename-clash.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph FilenameClash {
 rankdir=TB;
@@ -23290,10 +23289,11 @@ check_win -> block_win [label="Match Found"];
 [[file:./images/dot/win-filename-clash.png]]
 
 ** Stack Sizes and Legacy Fortran
-The default stack size on Linux is typically 8 MB (~ulimit -s~). On Windows, it
-is 1 MB. This is rarely a problem for modern C++ since ~Eigen::MatrixXd~ and
-friends allocate on the heap, but it matters enormously for legacy Fortran,
-where local arrays live on the stack by default.
+I generally get 8192 from ~ulimit -s~ on Linux, i.e. 8 MB. The
+[[https://learn.microsoft.com/en-us/cpp/build/reference/stack-stack-allocations][default stack reserve]] for an executable linked with MSVC is 1 MB.
+I seldom have to think about this with ~Eigen::MatrixXd~, since the
+entries live on the heap. Where a compiler puts the local arrays in
+an old Fortran routine is rather more interesting.
 *** The GAGAFE Subroutine
 The eOn code includes Embedded Atom Model potentials implemented in Fortran 77.
 The core routine is called ~GAGAFE~, and I rather enjoy knowing where the name
@@ -23313,12 +23313,9 @@ in the F77 code I wrote when I moved to Seattle in 1988.
 -- [[https://hj.hi.is/indexE.html][Hannes Jónsson]] (private communication)
 #+END_QUOTE
 
-There is something appealing about a subroutine name with a provenance older
-than most of its users. The code has been running continuously for over four
-decades, and it still works.. except on Windows, where the local arrays blow
-the stack.
-
-The subroutine declares arrays dimensioned with compile-time constants:
+I particularly like the fact that the name goes back to a PDP-11.
+Have a look at the dimensions in the version I was trying to run
+on Windows.
 
 #+begin_src fortran
 c parameters.cmn
@@ -23329,10 +23326,11 @@ c gagafeDblexp.f
       DIMENSION RA1(MAXCOO), RA2(MAXCOO), FA1(MAXCOO), FA2(MAXCOO)
 #+end_src
 
-~phi~ and ~phivirst~ alone consume around 3 MB. Including the remaining arrays,
-the total stack footprint is roughly around 3.6 MB which is well beyond the 1 MB
-Windows default.  The client crashes on entry to the potential routine with exit
-code ~3221225725~ (decimal), which is ~0xC00000FD~: ~STATUS_STACK_OVERFLOW~ (see Figure [[fig:win-stack-overflow]]).
+At eight bytes per entry I have already asked for 3,200,000 bytes
+between ~phi~ and ~phivirst~. With the other arrays I get about 3.6 MB
+on the stack in this build. The client dies on entry to the routine.
+Converting the exit code ~3221225725~ to hexadecimal gives
+~0xC00000FD~, or ~STATUS_STACK_OVERFLOW~ (Figure [[fig:win-stack-overflow]]).
 
 #+BEGIN_SRC dot :file ./images/dot/win-stack-overflow.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph StackSize {
@@ -23371,7 +23369,7 @@ arrays -> win_stack [label="Overflows\n(0xC00000FD)", color="#e53935", penwidth=
 #+RESULTS[ceaf77ad1ee100d26d9f20f64e8a429548fba336]:
 #+NAME: fig:win-stack-overflow
 #+LABEL: fig:win-stack-overflow
-#+CAPTION: GAGAFE's 3.6 MB stack arrays fit Linux's 8 MB default and overflow Windows' 1 MB default.
+#+CAPTION: In this build the local arrays in GAGAFE take about 3.6 MB. They fit on an 8 MB stack and overflow a 1 MB stack.
 [[file:./images/dot/win-stack-overflow.png]]
 
 *** The Fix
@@ -23387,21 +23385,18 @@ if is_windows
 endif
 #+end_src
 
-The alternative is refactoring the Fortran to use ~ALLOCATABLE~ arrays or
-~COMMON~ blocks. For code with this kind of lineage, the linker flag is less
-invasive. More on working with inherited Fortran in general can be found in an
-[[Handling Legacy Fortran Code][earlier post]].
+I could have rewritten the Fortran using ~ALLOCATABLE~ arrays or
+~COMMON~ blocks. For once I could leave [[Handling Legacy Fortran Code][the Fortran]] alone and change
+a linker flag.
 ** Stdout Redirection and ~spdlog~
-The ~spdlog~ logging library provides ~stdout_color_sink_mt~, which uses ANSI
-escape codes on Linux and ~WriteConsole~ on Windows for colored output. The
-catch: ~WriteConsole~ [[https://github.com/gabime/spdlog/issues/1147][only works]] when the output handle is an actual
-console [fn:writeconsole]. When a parent process redirects stdout to a file
-as the eOn Python server does for every client job, ~WriteConsole~ fails
-silently.
+The eOn Python server redirects the standard output of each client
+to a file. With ~stdout_color_sink_mt~ I got an empty file on Windows.
+There was nothing on stderr either.
 
-The symptom is that the client produces no stdout whatsoever. stderr is empty.
-The exit code may or may not be informative depending on what else breaks
-downstream. The fix is to select the non-color sink:
+On Linux ~spdlog~ used ANSI escape sequences for the colours. On
+Windows it called ~WriteConsole~, which [[https://github.com/gabime/spdlog/issues/1147][expects a console handle]]
+[fn:writeconsole]. I had given it a file. I could get my output back
+by giving up the colours.
 
 #+begin_src cpp
 #ifdef _WIN32
@@ -23413,8 +23408,8 @@ downstream. The fix is to select the non-color sink:
 #endif
 #+end_src
 
-This took longer to diagnose than it should have, mostly because "no output"
-does not immediately suggest "color codes", a mechanism detailed in Figure [[fig:spdlog-sink-flow]].
+It took me a while to suspect the choice of colour in a log file I
+couldn't read (Figure [[fig:spdlog-sink-flow]]).
 
 #+BEGIN_SRC dot :file ./images/dot/spdlog-sink-flow.png :cmdline -Kdot -Tpng -Gdpi=150 :cache yes :exports none
 digraph SpdlogSink {
@@ -23466,10 +23461,12 @@ std_io -> success [label="Works on Files"];
 #+CAPTION: ~spdlog~'s Windows color sink calls ~WriteConsole~, which drops the line when stdout is a file.
 [[file:./images/dot/spdlog-sink-flow.png]]
 
-This has *been fixed* in recent versions of ~spdlog~, and was likely simply masking errors from the ~gagafe~ issue.
+More recent versions of ~spdlog~ have fixed this. In my case I suspect
+it was hiding the error from ~GAGAFE~.
 
 *** Quill macros and MSVC constexpr
-~spdlog~ left. [[https://github.com/odygrd/quill][Quill]] arrived with [[https://github.com/conda-forge/eon-feedstock/pull/24][eon-feedstock v2.12]] / eOn [[https://github.com/TheochemUI/eOn/pull/327][#327]]. The convenience wrappers were:
+We switched to [[https://github.com/odygrd/quill][Quill]] in eOn [[https://github.com/TheochemUI/eOn/pull/327][#327]] ([[https://github.com/conda-forge/eon-feedstock/pull/24][eon-feedstock v2.12]]). I had the
+following convenience macros.
 
 #+begin_src c
 #define EONC_LOG_INFO(...) LOG_INFO(eonc::log::get(), __VA_ARGS__)
@@ -23479,24 +23476,20 @@ That expands into a ~static constexpr MacroMetadata~ initializer. The logger
 argument is only used at runtime. MSVC still tries to evaluate
 ~eonc::log::get()~ as part of the constexpr scope and dies with ~C2440~ /
 "a non-constant (sub-)expression was encountered" [fn:quillmsvc]. GCC and
-Clang ignore the unused argument. The fix is a logger variable, not a
-function call in the macro argument list. Fourteen files.
-
-Same class as ~interface~: MSVC is stricter about a rule the other compilers
-treat as a suggestion.
+Clang ignore the unused argument. I ended up assigning the result of
+~eonc::log::get()~ to a variable and passing that to the macro. So
+much for the convenience of having the call in fourteen files.
 
 ** The MinGW/MSVC ABI Boundary
-On conda-forge, Fortran libraries are built with MinGW (~m2w64~) because there
-is no MSVC Fortran compiler. The entire grimme-lab stack (~xtb~, ~tblite~, ~dftd4~,
-~mctc-lib~) uses MinGW consistently, so internally there is no mismatch. The
-problem appears when a C++ project built with MSVC needs to link against one of
-these libraries.
+The builds of ~xtb~, ~tblite~, ~dftd4~ and ~mctc-lib~ I was using
+from conda-forge were all built with MinGW (~m2w64~). My C++ client
+was built with MSVC.
 
 This surfaced while enabling Windows builds for the [[https://eondocs.org/releases/v2.10.0/release-notes#v2-10-0-2026-02-15][eOn v2.10.0]] conda-forge
 [[https://github.com/conda-forge/eon-feedstock/pull/18][feedstock]]. eOn links against ~libxtb~ for the tight-binding potential, and
 against ~libtorch~ and ~libmetatensor~ for machine learning potentials. The
-latter two come from the MSVC ecosystem. There is no world in which everything
-uses the same compiler [fn:: wake me when we have the one true universal compiler..].
+latter two were built with MSVC [fn:: Wake me when we have the one
+true universal compiler..].
 *** The Import Library Problem
 MinGW produces ~libxtb.dll.a~ (a GNU-style import library). MSVC's linker does
 not understand this format; it expects ~xtb.lib~. The xtb conda package does not
@@ -23597,18 +23590,16 @@ foreach(lib c10 torch torch_cpu torch_global_deps)
 endforeach()
 #+end_src
 
-The CMake version silently skips missing libraries. The meson version treats
-every entry as mandatory. The fix is to add ~required: false~ and check
-~.found()~, which is the meson equivalent of the CMake pattern [fn:mesonreqfalse].
+For an optional library I can do the same in ~meson~ by passing
+~required: false~ and checking ~.found()~ [fn:mesonreqfalse].
 
 The names themselves also fail to match. conda-forge ~libmetatensor~ ships
 ~Library/lib/metatensor.dll.lib~. eOn's Windows ~find_library~ fallback looks
 for ~libmetatensor~ / ~metatensor.lib~. Neither exists. The [[https://github.com/conda-forge/eon-feedstock][feedstock]]
-~build.bat~ copies the DLL import lib under both names before meson setup, and
-does the same ~lib~-prefix dance for ~metatensor_torch~ and
-~metatomic_torch~. That is a packaging alias, not a meson bug. Teach
-~find_library~ both bare and ~lib~-prefixed candidates, or stop relying on
-filename luck when pkg-config is present.
+~build.bat~ copies the import library under both names before
+~meson setup~. I had to do much the same thing for ~metatensor_torch~
+and ~metatomic_torch~. I would much rather ask ~pkg-config~ where the
+library is when I have the option.
 
 ** Cap'n Proto Code Generation and MSVC
 Adding [[https://capnproto.org/][Cap'n Proto]] RPC support to the [[https://github.com/conda-forge/eon-feedstock/pull/23][v2.11.1 feedstock]] exposed three
@@ -23630,9 +23621,8 @@ capnp compile -oc++:outdir --src-prefix=srcdir schema.capnp
 capnpc -o c++:outdir --src-prefix=srcdir schema.capnp
 #+end_src
 
-This is not documented as a platform difference in the Cap'n Proto docs. The
-~capnp compile~ interface is the stable one; ~capnpc~ appears to be a
-convenience wrapper with inconsistent flag parsing across platforms.
+I couldn't find this difference in the Cap'n Proto documentation. I
+could use ~capnp compile~ on both machines.
 
 *** The ~.c++~ File Extension
 ~capnp compile -oc++~ generates ~Potentials.capnp.c++~ and ~Potentials.capnp.h~.
@@ -23732,11 +23722,9 @@ digraph CapnpWs2 {
 [[file:./images/dot/capnp-ws2-chain.png]]
 
 *** ~interface~ is a Windows macro
-The Cap'n Proto work did not end with code generation. On recent eOn
-feedstock bumps (through [[https://github.com/conda-forge/eon-feedstock][v2.16]]), MSVC builds that include Cap'n Proto RPC
-headers fail with a cascade of template errors that mention
-~IPrintDialogServices~ and other COM symbols. Cap'n Proto's types are fine;
-~windows.h~ is not.
+One of the more puzzling things about building the [[https://github.com/conda-forge/eon-feedstock][v2.16 feedstock]]
+was finding ~IPrintDialogServices~ in the middle of an MSVC diagnostic.
+I have fairly little use for a print dialog in an RPC server.
 
 Win32 headers define ~interface~ as a macro (legacy COM sugar). Cap'n Proto
 templates use ~interface~ as a C++ identifier. The preprocessor rewrites the
@@ -23863,13 +23851,12 @@ digraph FlangMsvcCapnp {
 [[file:./images/dot/flang-msvc-capnp.png]]
 
 *** ~LNK2005~: two Fortran files, one ~potinit_~
-v2.14.0 statically linked aluminum and CuH2 into ~eonclient~. Both defined
-~potinit_~. MSVC reports ~LNK2005~. Linux ~ld~ is happier to pick one. The
-feedstock renamed the CuH2 initializer for [[https://github.com/conda-forge/eon-feedstock/issues/15][issue 15]]; v2.15 moved those
-pots behind ~dlopen~ and the patch went away.
 
-Same lesson as ~ws2_32~: the Windows linker is literal. Duplicate symbols
-are not a suggestion.
+In v2.14.0 I had linked the aluminium and CuH2 potentials statically
+into ~eonclient~. Each provided a ~potinit_~. The link I had tried with
+~ld~ went through, but MSVC gave me a ~LNK2005~. For [[https://github.com/conda-forge/eon-feedstock/issues/15][issue 15]] the
+feedstock renamed the CuH2 initializer. In v2.15 we loaded the potentials
+with ~dlopen~ and I could drop the patch.
 
 *** Flang and ~BIND(C)~ by-value structs
 vesin's Fortran module called ~vesin_neighbors~, which takes ~VesinDevice~
@@ -23879,10 +23866,10 @@ and ~VesinOptions~ by value. LLVM Flang on ~x86_64-pc-windows-msvc~ aborts:
 not yet implemented: passing VALUE BIND(C) derived type for this target
 #+end_src
 
-That is ~Optimizer/CodeGen/Target.cpp:102~. No Fortran consumer of vesin
-builds there at all. ~rgpot~ added ~vesin_neighbors_byref~ (pointers in,
-forwarded by value) and rebound the Fortran module. Upstream candidate,
-same pile as the other vesin patches in eOn [[https://github.com/TheochemUI/eOn/pull/389][#389]].
+The diagnostic comes from ~Optimizer/CodeGen/Target.cpp:102~.
+I couldn't compile the Fortran interface to vesin on that target.
+In ~rgpot~, ~vesin_neighbors_byref~ takes pointers and makes the
+by-value call in C. The other vesin patches are in eOn [[https://github.com/TheochemUI/eOn/pull/389][#389]].
 
 *** Tests that include ~dlfcn.h~
 The metatomic ABI test opened the engine with POSIX ~dlfcn.h~. Linux and
@@ -23892,44 +23879,24 @@ The feedstock first skipped the file, then patched it, then upstream grew
 ~main~ and in the v3.0.0 / v3.1.0 tarballs, so the feedstock no longer
 carries the patch.
 
-That makes the *test* portable. The production loaders
-(~MetatomicEngineLoader~, ~XTBEngineLoader~) still ~#ifndef _WIN32~ and
-return ~nullptr~ on Windows. They do not call ~DynLib~. A green ABI test
-is not ~LoadLibrary~ of a metatomic or xtb engine.
-
-A unit test that only exists on POSIX is not a Windows test. It is a
-Linux test that pretends to be portable.
+What did I actually test? ~DynLib~ can open a library on Windows.
+In the versions above, ~MetatomicEngineLoader~ and ~XTBEngineLoader~
+still return ~nullptr~ on Windows. Neither calls ~DynLib~. To test
+whether eOn can load either engine I have to ask the client to use it.
 
 [fn:msvcext] MSVC [[https://learn.microsoft.com/en-us/cpp/build/reference/tc-tp-tc-tp-specify-source-file-type][recognizes]] ~.c~, ~.cpp~, ~.cxx~, and ~.cc~ by default. The ~/Tp~ flag can force a file to be treated as C++, but meson does not inject it for unknown extensions.
-[fn:staticwin] On Linux, shared libraries (~.so~) record their dependencies in ~DT_NEEDED~ entries, resolved at load time. Static libraries (~.a~) on both platforms are just archives of object files -- but the Linux linker pulls symbols transitively from shared deps while the Windows linker requires every static dependency to be listed explicitly.
+[fn:staticwin] For example, a Linux shared object can record its dependencies in ~DT_NEEDED~. In this build I got an archive of object files for ~kj-async~ and had to pass the Winsock library to the final link.
 
 ** Concluding Remarks
-Each failure mode here is shallow once named. Reserved filenames date to DOS.
-The 1 MB stack has been the Windows default for decades. The MinGW/MSVC split
-has been the conda-forge status quo for as long as Fortran packages have
-existed there. Cap'n Proto's code generation defaults (~capnpc~, ~.c++~
-extensions) target a GCC-like compiler stack, and Win32's ~interface~ and
-~far~ macros are older than Cap'n Proto itself. Mixing llvm-flang with MSVC
-link joins the same list: three compilers, one ~build.bat~, and linker errors
-that read as corruption (~LNK1107~), missing files (~LNK1104~), or duplicate
-Fortran names (~LNK2005~). Flang on that target still cannot lower a
-by-value ~BIND(C)~ derived type. MSVC constexpr will not swallow a function
-call that GCC treats as unused. They surface when CI runs on a platform the
-developer does not use daily, with messages ranging from cryptic
-(~0xC00000FD~) to absent (~WriteConsole~) to hard linker and preprocessor
-stops.
+I seem to have spent a disproportionate amount of time getting a
+few hundred lines of Fortran to compile on a machine I don't own.
+The flag I would have had the most trouble guessing from the output
+is still the one which turns off the colours.
 
-What to do: add Windows to the CI matrix early, including the tests that
-~#include <dlfcn.h>~; watch legacy Fortran where stack allocation is the
-default; treat "depends on library X" as distinct from "uses the compiler
-stack that built library X". When static libraries from conda-forge land on
-Windows, check for system libraries that shared builds would pull
-automatically, and check the import-lib *filename* (~metatensor.dll.lib~ is
-not ~metatensor.lib~). When Fortran and C++ share a feedstock activation,
-pin the archiver and runtime ~LIBPATH~ to the linker that produces the
-binary. Keep a short list of DOS device names and Win32 macros that collide
-with C++ identifiers within reach. Do not put ~foo()~ in a macro argument
-that expands next to ~static constexpr~.
+For eOn I would like the Windows job to install the package and run
+a calculation through the Python server. That would have exercised
+the stack in ~GAGAFE~ and the redirection of stdout in one go. I
+would still have had to think of calling a file ~CON.cpp~.
 
 ** Reading list
 The five ~eOn~ and metatensor/metatomic references cited above (GPR-dimer,
