@@ -19,9 +19,9 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
+import readcon
 from ase import Atoms
 from ase.io import read
-from chemparseplot.parse.eon.con_io import read_con_as_ase
 from chemparseplot.parse.eon.neb_history import native_rmsd
 from chemparseplot.parse.projection import (
     compute_projection_basis,
@@ -160,6 +160,46 @@ def chains(theme):
                     color=theme.textcolor, bbox=dict(fc=theme.facecolor, ec="none", pad=3))
     return fig
 
+def signed_offset(theme):
+    """Compare the RMSD to the straight interpolation with the height on the plot."""
+    teal, orange, violet, grid, gray = colors(theme)
+    a = np.linspace(1, 2, 101)
+    sites = [chain(x, 3 - x) for x in a]
+    mid = chain(1.5, 1.5)
+    length = np.sqrt(2 / 3)
+    h = (2 * a - 3) / np.sqrt(18)
+    r, p = native_rmsd(sites, (chain(1, 1), chain(2, 2)))
+    offset = native_rmsd(sites, (mid, mid))[0]
+    np.testing.assert_allclose(offset, np.abs(h), atol=1e-12)
+    np.testing.assert_allclose(p, r, atol=1e-12)
+    np.testing.assert_allclose(r**2, (length / 2)**2 + h**2, atol=1e-12)
+    d = (r + p - length) / np.sqrt(2)
+    print("a, b, h, d at fixed progress:")
+    print(np.column_stack((a, 3 - a, h, d))[::25])
+    fig, ax = plt.subplots(figsize=(7.1, 4.2), layout="constrained")
+    axes_style(ax, grid)
+    ax.set(xlim=(-.262, .262), ylim=(-.012, .275),
+           xlabel="Signed displacement from equal lengths,  h (Å)",
+           ylabel="Distance (Å)", xticks=[-.2, -.1, 0, .1, .2])
+    ax.axvline(0, color=gray, lw=1, ls=":")
+    ax.plot(h, offset, color=teal, lw=2.4)
+    ax.plot(h, d, color=orange, lw=2.6)
+    ax.scatter(h[[0, -1]], offset[[0, -1]], s=54, color=teal, zorder=5)
+    ax.scatter(h[[0, -1]], d[[0, -1]], s=54, color=orange, zorder=5)
+    ax.scatter(0, 0, color=violet, s=40, zorder=6)
+    for i, label in ((0, "B"), (-1, "A")):
+        tag(ax, h[i], offset[i], label, teal, (0, 12))
+    ax.text(0, .201, "RMSD to the midpoint", color=teal, weight="bold",
+            ha="center", va="center", fontsize=11)
+    ax.text(0, .177, "0.2357 Å at A and B", color=teal, ha="center", va="center")
+    ax.annotate("Height on the plot, d", xy=(h[88], d[88]), xytext=(0, .119),
+                color=orange, weight="bold", ha="center", va="center", fontsize=11,
+                arrowprops=dict(arrowstyle="->", color=orange, lw=1.2,
+                                connectionstyle="arc3,rad=-.15"))
+    ax.text(0, .095, "0.0893 Å at A and B", color=orange, ha="center", va="center")
+    return fig
+
+
 def extract(archive, dest):
     """Read just the final numbered bands and the step 8 cycloaddition."""
     wanted = {}
@@ -189,9 +229,18 @@ def extract(archive, dest):
 
 
 def load_band(path, step):
-    band = read_con_as_ase(path / f"neb_path_{step:03}.con")
-    for atoms in band:
+    frames = readcon.read_con(str(path / f"neb_path_{step:03}.con"))
+    ids = frames[0].atom_ids_array()
+    if len(np.unique(ids)) != len(ids):
+        raise ValueError("CON atom identifiers must be unique in each image")
+    band = []
+    for frame in frames:
+        np.testing.assert_array_equal(frame.atom_ids_array(), ids)
+        atoms = frame.to_ase()
+        np.testing.assert_array_equal(atoms.arrays["atom_id"], ids)
         atoms.pbc = False
+        band.append(atoms)
+    print(path.name, step, len(band), "frames with", len(ids), "matching atom IDs")
     image, arc, energy, force = np.loadtxt(
         path / f"neb_{step:03}.dat", skiprows=1, unpack=True
     )
@@ -296,6 +345,7 @@ def measured(folder, saddle, dest):
             print("projected gap, direct gap:", delta[peak], direct)
             np.testing.assert_allclose(delta, np.hypot(r - rr, p - pp), atol=1e-12)
             early, arc8, e8 = load_band(folder / name, 8)
+            np.testing.assert_array_equal(early[0].arrays["atom_id"], band[0].arrays["atom_id"])
             r8, p8 = native_rmsd(early, ends)
             s8, d8 = project_to_sd(r8, p8, basis)
             for i, row in enumerate(zip(arc8, r8, p8, s8, d8, e8, strict=True)):
@@ -322,6 +372,7 @@ def main():
     coords = example()
     save_web_pair(lambda theme: plane(theme, coords), args.out / "rotate", dpi=204)
     save_web_pair(chains, args.out / "two-chains", dpi=204)
+    save_web_pair(signed_offset, args.out / "offset", dpi=204)
     if args.archive:
         extract(args.archive, args.data)
     if args.saddle:
