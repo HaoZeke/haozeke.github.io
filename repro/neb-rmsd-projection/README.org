@@ -15,7 +15,7 @@ The three figures in ~build/~ each have a light and a dark version.
 
 * The four bands
 
-I use the numbered bands in [[https://doi.org/10.24435/materialscloud:6r-3y][R. Goswami, Materials Cloud Archive]] (CC BY 4.0)
+We use the numbered bands in [[https://doi.org/10.24435/materialscloud:6r-3y][R. Goswami, Materials Cloud Archive]] (CC BY 4.0)
 for the paper [[https://doi.org/10.1016/j.mex.2026.103851][Two-dimensional RMSD projections]].
 The additional saddle comes from [[https://github.com/HaoZeke/nebviz_repro/tree/5d3316132dcc20a88647ff76f626f3a515147980][the accompanying repository]].
 The large file is about 950 MB.
@@ -37,7 +37,7 @@ The two cycloaddition bands share the end points and axes of step 28.
 ids again on conversion to ASE. I use [[https://scimap.rgoswami.me/#repo=chemparseplot][chemparseplot]] for the distances and the
 change of basis. See also the [[https://scimap.rgoswami.me/#figure=barrier][Grignard figure and the software behind it]].
 
-I keep the atom correspondence supplied with each band, centre the structures
+We keep the atom correspondence supplied with each band, centre the structures
 and allow proper rotations. For the independent XYZ I group the atoms by
 element in CON order, retaining their order within each element.
 The alignment in the [[https://rgoswami.me/posts/neb-visualizations/][landscape plots]] can also search over assignments.
@@ -51,6 +51,7 @@ path of that checkout. Give ~methodsx.py~ a new directory for ~histories~.
 #+begin_src sh
 uv run --python 3.13 --script "$crumbs/examples/neb/methodsx.py" nebviz_results.tar.xz histories
 uv run --python 3.13 --script maps.py histories
+uv run --python 3.13 --script diagnostics.py histories
 #+end_src
 
 The first command checks the archive and three reference structures,
@@ -61,6 +62,16 @@ The second command draws the plan view in the rotated frame with
 ChemParsePlot. It checks the final band against ~build/distances.csv~
 and the directional derivative against each stored parallel force.
 The star is a comparison geometry. We supply no energy at the star.
+
+The third command draws the one-dimensional profiles, the force history
+and the image spacings in [[https://rgoswami.me/posts/neb-visualizations/][Visual Diagnostics for NEB Paths]].
+For the profiles we use steps 0, 8 and 28 of the cycloaddition.
+The tangential force supplies a slope only on the path length axis.
+Each figure has a light and a dark rendering.
+The web versions of the maps and profiles use WebP at the same pixel
+dimensions, with quality between 89 and 96.
+The interactive change of axes reads the two cycloaddition steps in
+~build/distances.csv~, published at ~static/data/neb-rmsd/distances.csv~.
 
 The fit uses the gradient-enhanced inverse multiquadric kernel in
 ~fit_neb_map~. The length scale comes from ~estimate_rbf_smoothing~ and
