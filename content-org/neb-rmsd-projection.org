@@ -6,11 +6,11 @@
 #+bibliography: biblio/myWork.bib
 #+property: header-args :eval never-export
 
-* DONE Orthogonal to what? Reading an NEB plot :@notes:science:eon:neb:visualization:python:
+* DONE Orthogonal to what? I. Reading an NEB plot :@notes:science:eon:neb:visualization:python:
 CLOSED: [2026-12-25 Fri 19:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-rmsd-projection
-:EXPORT_DESCRIPTION: We derive the two RMSD coordinates of an NEB image and use them to compare reaction paths, saddle points and a five-atom exchange.
+:EXPORT_DESCRIPTION: Where do we put a saddle point found independently of the band? We can place it on a plot using just two root-mean-square distances.
 :EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
@@ -19,12 +19,16 @@ CLOSED: [2026-12-25 Fri 19:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/cycloaddition-sd-web.webp")
 :END:
 
+I have all twenty-seven Cartesian coordinates of a saddle point and am
+still one coordinate short of being able to put it on a plot.
+
 ** Two structures at the barrier
 
 Consider the cycloaddition of ethylene and nitrous oxide.
 We have two estimates of the saddle point, one from a nudged elastic band (NEB)
 calculation with eOn and the other from an independent calculation with ORCA.
-In the figure below the diamond and the star mark the two structures.
+The diamond in the inset is image 12 of the band and the star is the ORCA
+structure.
 We use step 28 of the [[https://doi.org/10.24435/materialscloud:6r-3y][archived eOn calculation]]
 for the final band.
 
@@ -38,21 +42,25 @@ We usually plot the energy against the distance travelled along the band.
 #+attr_html: :class paired-plot :alt The barrier falls from about 1.52 eV at step zero to 1.03 eV at step 8. The product is about 0.34 eV below the reactant. The dots mark the final images.
 [[file:images/neb-rmsd/band-path-web.webp]]
 
-Where along this curve would we put a structure which was never on the band?
+To get to image 12 on the abscissa of the second plot we add up twelve
+successive displacements.
+Which displacements should I add up to get to the star?
 
-For the first figure we needed only the distances of each structure from the
-reactant and the product.
+To place the two symbols in the inset we needed only the distances of each
+structure from the reactant and the product.
 In particular, we could place the star before running the NEB calculation.
 
 In [[https://rgoswami.me/posts/neb-visualizations/][Visual Diagnostics for NEB Paths]]
 we used this construction to follow the optimisation.
-Here we shall work out what we measure along each axis.
+I called the ordinate /orthogonal deviation/.
+Orthogonal to what?
+
 For image 12 we obtain a /progress/ of 0.6067 Angstrom and an
 /orthogonal deviation/ of 0.0177 Angstrom.
-The latter is rather easy to confuse with the distance from the ORCA saddle.
-The star and the diamond are 0.0094 Angstrom apart on the map.
-On superposing the two sets of nine atoms we obtain 0.0140 Angstrom.
-We shall account for each of these numbers.
+It is tempting to read the latter as the distance from the ORCA saddle.
+We can measure the separation of the two symbols on the plot, or we can
+superpose the two molecules directly.
+We shall do both.
 
 ** Superposing two molecules
 
@@ -111,7 +119,7 @@ for instance using [[https://doi.org/10.1021/acs.jcim.1c00567][iterative rotatio
 (IRA).
 In following the exchange of two particular atoms we need their identities.
 We shall use the atom identifiers in the eOn files and return to this choice
-with the [[https://rgoswami.me/posts/neb-rmsd-projection/#pentamer][pentamer]].
+with the [[https://rgoswami.me/posts/neb-rmsd-paths/#pentamer][pentamer in Part II]].
 
 ** From two RMSDs to progress and deviation
 
@@ -409,422 +417,30 @@ We then fit the [[https://github.com/HaoZeke/nebviz_repro/blob/5d3316132dcc20a88
 directly to image 12, grouping the atoms in the order of the CON file and
 retaining the order within each element.
 The RMSD is 0.013950 Angstrom.
-Thus we used the map to pick out the image to compare and the atomic coordinates
-to determine how closely the two estimates agree.
 
-** Following the optimisation in eOn
+** Back to the star
 
-We can reproduce the first row of the table using the [[https://doi.org/10.24435/materialscloud:6r-3y][archived eOn calculations]].
-The fifth column in the CON file identifies the atom.
-Checking the element symbols alone would miss an interchange of two of the four
-hydrogens.
-We read the identifiers with [[https://scimap.rgoswami.me/#repo=readcon-core][readcon]]
-([[https://doi.org/10.5281/zenodo.18753567][0.27.3]]) before converting each
-frame to ASE.
+I get the following three distances, all in Angstrom.
 
-The box in this file is 25 Angstrom on a side.
-Here we superpose isolated molecules and turn periodicity off.
-For a periodic solid the cell and the choice of periodic images enter the
-definition of the distance.
-We number the images from zero.
+| What do we measure?                             | Distance |
+|------------------------------------------------+----------|
+| From the diamond to the straight line $RP$      | 0.017673 |
+| From the diamond to the star on the plot        | 0.009437 |
+| Between the two superposed molecular structures | 0.013950 |
 
-#+begin_src python
-from pathlib import Path
+It is the first of these that I have labelled /orthogonal deviation/.
+The perpendicular is to the straight line joining the end points in the
+plane of the two RMSDs.
+We have made no use of the shape of the band in drawing it.
 
-import numpy as np
-import readcon
+Suppose I had kept only the reactant, the product, image 12 and the
+structure from ORCA.
+I could no longer tell you where image 12 went on the abscissa of the
+energy profile.
+I could put both the diamond and the star back in precisely the same
+places in the inset.
 
-from chemparseplot.parse.eon.neb_history import native_rmsd
-from chemparseplot.parse.projection import compute_projection_basis, project_to_sd
-
-folder = Path("data/system_100")
-frames = readcon.read_con(str(folder / "neb_path_028.con"))
-ids = frames[0].atom_ids_array()
-band = []
-for frame in frames:
-    np.testing.assert_array_equal(frame.atom_ids_array(), ids)
-    atoms = frame.to_ase()
-    atoms.pbc = False
-    band.append(atoms)
-
-ends = band[0], band[-1]
-r, p = native_rmsd(band, ends)
-basis = compute_projection_basis(r, p)
-s, d = project_to_sd(r, p, basis)
-print(r[12], p[12], s[12], d[12])
-#+end_src
-
-In [[https://scimap.rgoswami.me/#repo=chemparseplot][ChemParsePlot]]
-([[https://doi.org/10.5281/zenodo.18529752][1.20.0]]),
-[[https://github.com/HaoZeke/chemparseplot/blob/v1.20.0/chemparseplot/parse/eon/neb_history.py][~native_rmsd~]]
-keeps the atom correspondence fixed.
-[[https://github.com/HaoZeke/chemparseplot/blob/v1.20.0/chemparseplot/parse/projection.py][~project_to_sd~]]
-takes the two scalar products.
-We keep ~ends~ and ~basis~ from the final band when plotting step 8.
-
-#+caption: Image 12 approaches the ORCA saddle from step 8 to step 28.
-#+attr_html: :class paired-plot :alt Open circles give step 8. By step 28 image 12 has moved to the right. Its energy changes by less than 0.009 eV.
-[[file:images/neb-rmsd/ethylene-web.png]]
-
-At step 8 the highest image lies 1.034214 eV above the reactant.
-At step 28 the value is 1.025562 eV.
-We would report 1.03 eV in both cases to two decimal places.
-Over the same interval $s$ at image 12 increases from 0.5842 to 0.6067 Angstrom.
-The largest $d$ on the final band occurs at image 8, where the energy is only
-0.2561 eV above the reactant.
-
-** How much of the energy surface have we calculated?
-
-It is useful to compare the three reactions on the /same/ scale before looking
-at the contours.
-The maximum orthogonal deviation is 0.0351 Angstrom for the cycloaddition.
-For the Grignard addition it is 0.5365 Angstrom.
-
-#+caption: The diamonds mark the highest energies on the final bands.
-#+attr_html: :class paired-plot :alt Three bands on common axes. The cycloaddition is close to the horizontal axis. Grignard addition reaches a height of 0.54 Angstrom and bicyclobutane opening reaches 0.31.
-[[file:images/neb-rmsd/three-bands-web.png]]
-
-*** A comparison at nearly the same progress
-
-Follow the line through the last band on the [[https://scimap.rgoswami.me/#figure=barrier][Grignard map]].
-The energy reaches its maximum of 1.223 eV at image 6.
-The path continues upwards in $d$ until image 9, by which stage the energy has
-fallen to 0.549 eV.
-
-#+caption: The Grignard reference lies 0.408 Angstrom above image 6.
-#+attr_html: :class paired-plot :alt The Grignard path curves well above the horizontal line. The independent reference star lies above the diamond at almost the same horizontal position.
-[[file:images/neb-rmsd/grignard-sd-web.webp]]
-
-The difference in $s$ is only 0.0120 Angstrom.
-The difference in $d$ is 0.4076 Angstrom.
-The molecular drawings below the map allow us to compare the geometries.
-
-#+caption: Distances between neighbours on each of the three bands.
-#+attr_html: :class paired-plot :alt The first interval of the Grignard band is about 4.19 Angstrom. The spacing in the ring opening increases at both ends. The cycloaddition spacings cluster near 0.1 Angstrom.
-[[file:images/neb-rmsd/band-spacing-web.webp]]
-
-Adding the nineteen intervals for the Grignard addition gives 34.147 Angstrom.
-For this same band the product is at $s=\sqrt{2}L=2.760$ Angstrom.
-Moving an intermediate image generally changes the first number.
-We could move every intermediate image and the second number would stay the
-same.
-
-*** What goes into the contours?
-
-We have an energy and a component of the force along the path at each image.
-How do we use /one/ force component to draw a surface in /two/ variables?
-
-Write $\ell$ for the accumulated length along a band and
-$q(\ell)=(r(\ell),p(\ell))$ for its projection.
-If a local fit $E(q)$ is to reproduce the slope along the band, the chain rule
-requires
-
-\[
- g\cdot v=-F_{\parallel},\qquad
- g=\nabla_q E,\qquad v=\frac{dq}{d\ell}.
-\]
-
-For $v\ne0$ we can resolve $g$ along $v$ and a unit normal $n$.
-Putting $g=\alpha v+\beta n$ in the equation fixes
-$\alpha=-F_{\parallel}/(v\cdot v)$.
-We know nothing about $\beta$ from this slope.
-Choosing $\beta=0$ gives the gradient of smallest norm, since
-$\lVert g\rVert^2=\alpha^2\lVert v\rVert^2+\beta^2$.
-Hence the two entries used by
-[[https://github.com/HaoZeke/chemparseplot/blob/v1.20.0/chemparseplot/parse/neb_utils.py][~compute_synthetic_gradients~]]
-when we supply the path length are
-
-\[
- (g_r,g_p)=-F_{\parallel}
- \frac{(dr/d\ell,dp/d\ell)}{(dr/d\ell)^2+(dp/d\ell)^2}.
-\]
-
-The denominator matters.
-A unit displacement along the path need not give a unit displacement on the
-plot.
-At zero projected speed the slope cannot determine a gradient by this
-construction.
-The normal $n$ here is local to the projected path, whereas $e_d$ is fixed by
-the two end points.
-
-In the [[https://github.com/HaoZeke/rgpycrumbs/blob/0fb3873b0eed32a1d800e4349bfc1ea0b615b60f/examples/neb/methodsx.py][example in rgpycrumbs]]
-we read all the saved bands into [[https://scimap.rgoswami.me/#repo=readcon-db][readcon-db]].
-We use a common pair of end points, compute the differences with respect to
-$\ell$ on /each/ band, and fit a Gaussian process (GP) to the energies and the
-estimated gradients.
-
-#+begin_src python
-from chemparseplot.parse.eon.neb import estimate_rbf_smoothing
-from chemparseplot.parse.eon.neb_history import (
-    history_to_landscape_df, read_neb_history,
-)
-from chemparseplot.plot.neb_map import fit_neb_map, plot_neb_map
-
-bands = read_neb_history("histories/11_grignard/readcon.db")
-table = history_to_landscape_df(bands)
-
-def column(name):
-    return table[name].to_numpy()
-
-surface = fit_neb_map(
-    column("r"), column("p"), column("z"), steps=column("step"),
-    grad_r=column("grad_r"), grad_p=column("grad_p"),
-    project_path=True, method="grad_imq",
-    rbf_smooth=estimate_rbf_smoothing(table),
-    surface_fit={"optimize": False, "smoothing": 0.001},
-)
-fig = plot_neb_map(surface, bands[-1].atoms, title="Grignard addition")
-fig.savefig("grignard.pdf")
-#+end_src
-
-The [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/neb-rmsd-projection][script for these figures]]
-also passes the reference geometry to ~fit_neb_map~.
-We can use the same fitted values for a height plot.
-
-#+caption: The largest fitted energies occur away from the band.
-#+attr_html: :class paired-plot :alt The plan view and relief share an energy scale. The fitted surface rises far above the highest point on the measured band.
-[[file:images/neb-rmsd/grignard-height-web.webp]]
-
-In the height view the vertical axis is in eV.
-In the plan view it is in Angstrom.
-The broken contours give the relative predictive variance, obtained by
-subtracting the minimum variance on the grid and dividing by its range.
-A contour marked 0.95 is therefore tied to the extent of this grid.
-It gives neither a 95 percent confidence interval for the barrier nor a test of
-convergence.
-
-Recall the two arrangements of O, C and N. If their energies differ, any
-single-valued function of $(s,d)$ must still assign them the same fitted energy.
-A small variance at the common point would do nothing to resolve this ambiguity.
-
-How closely does the fitted surface pass through the calculated energies?
-For each image of the last band we subtract the energy reported by eOn from the
-fitted value at the corresponding point on the map.
-
-| Reaction       | Bands | Images in the fit | Largest absolute residual (eV) |
-|----------------+-------+-------------------+--------------------------------|
-| Cycloaddition  |    29 |               580 |                         0.0064 |
-| Grignard       |   206 |              4120 |                         0.0954 |
-| Bicyclobutane  |   183 |              3660 |                         0.1673 |
-
-For the two larger sets ChemParsePlot uses a Nystrom approximation to the kernel
-matrix.
-These are residuals at the supplied points.
-To assess the interpolation between bands we would have to set aside
-configurations and compare predictions with their energies.
-For a barrier height we use the calculated energies of the images.
-
-*** A bend in the path
-
-#+caption: The ring opening path bends close to image 8.
-#+attr_html: :class paired-plot :alt The path changes direction near image 8. The molecular views below show the reactant, the highest image, the comparison geometry and the product.
-[[file:images/neb-rmsd/bicyclobutane-sd-web.webp]]
-
-In the [[https://chemparseplot.rgoswami.me/bicyclobutane.html][ring opening]] we
-can inspect the structures on either side of the bend.
-The distance in the plane between image 8 and the mlFSM reference is 0.0905
-Angstrom.
-We would need to evaluate a candidate structure on the potential of interest
-before assigning it an energy.
-Similarly, a valley in the fit suggests a region to sample.
-Establishing that the path passes through it requires configurations and forces
-there.
-
-#+html: <section id="pentamer" aria-label="Five atoms changing places" tabindex="-1">
-
-** Following an exchange with GPRidge
-
-For the [[https://gpridge.rgoswami.me/tutorials/gprn_lj_pentamer][Lennard-Jones pentamer]]
-in [[https://scimap.rgoswami.me/#repo=gpridge][GPRidge]] the two end points have
-the same energy.
-In either structure three atoms form a triangle, with one atom above and one
-below the plane.
-In the reactant atoms 0 and 1 occupy the two apices of the trigonal bipyramid.
-In the product atoms 3 and 4 occupy those sites.
-
-#+caption: The colours follow the five atoms as they exchange sites.
-#+attr_html: :class paired-plot :alt A band with nine images connects two minima. The diamond is at image 4. Five spheres below each of the three selected points show how the atoms exchange sites.
-[[file:images/neb-rmsd/exchange-sd-web.webp]]
-
-We use ~gprn~, the NEB driver in GPRidge, with the two [[https://github.com/TheochemUI/gpridge/tree/v1.6.1/examples/lj-pentamer][end point files]]
-from version 1.6.1.
-
-#+begin_src sh
-mkdir gp
-gprn --reactant reactant.con --product product.con \
-     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
-     --output gp/neb.h5 --write-con gp/band.con
-#+end_src
-
-With seven intermediate images there are nine frames in ~gp/band.con~.
-We can use the same Python example as for the cycloaddition, replacing the
-argument of ~readcon.read_con~ with ~"gp/band.con"~ and inspecting row 4.
-
-*** What if we allow the atoms to exchange labels?
-
-#+caption: Permuting the atoms makes the two end points coincide.
-#+attr_html: :class paired-plot :alt With labels fixed the path joins distinct end points. With permutations both end points are at the origin and the path goes out along r equals p and returns.
-[[file:images/neb-rmsd/assignments-web.png]]
-
-Keeping the labels gives $L=0.42748$ Angstrom.
-Allowing all $5!=120$ assignments in each fit gives zero to within roundoff.
-We can verify the latter result directly.
-With the origin at the centre of the box, the rotation $(x,y,z)\mapsto(x,z,-y)$
-takes atoms 0 through 4 of the reactant to sites 3, 4, 2, 1 and 0 of the
-product, respectively.
-
-Since $|r-p|\le L$, setting $L=0$ puts every point on $r=p$.
-There is no longer an end point direction to normalise in the definition of
-$e_s$.
-For an enumeration of cluster shapes we would count these two minima only once.
-For an exchange calculation we want to distinguish them.
-
-Try changing the assignment below and then advancing the image number.
-The configurations are the same in both cases.
-
-#+html: {{< pentamer >}}
-
-*** Locating the saddle with a Gaussian process
-
-In a GP-accelerated search we use the energies and forces already calculated to
-fit a surface on which we can move the images.
-We add evaluations of the underlying potential in the course of the search.
-For an electronic structure calculation it is often these evaluations that
-account for most of the cost.
-The small cluster lets us repeat the calculation with the potential evaluated
-directly and compare the resulting paths.
-
-We repeated the calculation in a separate directory, using ~--nebmode standard~
-in place of ~--gp-model-profile gprd_zbl~.
-In this case the Lennard-Jones potential supplies the forces throughout.
-We use the same end points for both projections.
-
-| Band     | Calls to the potential up to convergence | Barrier (eV) |
-|----------+------------------------------------------+--------------|
-| GP       |                                       17 |     0.623237 |
-| Standard |                                       93 |     0.623232 |
-
-For both bands image 4 gives a barrier of 0.62324 eV to five decimal places.
-The GP calculation required 17 calls to the potential where the standard NEB
-required 93.
-We count up to convergence in both cases, excluding the subsequent check on
-which minima the saddle connects.
-
-*** Reading the energy of an intermediate image
-
-There are two comparisons we can make with the saved coordinates.
-We can ask where the two bands pass, or we can take a configuration on one of
-the bands and calculate its energy.
-We use the projection for the first comparison and the crosses in the upper
-panel for the second.
-
-#+caption: Each cross gives the energy recomputed at the GP geometry.
-#+attr_html: :class paired-plot :alt Both profiles peak at image 4 near 0.623 eV. In the lower panel GP image 1 stands out at d of 0.0136 Angstrom. Direct evaluation puts the cross 0.257 eV above its stored energy.
-[[file:images/neb-rmsd/pentamer-web.png]]
-
-For image 1 of the GP band $r=0.07198$ and $p=0.37471$ Angstrom.
-Substituting in the expression for $d$ gives 0.01358 Angstrom, compared with
-0.00220 Angstrom on the standard band.
-The vertical scale in the lower panel is expanded to resolve this difference.
-
-The two images numbered 1 differ in $s$ as well.
-Subtracting the energies of these images would compare two different
-arrangements of the atoms.
-To assess the energy stored for the GP image we have to evaluate the potential
-at /those same coordinates/.
-
-For five atoms there are ten pairs.
-Writing the Lennard-Jones interaction at a separation $a$ as
-
-\[
- u(a)=4\epsilon\left[\left(\frac{\sigma}{a}\right)^{12}
-                    -\left(\frac{\sigma}{a}\right)^6\right],
-\]
-
-we use $\epsilon=1$ eV, $\sigma=1$ Angstrom and a cutoff $a_c=15$ Angstrom, as
-in the example.
-The parameters are specified independently of the Ne label in the CON file.
-We sum $u(a)-u(a_c)$ over pairs within the cutoff and subtract the corresponding
-energy of the reactant.
-
-At the climbing image, image 4, we recover 0.623237 eV.
-At image 1 we obtain 0.36879 eV for the configuration in the file.
-For comparison, the energy recorded for this image is 0.11185 eV.
-We are free to evaluate the potential at all nine saved geometries when we want
-a profile with a direct energy at every image.
-
-The 0.257 eV difference at image 1 is an energy difference at fixed geometry.
-The orthogonal deviation depends only on the three structures $R$, $P$ and $X$.
-For instance, we could double $\epsilon$ at fixed coordinates and all the energy
-differences would double without moving a single point on the map.
-
-*** Two uses of a Gaussian process
-
-The GP used during the search has access to the atomic configurations.
-After the search we can fit a second GP using just the two RMSDs.
-The following command from the
-[[https://github.com/TheochemUI/gpridge/blob/v1.6.1/examples/plot_neb_rmsd.py][GPRidge plotting example]]
-produces the plan view above and the relief below.
-
-#+begin_src sh
-uv run --script plot_neb_rmsd.py gp/band.con --output figures --atlas
-#+end_src
-
-#+caption: Nine recorded energies and 72 additional evaluations.
-#+attr_html: :class paired-plot :alt Plan and height views of the pentamer band. The relief shows the energy increase on moving away from the two minima, with the final band drawn over the fitted field.
-[[file:images/neb-rmsd/exchange-height-web.webp]]
-
-The additional evaluations supply the plotting fit and are separate from the 17
-calls used in the GP search.
-Open ~figures/index.html~ and select image 1 to locate it on both the profile
-and the fitted surface.
-The energy at the marker is the value in ~band.con~.
-The curve and the surface answer different questions here.
-With the former we can follow the energies along the band.
-With the latter we can also examine the neighbourhood of the exchange.
-
-#+html: </section>
-
-** Which plot to draw first
-
-When comparing two paths we draw the $(s,d)$ map first, keeping the reference
-structures and atom correspondence fixed.
-We mark the independently determined saddle and label the images closest to it.
-We then plot the energies against $s$ on the same horizontal scale.
-In this way we can read off both the position of the maximum and the part of the
-path over which the two calculations differ.
-For convergence we inspect the forces on the band.
-To establish a first order saddle we check stationarity and the presence of one
-unstable mode, then follow the mode in both directions to identify the connected
-minima.
-
-** Coordinates, energies and plots
-
-The [[https://rgoswami.me/data/neb-rmsd/distances.csv][molecular data]] contain
-80 rows, including steps 8 and 28 of the cycloaddition.
-The [[https://rgoswami.me/data/neb-rmsd/pentamer.csv][pentamer table]] gives
-both the stored and the directly evaluated energies.
-The [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/neb-rmsd-projection][scripts and CON files]]
-include the examples with three and five atoms.
-From that directory we can run both without downloading the archive.
-
-#+begin_src sh
-uv run --script figures.py
-uv run --script pentamer.py gp.con standard.con
-#+end_src
-
-For the molecular maps the instructions in the same directory start from the [[https://doi.org/10.24435/materialscloud:6r-3y][Materials Cloud archive]].
-The [[https://chemparseplot.rgoswami.me/cycloaddition.html][cycloaddition]], [[https://chemparseplot.rgoswami.me/grignard.html][Grignard addition]]
-and
-[[https://chemparseplot.rgoswami.me/bicyclobutane.html][ring opening]]
-can also be inspected in the browser.
-
-The [[https://chemparseplot.rgoswami.me/howto/neb_band_h5][band HDF5 format]]
-can carry the atomic coordinates.
-For the two ~gprn~ runs here, ~gprn_trace_steps~ found an optimisation trace
-without coordinates in the GP file.
-The standard run wrote no HDF5 file.
-This is why we specify ~--write-con~.
+#+html: {{< neb-continuation >}}
 
 [fn:scale] The first script reducing the eOn tables for the blog divided
 by 2.
