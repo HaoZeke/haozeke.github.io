@@ -32,6 +32,9 @@
     const dot = panel.querySelector("[data-point]");
     dot.setAttribute("cx", x);
     dot.setAttribute("cy", y);
+    const progress = panel.querySelector("[data-progress]");
+    progress.setAttribute("x2", a);
+    progress.setAttribute("y2", b);
     const line = panel.querySelector("[data-perp]");
     for (const [key, value] of Object.entries({ x1: a, y1: b, x2: x, y2: y })) {
       line.setAttribute(key, value);
@@ -49,8 +52,9 @@
     label("r", "r = " + length(r));
     label("p", "p = " + length(p));
     label("sum", "r + p \u2212 L = " + length(2 * h));
-    label("s", "s = " + length(s));
-    label("d", "d = " + length(d));
+    const fraction = (100 * s / (Math.SQRT2 * L)).toFixed(1);
+    label("s", "Progress, s = " + length(s) + " (" + fraction + "% of RP)");
+    label("d", "Deviation, d = " + length(d));
     label("selection", "Step " + step + ", image " + image.value);
     label("energy", "E = " + number(energy) + " eV");
   }
