@@ -27473,7 +27473,7 @@ This file is too large to be auto-exported on each save.
 CLOSED: [2026-06-02 Tue 18:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-visualizations
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-25
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
@@ -27482,17 +27482,21 @@ CLOSED: [2026-06-02 Tue 18:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/neb-viz-1d-path.png")
 :END:
 #+begin_quote
-Notes on reading eOn NEB output past the energy profile, with RMSD axes, 2D projections and force tables.
+By step eight I get 1.03 eV. I have another twenty steps and I still
+get 1.03 eV. Can I stop?
 #+end_quote
 
 ** Background
-A smooth nudged elastic band (NEB) energy profile with the climbing image
-near the top is not enough on its own. It does not say which images were
-still moving, what the final forces were, or whether the band went the long
-way round. Those details sit in the run directory's ~neb_*.dat~ files. A
-first-order saddle is a critical point, $\nabla E \approx 0$, with an index-1
-Hessian (one negative eigenvalue). A smooth profile does not measure the
-gradient or the index.
+I am quite fond of plotting the energy along a nudged elastic band
+(NEB). Unfortunately the first question I would ask about the first
+figure below is also one I can't answer from it. Did the calculation
+converge?
+
+In particular there are two rather different uses for a force in the
+output of eOn. I need the slope to draw the curve between my images.
+I also need to know when to stop moving them. Have a look at the
+~f_para~ column in ~neb_*.dat~. It is the first of these that I can get
+from that column.
 
 The methods come out of the
 [[https://research.rgoswami.me/research/transition-state/][transition-state work]]
@@ -27506,15 +27510,13 @@ setup and the
 [[https://atomistic-cookbook.org/examples/eon-pet-neb/eon-pet-neb.html][Atomistic Cookbook eOn + PET-MAD recipe]]
 [@goswamiReproducibleOrchestrationBest2026].
 
-Most of the figures use the 1,3-dipolar cycloaddition of ethylene and nitrous
-oxide to 4,5-dihydro-1,2,3-oxadiazole. The system is small, but a run still
-uses the whole stack. eOn [@chillEONSoftwareLong2014] loads PET-MAD
+For most of the plots I have used the 1,3-dipolar cycloaddition of
+ethylene and nitrous oxide to 4,5-dihydro-1,2,3-oxadiazole. Here
+eOn [@chillEONSoftwareLong2014] calls PET-MAD
 [@mazitovPETMADLightweightUniversal2025] through
-[[https://docs.metatensor.org/metatomic/][metatomic]]
-[@bigiMetatensorMetatomicFoundational2026]. Energy-weighted CI and OCI-NEB run on top. The
-Grignard and bicyclobutane paths bend away from the straight line, so I leave
-them for later. Building this stack on Windows needed its own post, in
-[[Windows Compatibility and Scientific Computing][Windows Compatibility and Scientific Computing]].
+[[https://docs.metatensor.org/metatomic/][metatomic]] [@bigiMetatensorMetatomicFoundational2026]. I use the
+energy-weighted climbing image method and OCI-NEB. Getting the programs
+to build on Windows kept me occupied for [[Windows Compatibility and Scientific Computing][a post of its own]].
 
 ** Reproducing the figures
 The [[https://github.com/HaoZeke/nebviz_repro][companion repository]] has a
@@ -27534,9 +27536,8 @@ The first of the two ~pixi~ invocations lists the jobs Snakemake
 would run. The second runs the default target. To ask for the figures
 explicitly I can use ~pixi run -e cpu figures~.
 
-What does this buy me over calling Snakemake directly?
-With a ~pixi shell -e cpu~ at the root of the checkout, the dry run
-and the ~figures~ task amount to the following.
+In a ~pixi shell -e cpu~ at the root of the checkout I can just as
+well call Snakemake directly.
 
 #+begin_src bash
 cd eonRuns
@@ -27563,14 +27564,17 @@ For the plots below I cut the output down to the columns I needed.
 The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/plot_figures.py][plotting script]] in the blog repository takes these tables as input.
 The checkout above has the workflow for producing the data.
 
-** One dimension, three coordinates
-A standard NEB profile fixes the horizontal axis before you look at it. I plot
-three versions. Path length is the arc length along the band. Image index
-lets me compare bands with different numbers of images. The third axis is the
-root-mean-square deviation (RMSD) from the reactant, as defined in the
-[[https://research.rgoswami.me/glossary/#glossary-rmsd][glossary]], computed
-after alignment with iterative rotations and assignments (IRA). Its unit is
-Angstroms of atomic displacement.
+** What goes on the abscissa?
+
+I have plotted the same energies three times. The first time I add up
+the distances between successive images. The second time I number the
+images, so a pair of widely separated structures gets as much room as
+two nearly identical ones. For the third I measure the
+[[https://research.rgoswami.me/glossary/#glossary-rmsd][root-mean-square deviation]] (RMSD) from the reactant in Angstroms.
+
+In the full calculation I use iterative rotations and assignments
+(IRA) for the alignment. The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/repro/neb-visualizations/scripts/reduce_upstream_data.py][little reduction script]] here uses a
+Kabsch fit with the atoms already in corresponding order.
 
 #+begin_src bash
 python -m rgpycrumbs.cli eon plt-neb \
@@ -27580,39 +27584,37 @@ python -m rgpycrumbs.cli eon plt-neb \
   --strip-renderer xyzrender --perspective-tilt 8 --rotation 15x,55y,0z
 #+end_src
 
-#+caption: Energy against path length. The peak is the highest-image energy relative to the reactant on this band. The piecewise cubic Hermite spline uses the parallel forces, so the curve matches dE/ds at every image instead of wiggling between points. The coloured curves go from dark to light as the optimization proceeds. The last band is drawn separately. R, SP, and P sit in a strip under the panel, off the curve. SP marks the highest image.
+#+caption: Energy against path length. The Hermite interpolant uses the energy and its derivative at each image. The bands get lighter with each step. R and P mark the end points and SP the highest image on the last band.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-path.png]]
 
-For the cycloaddition, the path-length plot is the familiar one. From the
-initial band to the last one, the highest image drops from about 1.52 eV
-above the reactant to about 1.03 eV. The product ends about 0.34 eV below the
-reactant. The max parallel force on this band is still near 2.9 eV/A. The
-band is not force-converged, and 1.03 eV is only the energy of that highest
-image. This plot has no way to show motion perpendicular to the band, gaps
-between images, or a top image in a narrow channel.
+For the cycloaddition the energy of the highest image drops from about
+1.52 to 1.03 eV relative to the reactant. The product is about 0.34 eV
+below the reactant. I have labelled the highest image SP in the figures.
+That is a fairly optimistic abbreviation[fn:nebsp].
 
-#+caption: Energy against image index. Even spacing makes bands with different image counts comparable. The curve is a smooth cubic through the energies and not a Hermite spline, since the force slopes are not dE/d(index). Same strip layout as the path-length panel.
+#+caption: Energy against image number. The force along the path gives me a derivative with respect to distance. I can't use it as the derivative with respect to image number, so here I draw a cubic through the energies.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-index.png]]
 
-#+caption: Energy against RMSD from the reactant, so the horizontal coordinate measures Angstroms of real geometric change. Structures stay below the axes to keep the curve readable.
+#+caption: Energy against RMSD from the reactant. A step back towards the reactant can decrease the RMSD while adding to the path length.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-1d-rmsd.png]]
 
-The path-length plot can look smooth while the image-index
-plot shows images still sliding along the band. The RMSD plot picks up
-geometric changes that path length absorbs into arc length.
+I can go a considerable distance and end up quite close to where I
+started. For that matter, I have gone to the trouble of calculating
+the product geometry and used it for all of one point on the last
+abscissa.
 
 ** Projection into two dimensions
-The 2D projection plots the geometry directly. Each structure gets two IRA RMSD
-coordinates, $r$ to the reactant and $p$ to the product. I project the NEB
-parallel forces into the same plane as synthetic gradients. A gradient-enhanced
-[[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] with
-an inverse-multiquadric kernel is then fit to the energies and gradients together. A
-rotation then maps $r,p$ to reaction progress $s$ and orthogonal deviation $d$.
-The RMSD projection paper [@goswamiTwodimensionalRMSDProjections2026] has the
-derivation and the cases where it fails.
+Why not measure the RMSD from the product as well? Call the two
+distances $r$ and $p$. Now each structure gives me a point in a plane.
+I project the parallel forces into that plane to obtain synthetic
+gradients and fit a [[https://research.rgoswami.me/glossary/#glossary-gpr][Gaussian process]] to the energies and gradients
+with an inverse-multiquadric kernel. A rotation gives me the progress
+along the reaction $s$ and the orthogonal deviation $d$. We discuss
+where this works and where it fails in
+[@goswamiTwodimensionalRMSDProjections2026].
 
 #+BEGIN_SRC dot :file ./images/dot/neb-viz-pipeline.png :cmdline -Kdot -Tpng -Gdpi=220 :cache yes :exports none
 digraph NEBProjectionPipeline {
@@ -27677,7 +27679,7 @@ digraph NEBProjectionPipeline {
 #+END_SRC
 
 #+NAME: fig:neb-viz-pipeline
-#+caption: Projection pipeline. The 3N-dimensional NEB output goes to IRA RMSD coordinates, then synthetic gradients, then a gradient-enhanced GP surface, and finally the rotated s-d frame.
+#+caption: The two distances from the end points give each of the structures in 3N dimensions a place in the plane. I fit the energies and projected gradients and rotate the axes to s and d.
 #+attr_html: :width 100% :style "max-width:100%;height:auto"
 [[file:./images/dot/neb-viz-pipeline.png]]
 
@@ -27697,16 +27699,16 @@ python -m rgpycrumbs.cli eon plt-neb \
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-2d-cyclo-ruhi.png]]
 
-The panel shows the GP energy surface, the sampled structures, the path
-history, the variance contours, and an external reference saddle. For the
-cycloaddition the sample points stay close to the last band, so the
-optimizer did not leave that channel. The ORCA B3LYP-D3 saddle
-[@asgeirssonNudgedElasticBand2021] comes from an independent calculation and
-falls in the same part of the $s,d$ plane as the PET-MAD/eOn band. The dashed
-variance contours are tight near the samples and widen toward the edges, where
-the surface has few data points. If the highest-image energy and the ORCA
-barrier differ, the plot shows the offset between the band and that reference.
-A pair of numbers cannot.
+I am particularly interested in the star. It comes from an independent
+ORCA calculation with B3LYP-D3 [@asgeirssonNudgedElasticBand2021].
+It falls very close to the last PET-MAD band /in this projection/.
+I would still like to see the two structures before pronouncing them
+the same. Quite a few structures can be at the same two distances from
+the end points.
+
+The sampled points lie close to the last band for the cycloaddition.
+Towards the edges I have very few points to go on, which is where the
+dashed contours of the posterior variance spread out.
 
 ** When the path turns
 The cycloaddition stays near the diagonal. The Grignard addition
@@ -27724,27 +27726,29 @@ bend as extra arc length and drops its direction.
 [[file:images/neb-viz/neb-viz-2d-bicyclo-ruhi.png]]
 
 ** What the force tables say
-The tables say whether the band is force-converged. A first-order saddle is a
-critical point, $\nabla E \approx 0$, with an index-1 Hessian (one negative
-eigenvalue). A barrier that has stopped changing means the highest-image
-energy is steady from step to step. That is not $\nabla E \approx 0$, and it
-says nothing about the Hessian index.
+Back to ~f_para~. In eOn,
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NEBSplineExtrema.cpp#L166][~printImageData~]] takes the scalar product of the physical force
+with the unit tangent. Change the sign and I have the slope I used for
+the Hermite interpolation. I would be quite surprised to get zero for
+this quantity all the way down to the product.
 
-I check the GP surfaces against these tables every time. The Grignard run
-has force spikes, minimum mode following (MMF) back-off steps, and lost dimer
-modes. I kept those steps in the figures. Removing them would misrepresent
-the run.
+For an ordinary NEB image the force used to move it has the perpendicular
+component of the physical force and a spring force along the tangent.
+The climbing image gets a different treatment. To check convergence I
+need the projected forces and the choice of images and norm in
+[[https://github.com/TheochemUI/eOn/blob/v2.14.0/client/NudgedElasticBand.cpp#L427][~convergenceForce~]]. The maximum of the absolute values in the last
+column of the four-column table won't do.
 
-On the cycloaddition the checks are narrower. Has the maximum parallel force
-dropped? Which images still carry large parallel forces? How even is the
-final spacing? The highest-image energy is on the same figure so the flat
-trace sits next to the forces. The flat trace is not a check.
+For example, the highest image in the cycloaddition is number 12.
+Where are the largest slopes? On the product side, at images 13 to 16.
+In the Grignard run I have left in the force spikes, the steps where
+minimum mode following (MMF) backed off and the dimer lost its mode.
 
-#+caption: Highest-image energy relative to the reactant (top) and max parallel force (bottom) for the cycloaddition, over the 29 NEB steps (0 to 28). The energy stays near 1.03 eV from step 8 on. The max parallel force never drops below about 2.7 eV/A and ends near 2.9 eV/A. A flat energy trace does not locate a critical point. The band is not force-converged.
+#+caption: Cycloaddition over 29 NEB steps (0 to 28). The energy of the highest image relative to the reactant stays near 1.03 eV from step 8 on. The largest absolute tangential force stays above about 2.7 eV/A and ends near 2.9 eV/A.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-convergence.png]]
 
-#+caption: Parallel-force magnitude by image and optimization step for the cycloaddition. The dashed line marks the highest image (12). From step 8 on, the large forces sit on images 13 to 16, on the product side of the climbing image, and not at the top. Those forces are why the band is not force-converged.
+#+caption: Magnitude of the tangential force at each image and step. From step 8 on the largest values occur on images 13 to 16. The dashed line marks image 12.
 #+ATTR_HTML: :class plot
 [[file:images/neb-viz/neb-viz-force-heatmap.png]]
 
@@ -27777,16 +27781,13 @@ adaptive criterion.
 - The Snakemake / eOn lifecycle: [@goswamiReproducibleOrchestrationBest2026]
 
 ** Conclusions
-On the cycloaddition the highest image levels off near 1.03 eV above the
-reactant, and the largest parallel force stays near 2.9 eV/A, mostly on
-images 13 to 16. The band is not force-converged, so 1.03 eV stays the
-highest-image energy of an unconverged path. A saddle energy needs
-$\nabla E \approx 0$ and an index-1 Hessian. The RMSD axis and the $s,d$
-projection show that the sampled structures stayed in one channel, and that
-the ORCA saddle sits in the same region. On the Grignard and
-bicyclobutane bands, the projection and the spacing plot show bends and gaps.
-The 1D profile records those only as extra arc length. The companion
-repository regenerates the figures from the eOn output.
+So I can't stop the cycloaddition calculation on the strength of the
+1.03 eV alone. For the Grignard reaction the plot I would look at
+first is the last one. The first pair of images is 5.6 Angstrom apart.
+I would like a few more structures in there before I spent any more
+time fiddling with the interpolation.
+
+[fn:nebsp] For a first-order saddle I need $\nabla E \approx 0$ and a Hessian with one negative eigenvalue. Neither follows from the position of a dot at the top of a curve.
 
 ** Reading list
 The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][OokCite reading list]] includes all ten works cited here and one
