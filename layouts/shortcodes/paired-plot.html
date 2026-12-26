@@ -1,0 +1,58 @@
+{{- $src := .Get "src" -}}
+{{- $dark := replaceRE "([.](png|webp))$" "-dark$1" $src -}}
+{{- $asset := resources.Get (strings.TrimPrefix "/" $src) -}}
+{{- $night := resources.Get (strings.TrimPrefix "/" $dark) -}}
+{{- if not (and $asset $night) }}{{ errorf "Missing plot pair for %s" $src }}{{ end -}}
+{{- $sizes := "(max-width: 820px) 96vw, 760px" -}}
+{{- $sets := slice -}}
+{{- range slice $asset $night -}}
+  {{- $image := . -}}
+  {{- $sources := slice -}}
+  {{- range slice 640 960 1520 -}}
+    {{- if lt . $image.Width -}}
+      {{- $file := $image.Resize (printf "%dx webp q93" .) -}}
+      {{- $sources = $sources | append (printf "%s %dw" $file.RelPermalink $file.Width) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $sources = $sources | append (printf "%s %dw" $image.RelPermalink $image.Width) -}}
+  {{- $sets = $sets | append (delimit $sources ", ") -}}
+{{- end -}}
+{{- if not (.Page.Store.Get "plot-pairs") -}}
+  {{- .Page.Store.Set "plot-pairs" true -}}
+  {{- $css := resources.Get "css/plot-pairs.css" | minify | fingerprint "sha384" -}}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+  {{- $js := resources.Get "js/plot-pairs.js" | minify | fingerprint "sha384" -}}
+  <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}
+<figure class="plot no-invert" data-plot-pair>
+  <a href="{{ $src }}" data-light="{{ $src }}" data-dark="{{ $dark }}">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="{{ index $sets 1 }}" sizes="{{ $sizes }}">
+      <img src="{{ $src }}" srcset="{{ index $sets 0 }}" sizes="{{ $sizes }}"
+           alt="{{ .Get "alt" }}" width="{{ $asset.Width }}" height="{{ $asset.Height }}"
+           loading="{{ .Get "loading" | default "eager" }}" decoding="async">
+    </picture>
+  </a>
+  {{- $record := index hugo.Data.neb_figures (path.Base $src) -}}
+  {{- with .Get "caption" }}
+  <figcaption>
+    <p>{{ $.Page.RenderString (dict "display" "inline") . }}</p>
+    {{- with $record }}
+      {{- $code := index hugo.Data.post_code "neb-rmsd-projection" -}}
+      {{- $url := printf "https://github.com/%s/blob/%s/%s/" $code.repository $code.commit $code.path -}}
+      {{- $script := .script -}}
+      {{- if not (hasPrefix $script "https://") }}{{ $script = printf "%s%s" $url $script }}{{ end }}
+    <small class="figure-source">
+      {{ .observation }}.
+      {{- if eq .data "pentamer" }}
+      <a href="{{ $url }}gp.con">GP band</a>
+      {{- if eq .script "pentamer.py" }}, <a href="{{ $url }}standard.con">standard band</a>{{ end }}.
+      {{- else if ne .data "example" }}
+      <a href="https://doi.org/10.24435/materialscloud:6r-3y">eOn archive</a>.
+      {{- end }}
+      <a href="{{ $script }}">{{ path.Base .script }}</a>
+    </small>
+    {{- end }}
+  </figcaption>
+  {{- end }}
+</figure>

@@ -298,6 +298,58 @@ def history(theme, bands, point):
     return fig
 
 
+def components(theme, coords, image):
+    """Resolve one displacement along and normal to the line of end points."""
+    r, p, s, d = coords
+    length = p[0]
+    u, v = s[image], d[image]
+    start = np.array([0., length])
+    foot = start + u * np.array([1., -1.]) / np.sqrt(2.)
+    end = np.array([r[image], p[image]])
+    np.testing.assert_allclose(end - foot, [v / np.sqrt(2.)] * 2, atol=1e-12)
+    np.testing.assert_allclose(np.dot(foot - start, end - foot), 0, atol=1e-12)
+    teal, orange, violet, grid, gray = colors(theme)
+    fig, panels = plt.subplots(2, 1, figsize=(6.3, 7.7), height_ratios=(2.36, 1),
+                                layout="constrained")
+    for i, ax in enumerate(panels):
+        axes_style(ax, grid)
+        ax.set_aspect("equal")
+        if i == 0:
+            ax.set_title("Grignard addition, image " + str(image), loc="left", weight="bold")
+            ax.set(xlabel="From reactant,  r (Å)", ylabel="From product,  p (Å)",
+                   xlim=(-.14, 2.17), ylim=(-.14, 2.17), xticks=np.arange(0, 2.1, .5),
+                   yticks=np.arange(0, 2.1, .5))
+            points = np.column_stack((r, p))
+            a, h, x, b = start, foot, end, np.array([length, 0.])
+            along = (a - h) / u
+            normal = (x - h) / v
+            a_label, b_label = (0, 13), (13, 1)
+            s_label, d_label = (-28, -39), (22, -38)
+            h_label, x_label = (2, -18), (15, 15)
+        else:
+            ax.set(xlabel="Progress,  s (Å)", ylabel="Deviation,  d (Å)",
+                   xlim=(-.12, 2.90), ylim=(-.23, .85), xticks=np.arange(0, 2.6, .5),
+                   yticks=[0, .25, .5, .75])
+            points = np.column_stack((s, d))
+            a, h, x, b = np.array([[0., 0.], [u, 0.], [u, v], [s[-1], 0.]])
+            along, normal = np.array([-1., 0.]), np.array([0., 1.])
+            a_label, b_label = (0, -13), (0, -13)
+            s_label, d_label = (0, -13), (47, 0)
+            h_label, x_label = (0, -13), (0, 16)
+        ax.plot(*points.T, color=gray, lw=1.25, marker="o", markersize=3.6)
+        ax.plot(*np.stack((a, b)).T, color=gray, ls="--", lw=1.3)
+        corner = h + .085 * np.stack((along, along + normal, normal))
+        ax.plot(*corner.T, color=gray, lw=1.25)
+        for y, z, c, name, offset in [(a, h, teal, "s", s_label), (h, x, orange, "d", d_label)]:
+            ax.plot(*np.stack((y, z)).T, color=c, lw=3.5, solid_capstyle="round")
+            tag(ax, *((y + z) / 2), f"{name} = {np.linalg.norm(z - y):.3f}", c, offset)
+        for pt, txt, color, delta in [(a, "R", teal, a_label), (b, "P", gray, b_label),
+                                       (h, "H", teal, h_label), (x, "X", violet, x_label)]:
+            ax.scatter(*pt, c=color, s=56, zorder=4, ec=theme.facecolor)
+            tag(ax, *pt, txt, color, delta)
+    return fig
+
+
 def reactions(theme, paths):
     teal, orange, violet, grid, gray = colors(theme)
     fig, axs = plt.subplots(3, 1, figsize=(7.2, 6.5), layout="constrained",
@@ -329,6 +381,9 @@ def measured(folder, saddle, dest):
         print("peak image, energy, r, p, s, d:", peak, energy[peak], r[peak],
               p[peak], s[peak], d[peak])
         paths.append((title, s, d, energy))
+        if name == "11_grignard":
+            save_web_pair(lambda theme: components(theme, (r, p, s, d), 9),
+                          dest / "components", dpi=224)
         for i, row in enumerate(zip(arc, r, p, s, d, energy, strict=True)):
             rows.append((name, step, i, *row))
         if name == "system_100":
@@ -357,7 +412,7 @@ def measured(folder, saddle, dest):
                           dest / "ethylene", dpi=204)
     save_web_pair(lambda theme: reactions(theme, paths), dest / "three-bands", dpi=204)
     with (dest / "distances.csv").open("w", newline="") as file:
-        writer = csv.writer(file)
+        writer = csv.writer(file, lineterminator="\n")
         writer.writerow(["system", "step", "image", "arc", "r", "p", "s", "d", "energy_eV"])
         writer.writerows(rows)
 
