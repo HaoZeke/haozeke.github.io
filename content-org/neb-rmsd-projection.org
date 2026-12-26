@@ -401,8 +401,7 @@ I needed the two structures to say how well they agreed.
 
 ** Which peak is the barrier?
 
-#+caption: The diamond on each of the three bands marks the highest energy of
-           the twenty images.
+#+caption: The diamond marks the highest energy on each band.
 #+attr_html: :class plot :alt The cycloaddition barely rises from the axis. Grignard addition reaches 0.54 Angstrom and bicyclobutane opening reaches 0.31. Neither maximum coincides with its diamond.
 [[file:images/neb-rmsd/three-bands-web.png]]
 
@@ -437,6 +436,175 @@ The path coordinate in the Grignard file ends at 34.147 Angstrom.
 It adds displacements along the band.
 The last dot on my plot is at 2.760 Angstrom.
 I can get that number from precisely two structures.
+
+#+html: <section id="pentamer" aria-label="Five atoms changing places" tabindex="-1">
+
+** The case of the disappearing end points
+
+I have a band with a barrier of 0.623 eV and an end point separation of zero.
+It takes five atoms to do this one.
+
+Take the [[https://gpridge.rgoswami.me/tutorials/gprn_lj_pentamer][Lennard-Jones pentamer]]
+that comes with [[https://scimap.rgoswami.me/#repo=gpridge][GPRidge]].
+There are three atoms at the corners of a triangle and one on either side of it.
+Number the atoms from zero.
+In the reactant 0 and 1 are the two apices of the trigonal bipyramid.
+In the product 3 and 4 have taken their place.
+The question is how I get one pair out of the way of the other.
+
+~gprn~ is the NEB program in GPRidge.
+Here is the run with a Gaussian process (GP) to help with the forces.
+The two [[https://github.com/TheochemUI/gpridge/tree/v1.6.1/examples/lj-pentamer][CON files]]
+go in a fresh directory.
+
+#+begin_src sh
+mkdir gp
+gprn --reactant reactant.con --product product.con \
+     --potential lj --nimages 7 --gp-model-profile gprd_zbl \
+     --output gp/neb.h5 --write-con gp/band.con
+#+end_src
+
+With seven images /between/ the two end points I get nine frames in
+~gp/band.con~.
+That last option is the one I want for plotting.
+In the ~readcon~ example above I set ~frames = readcon.read_con("gp/band.con")~
+and print row 4 instead of row 12.
+
+#+caption: Exactly the same nine frames read twice.
+#+attr_html: :class plot :alt With labels fixed the path joins two distinct end points. On allowing permutations both end points are at the origin. The path goes out along r equals p and comes back.
+[[file:images/neb-rmsd/assignments-web.png]]
+
+The fit on the left gives me $L=0.42748$ Angstrom.
+On the right I tried all $5!=120$ assignments in /each/ fit.
+I get zero for $L$ to within roundoff.
+In fact you can do that one by inspection.
+Move the origin to the centre of the box, turn $(x,y,z)$ into $(x,z,-y)$ and
+read off the numbers on the product sites.
+Atoms 0 through 4 of the reactant land on 3, 4, 2, 1 and 0 respectively.
+A quarter turn and a change of names will do it.
+
+Now put $L=0$ in $\lvert r-p\rvert\le L$.
+Every point has $r=p$.
+There goes my horizontal axis!
+I could put $s=0$ into a table for all nine rows but I divided by the length of
+the line between the end points in deriving $e_s$.
+There is no such unit vector to calculate here.
+
+If I were looking for a second minimum to put in a catalogue of cluster
+/shapes/, this is precisely the duplicate I should like to spot.
+For the exchange of atoms it rather defeats the purpose.
+I kept the labels.
+
+#+html: {{< pentamer >}}
+
+*** Which image would you recalculate?
+
+I ran ~gprn~ a second time, with ~--nebmode standard~ in place of
+~--gp-model-profile gprd_zbl~, in a separate directory.
+This time I asked for the Lennard-Jones forces throughout.
+I used the same end points to project both bands.
+
+| Band | Calls to the potential up to convergence | Barrier (eV) |
+|------+-------------------------------------------+--------------|
+| GP   |                                        17 |     0.623237 |
+| Standard |                                    93 |     0.623232 |
+
+On this little problem the standard calculation finished in 0.016 seconds.
+I waited 12.6 seconds for the GP calculation.
+The saving is in calls.
+These counts exclude the subsequent check on where the saddle leads.
+
+Cover the top half of the figure for a moment.
+I should like to know what happened to image 1.
+
+#+caption: The diamond marks image 4 and the crosses give my ASE energies.
+#+attr_html: :class plot :alt Both profiles peak at image 4 near 0.623 eV. In the lower panel GP image 1 stands out at d of 0.0136 Angstrom. Direct evaluation there puts the cross 0.257 eV above its dot.
+[[file:images/neb-rmsd/pentamer-web.png]]
+
+For that image $r=0.07198$ and $p=0.37471$ Angstrom.
+The trip via 1 costs an extra $0.01920$ Angstrom.
+Divide by $\sqrt{2}$ to get $d=0.01358$ Angstrom.
+Image 1 of the standard band gives me $0.00220$ Angstrom.
+I have stretched the vertical scale considerably to show this.
+
+Uncover the top half.
+The two points numbered 1 are at different values of $s$ as well.
+Subtracting the purple square from the green dot compares the energies of
+/different arrangements of the atoms/.
+For a check on the GP I need the cross directly above the dot.
+
+I can afford to calculate all ten pair energies for five atoms.
+Writing $u(a)=4\epsilon[(\sigma/a)^{12}-(\sigma/a)^6]$, I used $\epsilon=1$ eV,
+$\sigma=1$ Angstrom and $a_c=15$ Angstrom, as in ~gprn~.
+These are parameters of the example.
+The label Ne in the file says very little about the interaction.
+For each pair closer than $a_c$ I add $u(a)-u(a_c)$.
+Subtracting the sum for the reactant gives me the ordinate of the cross.
+
+I get $0.36879$ eV at image 1.
+The file has $0.11185$ eV relative to the same reactant.
+At image 4 I get $0.623237$ eV either way.
+The code had already called the potential at the climbing image.
+Agreement on the barrier has left me with an error of $0.257$ eV at the first
+intermediate image.
+
+There is no conversion factor from $d$ to an error in eV.
+For instance at image 6 the two curves in the lower panel are much closer, and
+the energy at the GP geometry is still off by $0.055$ eV.
+I find the second plot useful because it gives me a reason to pick up a
+particular set of coordinates and do the calculation.
+
+*** What I put on the abscissa
+
+If I draw energy against accumulated distance I can put every successive image
+to the right of the preceding one.
+That is rather convenient for reading off a barrier.
+It also conceals a return towards the reactant.
+Plotting energy against $s$ still leaves out a move that increases $r$ and $p$
+equally.
+The point goes straight up in the $(s,d)$ plot.
+I draw the latter first, put the energy above it on the same horizontal scale
+and keep the image numbers.
+That way I can get back to both distances and, more to the point, to the
+structure I need to look at.
+
+I have put the [[https://rgoswami.me/data/neb-rmsd/pentamer.csv][numbers for both runs]]
+and [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/neb-rmsd-projection][both CON files]]
+with the plots.
+From that directory
+
+#+begin_src sh
+uv run --script pentamer.py gp.con standard.con
+#+end_src
+
+will make the last two figures without building GPRidge.
+The [[https://chemparseplot.rgoswami.me/howto/neb_band_h5][band HDF5 format]] is
+another way to get coordinates into ~chemparseplot~.
+I checked the files from these two runs with ~gprn_trace_steps~.
+The GP file has an optimisation trace but none of its steps has a set of atomic
+coordinates.
+The standard run wrote no HDF5 file.
+Hence the fuss about ~--write-con~.
+
+GPRidge [[https://github.com/TheochemUI/gpridge/blob/v1.6.1/examples/plot_neb_rmsd.py][ships a plotter]]
+for this example.
+I ran it on the same file, with the script from the ~examples~ directory of
+version 1.6.1.
+
+#+begin_src sh
+uv run --script plot_neb_rmsd.py gp/band.con --output figures --atlas
+#+end_src
+
+Open ~figures/index.html~ and pick image 1.
+I can locate it on the profile and on the fitted map.
+The plotter makes extra Lennard-Jones calculations to colour the plane.
+The GP doing that fit has two coordinates to work with.
+It is easy to mistake it for the one that helped with the search, which had the
+atomic coordinates.
+
+#+html: </section>
+
+** Files for the molecular reactions
 
 I have put the [[https://rgoswami.me/data/neb-rmsd/distances.csv][80 rows of numbers]]
 in a CSV file.
