@@ -176,6 +176,32 @@ Figure handling is shared between the site theme ([[file:themes/hello-friend-ng-
 
 During ~rake md~, ~ArticleFigures.prepare~ also reads intrinsic ~width~ and ~height~ for local images (~png~, ~jpg~/~jpeg~, ~gif~, ~webp~, and ~svg~) and adds ~loading="lazy"~ to every content image after the first on a page (preserving explicit ~loading~ or size attributes). Every non-decorative image needs non-empty ~alt~ text (~check-site~ fails the build otherwise).
 
+* Views of a post and its chapter
+
+Export the ~pathname~ and ~event~ breakdowns from Antics for the same
+site and the same dates. Keep the exports outside this repository.
+
+#+begin_src sh
+pixi run reader-counts paths.csv events.csv
+#+end_src
+
+Each row in the output gives one day's counts for one article. To get
+~views~, add the independent chapter opens (~Book~) to the article views
+and subtract ~Return~. A return to the post from its chapter counts as
+another page view in the raw export. ~Switch~ records a move from the
+article to its chapter. That view already belongs to the article.
+The shelf at ~/read/~ has a page count of its own.
+
+For instance, opening a post, switching to the book, reading a second
+chapter and following its link back to the site gives two article hits,
+one switch, one chapter open and one return. Each post gets one view.
+The same post can occur in two books. Both link to its original path.
+
+These counts tell us nothing about the number of distinct visitors. A missing referrer
+can hide a change of format. The script refuses grouped ~_other~ rows,
+duplicates and unmatched returns. Older shelf visits cannot tell us
+which chapters people read.
+
 * Code for a post
 
 I have a tendency to write up an example on a branch and then go on working
