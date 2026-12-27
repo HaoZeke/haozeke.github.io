@@ -446,26 +446,36 @@ CLOSED: [2025-07-26 Sat 19:58]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: catch2-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Catch2 test program needs one main. Here is how I pick the right Catch2 v3 dependency in Meson with pkg-config or CMake.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-With Catch2 v3, pkg-config ships lowercase ~catch2~ (custom ~main~) and ~catch2-with-main~ (bundled ~main~), using ~<catch2/catch_test_macros.hpp>~:
+The part I keep having to look up is which of the two Catch2 libraries
+supplies ~main~. For Catch2 v3 I include
+~<catch2/catch_test_macros.hpp>~ in my test files. If I have written
+my own ~main~, I use the following with ~pkg-config~. Here ~_deps~
+holds the dependencies of the code under test.
 #+begin_src meson
-test_deps = _deps + [dependency('catch2')]
+test_deps = _deps + [dependency('catch2', method: 'pkg-config', version: '>=3')]
 #+end_src
-To link the bundled ~main~ via pkg-config:
+More often I want Catch2 to supply ~main~, in which case I use this instead.
 #+begin_src meson
-test_deps = _deps + [dependency('catch2-with-main')]
+test_deps = _deps + [dependency('catch2-with-main', method: 'pkg-config', version: '>=3')]
 #+end_src
-When pkg-config files are absent (or on systems that only ship CMake configs), use the CMake method instead:
+On a machine with only the [[https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html][CMake configuration]], the equivalent of
+the second example is
 #+begin_src meson
-test_deps += [dependency(
+test_deps = _deps + [dependency(
   'Catch2',
   method: 'cmake',
+  version: '>=3',
   modules: ['Catch2::Catch2WithMain'],
 )]
 #+end_src
-The rest of the tests can be set up via auto-discovery [[https://rgoswami.me/snippets/auto-disc-meson-tests/][as discussed before]].
+For a custom ~main~ the CMake target is ~Catch2::Catch2~. Pick one
+of these definitions of ~test_deps~ and pass it to ~executable~ via
+~dependencies~. I use the same list for each test binary in the
+[[https://rgoswami.me/snippets/auto-disc-meson-tests/][test discovery example]].
 ** DONE Zotero Connector and Blog Posts :zotero:references:
 CLOSED: [2023-08-23 Wed 00:17]
 :PROPERTIES:
@@ -1363,7 +1373,8 @@ CLOSED: [2025-07-26 Sat 19:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-unmerged-cycle
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: During a rebase I open the first unmerged file in Emacs, stage it and repeat. Here are the Bash and Nushell versions, including filenames with a newline.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 During a rebase I often only want the first of the unmerged files.
@@ -1396,8 +1407,9 @@ fi
 same thing again to get the next one. With no conflicts there is nothing
 to open.
 
-The slightly long winded business with ~-z~ is for filenames containing
-spaces [fn:: Or, for that matter, a newline.].
+Git can quote a filename containing a tab or a newline. With ~-z~ we
+get the name as it stands, followed by a NUL. A newline is then part of
+the name.
 ** DONE Search and merge with ~git~ filtered repositories :git:cmdline:
 CLOSED: [2025-09-04 Thu 02:10]
 :PROPERTIES:
@@ -1545,26 +1557,31 @@ CLOSED: [2025-07-19 Sat 19:54]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: gui-tmux-desktop
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A detached tmux login shell launches OVITO from a desktop entry and exits when it closes, though a fixed session name allows only one instance.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: OVITO ran from a login shell but failed from the launcher. My desktop entry gives Bash one command and lets tmux own the session until OVITO exits.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I was having trouble launching ~ovito~ from a desktop file without a login shell environment.
-Running it inside a detached ~tmux~ session (which exits automatically once ~ovito~ closes) does the trick cleanly:
+OVITO ran from a terminal but failed when I clicked its icon. I
+wanted my login shell to set up the environment in both cases.
+The desktop launcher parses the
+[[https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html][Exec line]] before Bash sees any of it.
 #+begin_src desktop
 [Desktop Entry]
 Name=OVITO
 Type=Application
-Exec=/usr/bin/tmux new-session -d -s ovito 'bash -lc "$HOME/.local/bin/ovito"'
+Exec=/usr/bin/tmux new-session -d -s ovito bash -lc "exec ~/.local/bin/ovito"
 Icon=ovito
 Terminal=false
 StartupNotify=false
-Categories=Education;Science;Mathematics;
+Categories=Science;
 Comment=Open Visualization Tool
 #+end_src
-Because ~tmux~ tears down the session as soon as the command exits, there is no need for process substitution or an explicit ~tmux kill-session~.
+The double quotes keep the last argument together. [[https://man.openbsd.org/tmux.1][tmux]] passes
+that argument to ~bash -lc~, which expands the tilde. I use ~exec~
+so that closing OVITO also closes the only pane in the session.
 
-One caveat is that the fixed session name (~-s ovito~) only allows a single instance at a time.
+I've named the session ~ovito~. To allow a second instance, drop
+~-s ovito~ and let ~tmux~ choose a name.
 ** TODO ~noweb~ idiosyncrasies :@programming:tools:emacs:workflow:orgmode:
 
 ~noweb~ allows for the expansion of snippets in place, so something like this
@@ -1697,40 +1714,51 @@ CLOSED: [2025-08-06 Wed 16:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: caching-accel-meson
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Passing two Meson native files to meson setup: mold links C, C++, and Fortran, and ccache wraps gcc and g++ while gfortran stays unwrapped
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I keep the choice of linker and compiler cache in separate Meson native files. This lets me try mold with or without ccache in a mixed C, C++ and Fortran build.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-~mold~ is an easy win, with the following native file (~c_ld = 'mold'~ already makes Meson pass ~-fuse-ld=mold~, so only extra linker flags need to go in ~*_link_args~):
+After changing one C++ file in a Python extension, I have to recompile
+that file and relink the extension. A compiler cache can help with the
+former if I've built the same file before. I still have to wait for the
+linker.
+
+For the linker I have the following in ~nativeFiles/mold.ini~. With GCC,
+Meson supplies ~-fuse-ld=mold~ from the entries under ~[binaries]~.
 #+begin_src conf
 [binaries]
 c_ld = 'mold'
 cpp_ld = 'mold'
 fortran_ld = 'mold'
-[built-in options]
-# mold 1.11.0 or later needed due to https://github.com/rui314/mold/issues/1017
-# --no-as-needed temporarily necessary due to the seeming return of https://github.com/rui314/mold/issues/1017
-c_link_args = ['-Wl,--no-as-needed']
-cpp_link_args = ['-Wl,--no-as-needed']
-fortran_link_args = ['-Wl,--no-as-needed']
 #+end_src
-~ccache~ can be used to cache and rebuild C/C++ quicker as well (Meson auto-detects ~ccache~ when installed, and ~ccache~ does not cache Fortran ~gfortran~ compilations, so keep ~FC~ unwrapped):
+
+I had a ~-Wl,--no-as-needed~ in each of the ~*_link_args~ as well,
+on account of [[https://github.com/rui314/mold/issues/1017][this problem with GSL]]. That changes which shared
+libraries the executable keeps. I'd leave it out unless the problem
+actually turns up.
+
+For a single build I can tell Meson exactly which commands to use.
+I put ~ccache~ in front of the two C family compilers and leave
+~gfortran~ alone.
 #+begin_src bash
 CC="ccache gcc" CXX="ccache g++" FC="gfortran" meson setup b2dir --native-file nativeFiles/mold.ini
 #+end_src
-Or in another native file:
+For repeated use this becomes ~nativeFiles/ccache_gnu.ini~.
 #+begin_src conf
 [binaries]
 c = ['ccache', 'gcc']
 cpp = ['ccache', 'g++']
 fortran = 'gfortran'
 #+end_src
-This can be called in a cascade:
+I can then pass both files to ~meson setup~ in a fresh directory.
 #+begin_src bash
-meson setup b2dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
+meson setup b3dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
 #+end_src
-Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
-single binary extension, [[https://github.com/mozilla/sccache][sccache]].
+
+~meson compile -C b3dir -v~ shows the actual commands. Look for
+~ccache~ on the compilation lines and ~-fuse-ld=mold~ on the link
+line. ~ccache -s~ tells us whether any of those compilations were
+cache hits.
 ** DONE Skipping sccache under ~act~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
@@ -1763,39 +1791,39 @@ CLOSED: [2025-07-19 Sat 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: environments-cibuildwheel
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A before-build hook can tell me which Python will build a wheel. To set an environment variable for the build itself, I put it in pyproject.toml.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-As kanged from NumPy (pinned to the commit where this helper lived).
+I came across this while reading [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy's wheel build script]]. At that
+revision they needed to distinguish free-threaded builds. Here's the
+bit I tend to reuse, cut down to printing what we found.
+
+#+attr_html: :title tools/wheels/cibw_before_build.sh
 #+begin_src bash
-set -xe
-# Kanged from NumPy:
-# https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh
+set -eu
+python - <<'PY'
+import sysconfig
 
-# remove any cruft from a previous run
-rm -rf build
-
-# TODO: delete along with enabling build isolation by unsetting
-# CIBW_BUILD_FRONTEND when numpy is buildable under free-threaded
-# python with a released version of cython
-FREE_THREADED_BUILD="$(python -c"import sysconfig; print(bool(sysconfig.get_config_var('Py_GIL_DISABLED')))")"
-if [[ $FREE_THREADED_BUILD == "True" ]]; then
-    python -m pip install setuptools
-    python -m pip install -i https://pypi.anaconda.org/scientific-python-nightly-wheels/simple cython numpy
-fi
+print("Free-threaded build", bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
+PY
 #+end_src
-Which works quite nicely, just from within ~pyproject.toml~:
+
+I run this once per wheel with [[https://cibuildwheel.pypa.io/en/stable/options/#before-build][before-build]].
+
 #+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.cibuildwheel]
-before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
+before-build = "bash {project}/tools/wheels/cibw_before_build.sh"
 
-# Note: exports inside before-build run in a subshell and do not persist to the wheel build;
-# declare OS-specific environment variables in pyproject.toml instead:
 [tool.cibuildwheel.linux]
 environment = { OPENBLAS_VERBOSE = "0" }
 #+end_src
-Because ~before-build~ executes in its own shell process, use it for filesystem prep or pre-installing build dependencies, and use per-OS ~[tool.cibuildwheel.<os>]~ ~environment = { ... }~ tables when you need environment variables propagated into the build step.
+
+There's a small trap here. If I ~export OPENBLAS_VERBOSE=0~ in the
+script, the setting disappears along with the shell that ran it.
+Putting it under ~tool.cibuildwheel.linux~ makes it available to the
+wheel build as well.
 ** DRAFT Handling ~gh~ auth
 #+begin_src bash
 BROWSER=false gh auth login
