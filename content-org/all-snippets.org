@@ -311,135 +311,107 @@ that ~gmi~ use that interpreter.
 This particular example is a little unfair to [[/posts/mach-nix-niv-python/][mach-nix]]. When I
 wrote the snippet I was using ~mkPython~ from 3.0.2 to obtain all
 three from a requirements string. The [[https://github.com/DavHau/mach-nix][project]] is no longer maintained.
-** DONE Auto-discovering ~meson~ tests :meson:cpp:build:testing:
+** DONE Registering test programs with Meson :meson:cpp:build:testing:
 CLOSED: [2023-03-22 Wed 13:59]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: auto-disc-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A table of test executables and working directories, plus a way to feed a BLAS test from a file without building a shell command.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-One of the things I missed when I migrated from ~cmake~ to ~meson~ was the ease
-at which ~cmake~ discovers tests.
+When I moved a project from CMake to Meson I missed
+[[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]]. I also gave the first version of this note a
+rather misleading title. There are two different things we might
+want to list.
 
-#+begin_src cmake
-# Tests
-option(PACKAGE_TESTS "Build the tests" OFF)
-if(PACKAGE_TESTS)
-  find_package(GTest REQUIRED)
-  enable_testing()
-  include(GoogleTest)
-  add_subdirectory(gtests)
-endif()
-#+end_src
+- CMake can ask a GoogleTest binary for the names of the cases inside it.
+- In my ~meson.build~ I wanted a list of the binaries and a directory
+  in which to run each one.
 
-Thankfully, ~meson~ can kind of emulate this behavior, even in its restricted
-syntax. The key concept is *arrays* and their iterators.
+Suppose ~ImpDimerTest.cpp~ defines eight cases. With the following
+arrangement ~meson test --list~ still gives me one entry for the
+dimer. GoogleTest runs all eight cases when Meson starts that
+program.
 
+#+name: table-programs
 #+begin_src meson
-test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp']
-  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp'],
-  ['Improved Dimer', 'impldim_run', 'ImpDimerTest.cpp'],
-]
-foreach test : test_array
-  test(test.get(0),
-       executable(test.get(1),
-          sources : ['gtests/'+test.get(2)],
-          dependencies : [ prog_deps, gtest_dep, gmock_dep ],
-          link_with : proglib,
-          cpp_args : prog_extra_args
-                 ),
-      )
-endforeach
-#+end_src
+project('examples', 'cpp', default_options: ['cpp_std=c++17'])
+gtest = dependency('gtest', main: true)
 
-Now this is pretty neat already, but we can go a step further and augment this
-with a working directory concept.
-
-#+begin_src meson
-test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp', 'working_dir']
+# Label, target, source, working directory relative to the project.
+programs = [
   ['Improved Dimer', 'impldim_run', 'ImpDimerTest.cpp', 'gtests/data'],
   ['Matter converter', 'matter_run', 'MatterTest.cpp', 'gtests/data/systems/sulfolene'],
-  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp', ''],
+  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp', '.'],
 ]
-foreach t : test_array
-  test(t.get(0),
-       executable(t.get(1),
-          sources : ['gtests/' + t.get(2)],
-          dependencies : [ prog_deps, gtest_dep, gmock_dep ],
-          link_with : proglib,
-          cpp_args : prog_extra_args
-                 ),
-        workdir : t.get(3) == '' ? meson.project_source_root() : meson.project_source_root() / t.get(3)
-      )
+foreach row : programs
+  exe = executable(row[1], 'gtests' / row[2], dependencies: gtest)
+  test(row[0], exe, workdir: meson.project_source_root() / row[3])
 endforeach
 #+end_src
 
-This is rather satisfying. Combined with some ~wraps~, it is also pretty
-portable.
+The filenames come from my project. I've left out the project library
+and its dependencies here. The last field is the useful bit. A dimer
+test that opens a file by name can keep doing so if we give
+[[https://mesonbuild.com/Reference-manual_functions.html#test][test]] the absolute path of the directory holding that file.
 
 *** Addendum: Tests with arguments
 
-Recently, some ~openblas~ work made me rethink how ~meson~ handles tests and arguments. It turns out something relatively simple in ~make~:
+Some work on OpenBLAS turned up a different problem. Here is the
+line I wanted to translate from a Makefile.
+
 #+begin_src makefile
-xblat2s: sblat2.o $(BLASLIB)
-	$(FC) $(FFLAGS) $(LDFLAGS) -o $@ $^
-run: all
+run: xblat2s
 	./xblat2s < sblat2.in
 #+end_src
 
-Is rather complicated to emulate directly within ~meson~. A wrapper is required, first in ~C~:
+The executable receives *no* arguments. The shell opens the input
+file and connects it to standard input before starting ~xblat2s~.
+Writing ~args: ['<', 'sblat2.in']~ gives the program two arguments
+and leaves it waiting for input.
 
-#+begin_src C
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+I used to assemble a shell command in C for this. A space in the
+path was enough to spoil that approach. Here is ~feed.py~.
 
-int main(int argc, char *argv[]) {
-    if (argc != 3) {
-        fprintf(stderr, "Usage: %s <executable> <input_file>\n", argv[0]);
-        return EXIT_FAILURE;
-    }
+#+name: table-stdin
+#+begin_src python
+from pathlib import Path
+import subprocess
+import sys
 
-    char command[1024];
-    snprintf(command, sizeof(command), "%s < %s", argv[1], argv[2]);
-
-    int result = system(command);
-    if (result != 0) {
-        fprintf(stderr, "Error: Command '%s' failed with return code %d.\n", command, result);
-        return EXIT_FAILURE;
-    }
-
-    return EXIT_SUCCESS;
-}
+program, data = sys.argv[1:]
+with Path(data).open("rb") as stream:
+    result = subprocess.run([Path(program).resolve()], stdin=stream)
+sys.exit(result.returncode)
 #+end_src
 
-Which can then be used within ~meson~:
+For a separate little project put ~feed.py~, ~sblat2.f~ and
+~sblat2.in~ from [[https://github.com/Reference-LAPACK/lapack/tree/v3.12.1/BLAS/TESTING][BLAS/TESTING]] beside this ~meson.build~. We need a
+Fortran compiler and a BLAS library.
 
+#+name: table-blas
 #+begin_src meson
-_blas_input_test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp', 'inputfile.in']
-  ['Test REAL Level 2 BLAS', 'xblat2s', 'sblat2.f', 'sblat2.in'],
-]
-test_runner = executable('run_test',
-                         sources: ['run_test.c'],
-                         install: false)
-foreach _test : _blas_input_test_array
-  test_exe = executable(_test.get(1),
-                        sources : _test.get(2),
-                        link_with : netlib_blas,
-                       )
-  input_file = meson.project_source_root() / 'lapack-netlib/BLAS/TESTING' / _test.get(3)
-  test(_test.get(0), test_runner,
-       args: [test_exe, input_file],
-       workdir: meson.current_build_dir())
-endforeach
+project('blas-input', 'fortran')
+fc = meson.get_compiler('fortran')
+blas = fc.find_library('blas')
+runner = import('python').find_installation()
+exe = executable('xblat2s', 'sblat2.f', dependencies: blas)
+test('REAL Level 2 BLAS', runner,
+     args: [files('feed.py'), exe, files('sblat2.in')])
 #+end_src
 
-Passing the ~test_exe~ target object directly in ~args:~ tells Meson that the test depends on that executable, so ~meson test~ builds it automatically without compiling the whole tree first.
+#+name: table-run
+#+begin_src bash
+meson setup build
+meson test -C build --verbose
+#+end_src
+
+Pass ~exe~ itself in ~args~. Meson then knows it has to build
+~xblat2s~ before it runs the test. The exit status tells us whether
+the program reported failure to the operating system. I still read
+the BLAS report for the numerical results.
 
 ** DONE Catch2 and ~meson~ :meson:cpp:build:testing:
 CLOSED: [2025-07-26 Sat 19:58]
