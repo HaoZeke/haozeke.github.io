@@ -21142,21 +21142,21 @@ zenity --version
 CLOSED: [2024-06-02 Sun 15:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: lowering-resource-usage-foot-systemd
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I wanted to switch foot themes in Sway without losing my two tmux sessions. A shared terminal server also cut the memory used by the scratchpads.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Wayland Wayfinders")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2024-06-02_14-10-26_screenshot.png")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :syndication '("https://news.ycombinator.com/item?id=40557770")
 :END:
 #+begin_quote
-Melding ~systemd~ and ~foot~ for rapid configuration updates and reduced memory
-consumption in ~sway~ with persistent ~tmux~ state
+One terminal server, two scratchpads and a change of theme in the sun.
 #+end_quote
 ** Background
-Since I often work in strong sunlight, I often want to reconfigure my terminal
-to use a light or a dark scheme depending on the time of day. In the process, I
-decided to fiddle around with custom ~systemd~ targets, since ~sway~ isn't
-really good at managing long running processes like my terminal (~foot~) server.
+I work in fairly strong sunlight at times. A colour scheme I like indoors
+can be quite hard to read outside. I discovered how much of my Sway
+configuration was tied up with starting terminals when I tried to change
+the colours of two I already had open.
 ** Starting point
 Some years ago I ended up with a rather ad-hoc scratchpad configuration,
 reproduced for clarity ([[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/sway][current config here]]):
@@ -21195,7 +21195,7 @@ setup like so:
 #+ATTR_HTML: :alt Two foot terminals over the same wallpaper. The smaller terminal is in the upper left corner.
 [[file:images/Background/2024-06-02_14-10-26_screenshot.png]]
 
-Additionally, I also have some additional setup for managing terminals:
+The usual keybinding for a new terminal had a separate definition.
 #+begin_src conf
 set $term_server foot -s
 set $term footclient
@@ -21203,136 +21203,104 @@ exec_always $term_server
 bindsym $mod+Return exec $term
 #+end_src
 
-Which ideally starts a ~foot~ server, and subsequently spawns ~footclient~
-instances on demand.
+Here a new terminal uses ~footclient~. Have another look at the two
+scratchpads.
 
 ** Annoyances
-This setup served me quite well, for several years I had no major issues
-whatsoever, though there were minor annoyances, some of which eventually broke
-the camel's back.
 *** Memory consumption
-The problem is perhaps immediately evident in the narrowed down specification:
+These are the two lines that mattered.
 #+begin_src conf
 exec_always foot --app-id="mS" -e tmux new -A -s mS
 # ...
 exec_always foot --app-id="subFloat" -e tmux new -A -s subFloat
 #+end_src
-Right off the bat, it is rather evident that this configuration will spawn two
-instances of ~foot~, one for each scratchpad.
+Both start ~foot~ directly. I was running two more terminal processes
+alongside the server I had already started.
 
 #+DOWNLOADED: screenshot @ 2024-06-02 14:15:22
 #+CAPTION: Snapshot of memory consumption (from ~btop~), clients take around 10x less memory
 #+ATTR_HTML: :alt btop process list showing multiple standalone foot instances using roughly ten times more memory than footclient processes.
 [[file:images/Background/2024-06-02_14-15-22_screenshot.png]]
 
-On its own, given that I mostly use relatively high-end machines, this was not
-really a problem, more an aesthetic annoyance.
+The memory difference is visible in the screenshot. It's a snapshot of
+the processes on this machine. Adding up the resident sizes would also
+count shared pages more than once.
+
 *** Applying ~foot~ configurations
-If the main (~sway~) server is restarted to apply a configuration update it will
-not propagate to the scratchpad unless those are also restarted, and ~sway~
-isn't meant to handle long running processes. Essentially, applying a change of
-theme via ~foot.ini~ ([[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/foot][current config here]]):
+The part I noticed every day was the theme. I would edit
+[[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/foot][foot.ini]] to change the include.
 #+attr_html: :title foot.ini
 #+begin_src conf
 # include = ~/.config/foot/foot.d/theme-acario-light.ini
 include = ~/.config/foot/foot.d/theme-solarized-dark-normal-brights.ini
 #+end_src
-Would entail a whole ~killall -9 foot~ song and dance which was also rather
-annoying, especially under the current configuration, the ~tmux~ sessions would
-also die with the ~foot~ instances.
+The two scratchpads still had the old colours. I wanted to be able to
+close the terminal windows and come back to the same shells.
+
 *** ~exec_always~ doesn't restart failed processes
-Nor should it, as the [[https://man.archlinux.org/man/sway.5.en][documentation explicitly mentions]], it is basically like
-~exec~ but it also gets re-executed after a reload. For something like a
-terminal server service, this isn't exactly what is required at all. After all:
-- It is independent of the ~sway~ configuration
-Or it really should be. On the other hand, some of the settings for the
-scratchpads were baked into the configuration. Having to reload the ~sway~
-configuration (and redo the ~tmux~ state) just because aesthetic changes needed
-to be propagated is asinine, and finally annoyed me enough to make the switch to
-a real service manager.
+[[https://man.archlinux.org/man/sway.5.en][Sway runs the command again on a reload]]. That is useful when I
+change Sway's configuration. If the terminal exits in between reloads,
+nothing in that line starts it again.
+
 ** Using ~systemd~ to offload management
-The solution is to abstract the configuration for the main and helper
-scratchpads out of the configuration and also offload management of the process
-lifetime to ~systemd~. User configurations for ~systemd~ live in
-~$HOME/.config/systemd/user~ and require some standard commands for interacting
-with them:
+I left placement and keybindings to Sway. I put the processes I wanted
+to start and stop independently in user units under
+~$HOME/.config/systemd/user~.
+
+I ran the following from a separate terminal in the graphical session.
+Restarting the server closes *all* its terminal windows. Save anything
+running outside ~tmux~ first.
 #+begin_src bash
 # Reload user units, every time files are changed
 systemctl --user daemon-reload
-# Start and enable a service
-systemctl --user enable --now foot-server.service
-# Reload or restart, also when files are changed
-systemctl --user reload-or-restart foot-server.service
+# Use the display belonging to this Sway session
+systemctl --user import-environment WAYLAND_DISPLAY
+systemctl --user start foot-server.service
+# After editing foot.ini
+systemctl --user restart foot-server.service
 # Check the status
 systemctl --user status foot-server.service
 #+end_src
-There are a few common stanzas which are needed for a minimal service file:
-#+begin_src systemd
-[Unit]
-Description=
-[Service]
-ExecStart=
-Restart=on-failure
-[Install]
-WantedBy=default.target
-#+end_src
-With much more extensive documentation found in the ~man~ pages (or [[https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html][online, here]]).
+The [[https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html][service manual]] covers the settings below.
+
 *** Terminal Server
-The ordering of the services are also fairly obvious, both the scratchpads (and
-indeed, the sway terminals) need one primary ~foot-server~ instance to be
-running at all times. The easiest approach is to reuse ~XDG_RUNTIME_DIR~ which
-is typically the same as ~/run/user/$(id -u $USER)/~, so the server runs via:
-#+begin_src bash
-/usr/bin/foot --server=/run/user/%U/foot-server.sock
-#+end_src
-Since ~foot -s~ doesn't fork itself, the default ~Type=simple~ will suffice. Note
-that ~foot-server~ needs ~WAYLAND_DISPLAY~ imported into the ~systemd~ user
-environment (e.g. via ~dbus-update-activation-environment~ / ~systemctl --user
-import-environment WAYLAND_DISPLAY~ from your ~sway~ startup) and should be
-ordered with ~After=graphical-session.target~ and
-~PartOf=graphical-session.target~ so it starts after the compositor is up and
-restarts cleanly across sessions.
+The server and clients have to agree on the socket. In a shell I use
 
-Additionally, we will need to ensure that all the ~footclient~ instances we call
-use the same server socket (as shown in [[Sway Scratchpads and Config][Sway Scratchpads and Config]]).
+#+begin_src bash
+/usr/bin/foot --server="$XDG_RUNTIME_DIR/foot-server.sock"
+#+end_src
+
+In a user unit ~%t~ expands to the runtime directory. I run one server
+per user here. Two simultaneous graphical sessions for the same user
+would need different socket names.
+
+The ~[Install]~ sections assume a desktop that manages
+~graphical-session.target~ and imports ~WAYLAND_DISPLAY~ before
+starting the units. In plain Sway I start them explicitly after importing
+the display. ~PartOf~ ties the stop to the graphical session on desktops
+that manage that [[https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html][target]].
 *** Scratchpad clients
-The clients themselves are equally simple, except that the ~[Unit]~ stanza will
-specify they require ~foot-server.service~ and will be run after
-~foot-server.service~.
-#+begin_src bash
-/usr/bin/footclient --server-socket=/run/user/%U/foot-server.sock --app-id="mS" -e tmux new -A -s mS
-#+end_src
-The full configurations are reproduced in the next section.
+~Requires~ pulls in the server and the corresponding ~tmux~ session.
+~After~ orders the starts. With a simple service the process may still
+be opening its socket when a client first tries to connect. ~footclient~
+[[https://man.archlinux.org/man/footclient.1.en][reports a connection failure]] with status 220. The restart delay gives
+it a chance to try again.
+
 *** ~tmux~ sessions
-Additionally, since the goal is to reload ~foot~ often via simple ~killall -9
-foot~ to apply new configurations, it makes sense to add a ~tmux~ server into
-the mix, which will also be part of the requires and after keys for the
-scratchpad clients.
+I give the scratchpads their own [[https://man.openbsd.org/tmux.1][tmux server]] with ~-L scratchpads~.
+This matters for ~ExecStop~. Stopping this server ends both scratchpad
+sessions. I leave it running when I restart ~foot~.
 
-For this we need to consider some additional options:
-
-#+begin_src systemd
-[Service]
-Type= # simple (default), forking, oneshot
-ExecStop=
-RemainAfterExit=yes
-#+end_src
-
-Some notes on service types:
-- The server will be a ~forking~ service, since ~tmux start-server~ essentially
-  puts itself in the background (add ~set -s exit-empty off~ to =~/.tmux.conf= so
-  the server stays alive before any session attaches or after the last session
-  closes).
-- The clients should be ~oneshot~, since they should complete before other
-  dependent services start[fn:2]
-- We need to set remain after exit since we have a "rollback" for our service
-  (~ExecStop~) and since we modify system state, i.e. we don't want to re-run
-  the service actions without stopping[fn:3]
+The server forks. The two commands creating detached sessions finish
+as soon as the sessions exist, hence ~Type=oneshot~ for those units.[fn:2]
+~RemainAfterExit=yes~ keeps each unit active so I can stop the session
+through ~systemctl~.[fn:3] If I kill a session inside ~tmux~, I have
+to restart its unit as well.
 *** False starts
-I thought I wanted to use sockets ([[https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html][online man-page]]), but for a constantly
-running set of terminals there is very little point. On my machine, the ~foot~
-server takes around 20MB-31MB while each client instance is below 1.5MB, so
-having a socket for either the server or the clients made little to no sense.
+I considered [[https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html][socket activation]]. In practice I nearly always had a
+terminal open. On this machine I saw about 20 to 31 MB for the ~foot~
+server and under 1.5 MB for each client. There wasn't much of an idle
+period in which to save the cost of the server.
 ** Complete configurations[fn:1]
 #+DOWNLOADED: screenshot @ 2024-06-02 14:38:48
 #+CAPTION: Final single server many client view (via ~btop~)
@@ -21375,17 +21343,18 @@ set $term footclient --server-socket=$XDG_RUNTIME_DIR/foot-server.sock
 #+begin_src systemd
 [Unit]
 Description=Foot terminal server
-After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/foot --server=/run/user/%U/foot-server.sock
+ExecStart=/usr/bin/foot --server=%t/foot-server.sock
 Restart=on-failure
+RestartSec=1
 
 [Install]
 WantedBy=graphical-session.target
 #+end_src
 
+#+attr_html: :title foot-ms.service
 #+begin_src systemd
 [Unit]
 Description=Foot client for tmux session mS
@@ -21393,13 +21362,15 @@ After=foot-server.service tmux-session-ms.service
 Requires=foot-server.service tmux-session-ms.service
 
 [Service]
-ExecStart=/usr/bin/footclient --server-socket=/run/user/%U/foot-server.sock --app-id="mS" -e tmux new -A -s mS
+ExecStart=/usr/bin/footclient --server-socket=%t/foot-server.sock --app-id=mS -e tmux -L scratchpads attach -t mS
 Restart=on-failure
+RestartSec=1
 
 [Install]
 WantedBy=graphical-session.target
 #+end_src
 
+#+attr_html: :title foot-subfloat.service
 #+begin_src systemd
 [Unit]
 Description=Foot client for tmux session subFloat
@@ -21407,8 +21378,9 @@ After=foot-server.service tmux-session-subfloat.service
 Requires=foot-server.service tmux-session-subfloat.service
 
 [Service]
-ExecStart=/usr/bin/footclient --server-socket=/run/user/%U/foot-server.sock --app-id="subFloat" -e tmux new -A -s subFloat
+ExecStart=/usr/bin/footclient --server-socket=%t/foot-server.sock --app-id=subFloat -e tmux -L scratchpads attach -t subFloat
 Restart=on-failure
+RestartSec=1
 
 [Install]
 WantedBy=graphical-session.target
@@ -21419,14 +21391,12 @@ WantedBy=graphical-session.target
 #+begin_src systemd
 [Unit]
 Description=Tmux server
-After=network.target
 
 [Service]
 Type=forking
 # Requires `set -s exit-empty off` in ~/.tmux.conf so the server stays running with no sessions
-ExecStart=/usr/bin/tmux start-server
-ExecStop=/usr/bin/tmux kill-server
-RemainAfterExit=yes
+ExecStart=/usr/bin/tmux -L scratchpads start-server
+ExecStop=/usr/bin/tmux -L scratchpads kill-server
 
 [Install]
 WantedBy=default.target
@@ -21442,8 +21412,8 @@ Requires=tmux-server.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/tmux new-session -s mS -d
-ExecStop=/usr/bin/tmux kill-session -t mS
+ExecStart=/usr/bin/tmux -L scratchpads new-session -s mS -d
+ExecStop=/usr/bin/tmux -L scratchpads kill-session -t mS
 
 [Install]
 WantedBy=default.target
@@ -21459,27 +21429,22 @@ Requires=tmux-server.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/tmux new-session -s subFloat -d
-ExecStop=/usr/bin/tmux kill-session -t subFloat
+ExecStart=/usr/bin/tmux -L scratchpads new-session -s subFloat -d
+ExecStop=/usr/bin/tmux -L scratchpads kill-session -t subFloat
 
 [Install]
 WantedBy=default.target
 #+end_src
 ** Conclusions
-Perhaps on modern machines, with many gigabytes of RAM, there is no real benefit
-to this approach, however, given that I use a lot of terminals and don't always
-reach for ~tmux~, for me this works out very nicely. It also helps handling
-configuration updates to ~foot~, since all instances use the same server.
+When I take the laptop outside I can change the include in ~foot.ini~
+and restart the terminal server. I bring the two clients back with
 
-Moreover, this setup greatly facilitates changing themes, a feature that is
-particularly useful for those who work in varying lighting conditions, like
-moving between indoor and outdoor environments. For people who consistently work
-in the same environment, this might not be a significant advantage. However, the
-persistent ~tmux~ services are likely to be useful in any case.
+#+begin_src bash
+systemctl --user start foot-ms.service foot-subfloat.service
+#+end_src
 
-Nevertheless, the minor annoyances have been quelled, and I had never really
-worked with ~systemd~ services before barring a few backup setups, so this was
-pretty gratifying.
+The bit I like is seeing the same two shells where I left them,
+with a background I can read.
 
 [fn:1] for now, updates will probably appear only on [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/][my Dotfiles repo]]
 [fn:2] Thomas Stringer has an excellent [[https://trstringer.com/simple-vs-oneshot-systemd-service/][visual explanation of the difference between ~simple~ and ~oneshot~]].
@@ -21993,7 +21958,7 @@ CLOSED: [2024-07-22 Mon 00:09]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 ** Background
-I had a fair number of substitutions to make in some C++ code. Here
+I had several substitutions to make in some C++ code. Here
 is a small one. I want to change ~Matrix3d~ to ~Matrix3S~ in two files.
 One filename has a space in it and I would like to leave
 ~MyMatrix3d~ alone.

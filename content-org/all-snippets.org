@@ -812,19 +812,19 @@ CLOSED: [2024-06-15 Sat 20:55]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rm2-ss
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Mirroring the tablet live on a Linux desktop over SSH with reStream, copying the static ARM binary over and keeping the IP in pass
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: My 2024 reMarkable 2 setup used reStream to mirror the tablet on Linux. The tablet ran the ARM binary and the desktop ran the shell script.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/snippets/rm2-ss/images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png")
 :END:
-Basically followed along the directions for [[https://github.com/rien/reStream][reStream]] [fn:notoltec].
+I used [[https://github.com/rien/reStream][reStream]] to show my reMarkable 2 screen on Linux in June 2024.[fn:notoltec] These notes describe the software on my tablet at the time. Check the project's supported devices and firmware before using them.
 - Got the SSH root password and IP from ~Settings > Help > Copyrights and licenses > General information (scroll to the bottom)~
 - Added the IP to the pass store via ~pass insert REMARKABLE_IP~
   + Queried via ~pass REMARKABLE_IP~
 - Added an ~ecdsa~ key, ~ssh-keygen -t ecdsa -C "MYMAIL" -f ~/.ssh/remarkable~
   + ~ssh-copy-id -i ~/.ssh/remarkable.pub root@"$(pass REMARKABLE_IP)"~
 
-The only slight point of deviation was using ~chezmoi~ to grab the local script [fn:alldots]:
+I kept the desktop script in my ~chezmoi~ setup.[fn:alldots]
 #+begin_src sh
 {{ if ne .chezmoi.os "windows" -}}
 zinit ice from"gh-r" as"program" bpick"*.sh" mv"restream.sh -> reStream"
@@ -832,27 +832,26 @@ zinit light rien/reStream
 {{ end -}}
 #+end_src
 
-Setting the actual binary on the reMarkable was also by the book (very thorough
-instructions):
+The ARM binary went on the tablet. I followed the project's instructions for that part.
 #+begin_src sh
 scp restream.arm.static root@"$(pass REMARKABLE_IP)":/home/root/restream
 ssh root@"$(pass REMARKABLE_IP)" 'chmod +x /home/root/restream'
 #+end_src
 
-With this, finally getting the shared window is a snap, as seen in Figure [[fig:remarkSSHView]]:
+This is the command I ran on the desktop to get the window in Figure [[fig:remarkSSHView]].
 #+begin_src sh
 REMARKABLE_IP=$(pass REMARKABLE_IP) reStream -p
 #+end_src
 
 #+DOWNLOADED: screenshot @ 2024-06-15 21:00:21
 #+NAME: fig:remarkSSHView
-#+CAPTION: Success!!! No clue what I was scribbling though..
+#+CAPTION: The tablet mirrored on my desktop. I have no idea what I was scribbling.
 #+ATTR_HTML: :alt Screenshot of a reMarkable tablet screen mirrored live on a Linux desktop via reStream over SSH.
 [[file:images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png]]
 
 
 [fn:alldots] All my dotfiles [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][are here]]
-[fn:notoltec] Unfortunately, ~toltec~ doesn't support OS versions 3.x and up... [[https://github.com/toltec-dev/toltec/discussions/673][yet]]
+[fn:notoltec] I was using the 3.x firmware. At the time [[https://github.com/toltec-dev/toltec/discussions/673][support in Toltec was still under discussion]].
 ** DONE Dual-boot BitLocker drives :config:archlinux:encryption:dualboot:windows:
 CLOSED: [2024-07-28 Sun 14:33]
 :PROPERTIES:
