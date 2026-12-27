@@ -39,6 +39,7 @@ Env knobs:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
+| `POST_PDF_BROWSER` | Search `PATH` | Absolute path to the Chromium or Chrome executable for printing and the formula test. A missing or non-executable path fails the build. |
 | `POST_PDF_OUT` | `static/pdf` | Workdir for PDF artifacts |
 | `POST_PDF_BRANCH` | `post-pdfs` | Orphan branch name |
 | `POST_PDF_REMOTE_URL` | `git remote get-url origin` | Override remote (tests/CI token URL) |
