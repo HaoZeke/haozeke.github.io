@@ -6917,34 +6917,31 @@ A lot has happened on the tooling end, even though the documentation itself has 
 CLOSED: [2026-02-02 Mon 08:26]
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-cpp-dox-sph-doxyrest
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: How I get from C++ declarations to the Python manual. Doxygen writes XML, doxyrest uses Lua and reStructuredText, and Sphinx ties the two APIs together.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("C++ documentation practices")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/dot-doxyrest-workflow.png")
 :END:
 #+BEGIN_QUOTE
-I would quite like to get from the Python documentation to the C++
-function that does the work.
+I went looking for a C++ function in the Python manual.
+For once I would like to find it there.
 #+END_QUOTE
 ** Background
-For almost half a decade my C++ projects have been either scoped to where plain
-Doxygen works well enough [fn:: e.g. [[https://docs.dseams.info][d-SEAMS]], or [[https://symengine.org/symengine/md_md_doc_guide.html][Symengine]]], or largely
-undocumented at the C++ API level [fn:: e.g. [[https://eondocs.org][eOn]], which works out since
-computational chemists don't write C++ anyway, the user-docs and YAML are
-enough]. I have [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with
-Sphinx [fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]]. I still run into problems with some
-of the newer C++ constructs. More often I find myself looking for the
-source of a function.
+I can usually find what to put in an [[https://eondocs.org][eOn]] input file.
+Finding the C++ function which uses it can take me a little longer.
+For [[https://docs.dseams.info][d-SEAMS]] and [[https://symengine.org/symengine/md_md_doc_guide.html][SymEngine]] I have used Doxygen directly.
+I have also [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with Sphinx
+[fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]].].
+This time I want to look up the Python binding and its C++ implementation
+in the same index.
 
-For a small library it is quite easy to end up writing more in the
-docstring than in the body of the function. Back in
-2020 during the [[SymEngine and the Season of Docs][season of docs for Symengine]], I
-stuck to pure ~doxygen~ with a [[https://github.com/HaoZeke/doxyYoda][custom theme, doxyYoda]], a setup which served me
-well for Fortran projects like [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: before [[https://forddocs.readthedocs.io/en/stable/][FORD]] became popular
-as well], and continues to be attractive.
+During the [[SymEngine and the Season of Docs][2020 Season of Docs for SymEngine]] I used Doxygen with
+[[https://github.com/HaoZeke/doxyYoda][doxyYoda]], a theme I have also used for Fortran projects
+such as [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: For Fortran there is also [[https://forddocs.readthedocs.io/en/stable/][FORD]].].
 
-With ~pixi~ I had an excuse to have another go at ~doxyrest~
-[fn:: A fantastic, if slightly under-documented code.]. I tried it on
+With ~pixi~ I had an excuse to have another go at ~doxyrest~.
+I tried it on
 [[https://rgpot.rgoswami.me][rgpot]], a ~meson~ project which lets me ask for the forces and energy
 of a configuration of atoms over RPC. I also wanted much the same thing
 for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably larger and doesn't use ~pixi~.
@@ -6954,7 +6951,7 @@ for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-For before/after images see:
+The two pull requests have screenshots of the manuals before and after the change.
 - [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot (gh-25)]]
 - [[https://github.com/metatensor/metatomic/pull/148][metatomic (gh-148)]]
 #+end_alert
@@ -7014,7 +7011,7 @@ https://github.com/vovkos/doxyrest subprojects/doxyrest)
 #+end_src
 
 ~setup-doxyrest~ leaves a shallow checkout in ~subprojects/doxyrest~.
-It will quite happily use one I already have there.
+If the directory already exists, the task reuses the checkout.
 
 *** From XML to reStructuredText
 
@@ -7083,8 +7080,7 @@ cmd = "sphinx-build docs/source/ docs/build"
 depends-on = ["sphinxbld"]
 #+end_src
 *** CI deployment
-I am particularly fond of being able to copy the last line of the
-workflow into a terminal when the documentation fails to build.
+When a build fails I can copy the last line of the workflow into my terminal.
 
 #+begin_src yaml
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -7095,16 +7091,15 @@ workflow into a terminal when the documentation fails to build.
         run: pixi r docbld
 #+end_src
 
-For a change to the appearance of the docs I would much rather see the
-page than the build log. I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the
-built documentation on the pull request.
+A broken layout can still give me a successful build.
+I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the rendered manual on the pull request.
 
 ** Metatomic
 
-In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~. I still need the
-executable and the Lua frames before I get to ~tox~. In spite of my
-[[Back to ~bash~][return to bash]], I rather like [[https://www.nushell.sh/][nushell]] for manipulating paths on
-different platforms, so here is my attempt at doing this in ~nu~.
+In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~.
+I still need the executable and the Lua frames before I get to ~tox~.
+Despite my [[Back to ~bash~][return to bash]], for manipulating paths on different platforms
+I like [[https://www.nushell.sh/][Nushell]].
 
 *** Finding ~doxyrest~
 
@@ -7199,12 +7194,14 @@ def main [] {
 #+end_src
 #+end_details
 ** Conclusions
-I still like the look of Doxygen. In fact I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch]] a
-few things to get along with [[https://shibuya.lepture.com/][shibuya]]. What sells me on this for
-[[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] is being able to look up a function in the same set of
-docs whichever language I happen to be writing in. I am rather curious
-how far I can take this with the other languages and build systems in
-[[https://metatensor.org/][Metatensor]].
+For rgpot I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][change a few things]] to get the output to work with
+[[https://shibuya.lepture.com/][Shibuya]].
+What I wanted for [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] was the same index for a Python function
+and its C++ counterpart.
+
+/Update, June 2026./ The [[https://github.com/metatensor/metatomic/pull/148][metatomic pull request]] was closed without a merge.
+The screenshots there show the proposed manual.
+The [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot changes]] went in on 2 February.
 * TODO Adding Tutorials to Sphinx Projects :@programming:documentation:tutorials:sphinx:
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-tut-sph
@@ -21865,7 +21862,8 @@ multiple HPC centers without repeating the setup steps.
 CLOSED: [2026-08-14 Fri]
 :PROPERTIES:
 :EXPORT_FILE_NAME: sane-custom-forge
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: The eOn feedstock took five months. To share conda packages while a recipe is in review, I keep a small forge with a common build command.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
