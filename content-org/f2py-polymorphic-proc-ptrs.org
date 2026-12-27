@@ -11,7 +11,8 @@
 CLOSED: [2026-12-20 Sun 11:55]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-polymorphic-proc-ptrs
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Why do c and c%shape give different areas? I pass both to the same Fortran routine, then call a procedure pointer from Python.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -29,8 +30,7 @@ Unfortunately, the program is correct.
 In the [[https://rgoswami.me/posts/f2py-inheritance-operators/][last post]] I
 went to some lengths to establish that an electron was a particle and promptly
 neglected to pass it to a routine expecting a particle.
-For the sake of my sanity I am going to stick to plane geometry for this
-one[fn:dimensions].
+For this one I am sticking to plane geometry[fn:dimensions].
 
 Consider the following two calls in Fortran.
 
@@ -131,8 +131,7 @@ c%shape   0.000000
 c        78.539816
 #+end_src
 
-In the first call I have rather helpfully picked out the parent component of the
-circle and passed it along.
+In the first call I have passed ~c%shape~, the parent component of the circle.
 I haven't provided a ~type is (shape)~ block.
 Neither of the guards matches, so the area retains the value I initialized it
 to.
@@ -177,7 +176,7 @@ For one, ~gfortran~ doesn't particularly like this.
 Error: FPTR argument at (1) to C_F_POINTER shall not be polymorphic
 #+end_example
 
-Much as I would like to blame the compiler, it is right.
+Which type should the pointer have?
 The argument to ~c_loc~ in this example is a pointer associated with a
 noninteroperable scalar, say a ~circle~ (F2018 18.2.3.6).
 Have a look at case (ii) in 18.2.3.3.
@@ -296,11 +295,11 @@ contains
 end module
 #+end_src
 
-I now have a ~select case~ to decide which pointer to pass to a routine which
-starts off with a ~select type~.
-A little ridiculous at first sight.
-Except that I need the ~select case~ to get a suitably declared pointer and the
-~select type~ was in the Fortran code I wanted to wrap in the first place.
+Why do we need both ~select case~ and ~select type~?
+In the wrapper, ~select case~ lets me recover a pointer of the right type from
+the address and the tag.
+The routine I set out to wrap already had a ~select type~ in it.
+I can pass that pointer straight to the routine.
 
 *** Using the handle
 
@@ -340,8 +339,7 @@ Calling ~release(&a)~ clears ~a.ptr~.
 It does absolutely nothing to ~b.ptr~.
 I should neither try to measure ~b~ nor release it.
 
-For ~check_handles.c~ I have therefore taken the liberty of creating a rectangle
-as well.
+In ~check_handles.c~ I allocate a second object, a rectangle.
 
 #+attr_html: :title check_handles.c
 #+begin_src c
@@ -376,9 +374,7 @@ It pays to leave the construction of the handles to Fortran.
 
 ** A capsule for a handle
 
-For the heck of it, let's see how little work we can get away with on the Python
-side.
-I would be quite happy with
+Here is all I want to write in Python.
 
 #+begin_src python
 import pygeometry as g
@@ -987,7 +983,7 @@ I have done so in ~get_hidden~ and ~set_hidden~.
 (42, (3, 1.5))
 #+end_src
 
-For the heck of it, make ~visible_z~ private as well.
+Suppose we make ~visible_z~ private as well.
 I would still like to be able to construct ~a~ and pass it to ~get_hidden~.
 
 *** How big is an integer?

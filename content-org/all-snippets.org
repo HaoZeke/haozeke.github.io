@@ -1731,15 +1731,18 @@ meson setup b2dir --native-file nativeFiles/mold.ini --native-file nativeFiles/c
 #+end_src
 Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
 single binary extension, [[https://github.com/mozilla/sccache][sccache]].
-** DONE ~act~ locally for ~sccache~ :cmdline:build:ci:github:
+** DONE Skipping sccache under ~act~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: act-local-caching
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: When testing a workflow locally with act, skip both the sccache installation and the step that tells CMake and Cargo to use it.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Cache helpers like [[https://github.com/mozilla/sccache][sccache]] tend to break local ~act~ usage, necessitating:
+Skip the [[https://github.com/mozilla/sccache][sccache]] setup step and Cargo will still try to run
+~sccache~. The second step sets ~RUSTC_WRAPPER~ and the two CMake
+launchers. Both steps need the [[https://nektosact.com/usage/][same condition]] when running under ~act~.
 #+begin_src diff
       - name: Setup sccache
 +        if: ${{ !env.ACT }}
@@ -1916,21 +1919,20 @@ This globally managed renamed ~R~ executable can then be used for ~apheleia~ in 
   :modes '(ess-r-mode))
 #+end_src
 Which works well, isolating the formatting logic from transient per-project states and fragile global state.
-** DONE Co-authoring Github commits with ~pixi~ :git:pixi:workflow:
+** DONE Co-authoring GitHub commits with ~pixi~ :git:pixi:workflow:
 CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-shebang-ghcoauth
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: My small shebang script builds a co-author noreply trailer from public GitHub user data, letting pixi provide jq without admin access.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: How I get a co-author's GitHub noreply address from their login, with pixi supplying jq for the duration of the script.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Seth Larson has a nice [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on handling co-authors on GitHub without
-public emails, basically using ~jq~ to generate the ~noreply~ email address.
+Seth Larson has a [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on getting a co-author's ~noreply~ address
+from their GitHub login with ~jq~.
 
-For systems without ~jq~ or administrative access, augmenting this with ~pixi~
-in the [[https://github.com/awesomebytes/pixibang][shebang]] works well [fn:: I manage ~ghcoauthby~ with ~chezmoi~ as part of
-[[https://rgoswami.me/posts/mig-dots-chezmoi/][my dotfiles]].]. I have assumed ~curl~ and ~bash~ are available.
+Given ~curl~ and ~bash~, I can have ~pixi~ supply ~jq~ by putting it in the
+[[https://github.com/awesomebytes/pixibang][shebang]] [fn:: I keep ~ghcoauthby~ with [[https://rgoswami.me/posts/mig-dots-chezmoi/][my dotfiles]].].
 
 #+begin_src bash
 #!/usr/bin/env -S pixi exec --spec jq -- bash
@@ -1999,81 +2001,81 @@ watchexec \
   '
 #+end_src
 Could become a more full-fledged script later.
-** DONE Lightweight C++ config with ~compile_flags.txt~ :cpp:config:
+** DONE Three lines in ~compile_flags.txt~ for clangd :cpp:config:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: compile-flags-txt
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Skipping CMake compile_commands.json generation in mixed-language projects with a newline-separated flag list for clangd LSP in Emacs
+:EXPORT_DESCRIPTION: For a small C++ project with the same options in every source file I can give clangd the include paths and OpenMP flag directly.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-For CMake driven C/C++ projects, ~compile_commands.json~ generation can be
-slightly painful, especially for mixed language projects [fn:: like [[https://metatensor.org][metatensor]]].
-A simpler route involves ~clangd~ support for ~compile_flags.txt~, which
-includes simple newline-separated list of flags.
-
-For my recent contributions to the mini-metatomic project, the file looked like
-this:
+While working on mini-metatomic I wanted Emacs to find the Python
+and metatomic headers. I needed all of three lines in
+~compile_flags.txt~ at the root of the project.
 #+begin_src text
 -I/usr/include/python3.13/
 -I./metatomic-core/include
 -fopenmp
 #+end_src
-Which allows LSP support in ~emacs~ to function correctly without a
-~compile_commands.json~.
+[[https://clangd.llvm.org/installation.html][clangd]] reads one argument per line and uses the same flags for
+every file. The first line here is specific to the Python installation
+on my machine. Once two targets need different include directories
+or preprocessor definitions I'd use ~compile_commands.json~.
 
 ** DONE Disabling Rust auto-formatting in Emacs per-project :emacs:rust:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: dir-locals-formatting-rust
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Directory-local variables in .dir-locals.el turn off apheleia, rustic-format-on-save, and +format-with-lsp so saves leave code alone.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: How to stop a one-line Rust edit from reformatting the rest of a file on save, using directory variables in Emacs.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Sometimes aggressive auto-formatting (via ~apheleia~ or ~rustic~) happens to be
-unwelcome for certain projects which prefer a more artisanal approach to
-semantics [fn:: like [[https://metatensor.org][metatensor]]]. Disabling this generally requires setting
-directory-local variables.
+A one-line change is rather hard to review if saving the Rust
+buffer reformats the rest of the file. I ran into this working on
+[[https://metatensor.org][metatensor]].
 
-I found it necessary to inhibit ~apheleia~ and disable LSP formatting to prevent
-the editor from mangling the code on save.
+In my Doom configuration I had to check three places, ~rustic~,
+~apheleia~ and the language server. I can leave the settings alone
+in other projects by putting the following in ~.dir-locals.el~.
 #+attr_html: :title .dir-locals.el
 #+begin_src emacs-lisp
 ((rustic-mode . ((rustic-format-on-save . nil)
-                 (eval . (setq-local +format-with-lsp nil))))
- (nil . ((eval . (progn
-                   (setq-local apheleia-inhibit t)
-                   (setq-local rustic-format-on-save nil)
-                   (setq-local +format-with-lsp nil))))))
+                 (apheleia-inhibit . t)
+                 (+format-with-lsp . nil))))
 #+end_src
-Probably ought to be a nicer way, perhaps something in the ~doom~ local
-configuration.
+The scope here is ~rustic-mode~. I use ~M-x normal-mode~ to reread
+the directory variables in an open buffer, then look at the diff
+after saving.
 ** DONE Using ~pixi~ environments for orgmode notebooks :pixi:orgmode:workflow:emacs:
 CLOSED: [2026-01-29 Thu 08:20]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-orgmode-notebooks
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Notes on named bash sessions, header-args:python+ properties, and buffer-local ESS R paths in Emacs without mutating global PATH
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Bash session, a Python interpreter and an ESS process can each use a pixi environment without changing the search path for all of Emacs.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 *** Shell
-To ensure shell blocks recognize project-specific paths and variables, use a named session and initialize the environment once. This allows subsequent blocks to inherit the state without repetitive boilerplate.
+I tend to have several notebooks open in Emacs. The one in which I
+plot eOn trajectories needs a particular version of Python. It would
+be rather inconvenient to change ~PATH~ for all the others as well.
 
 #+begin_src org
 ,#+PROPERTY: header-args:bash :session vizSH :results silent
 #+end_src
 
-Initialize the environment within the session:
+The name ~vizSH~ lets the Bash blocks share a shell. In the first
+block I activate the environment in that shell.
 #+begin_src bash :session vizSH
 export GITROOT=$(git rev-parse --show-toplevel)
-pixi shell -e eon
+eval "$(pixi shell-hook -s bash -e eon)"
 #+end_src
 *** Python
-Basically the executable must be set to the right environment ~:python
-(string-trim (shell-command-to-string "pixi run \"which python\""))~. This means
-a working setup for a per-file notebook can be (note the ~+~ suffix so subsequent ~#+PROPERTY:~ lines accumulate instead of overwriting earlier ones):
+The Python process has its own session. I start it through ~pixi~
+and use the ~+~ on subsequent lines to [[https://orgmode.org/manual/Property-Syntax.html][append to the property]]. The
+last line would otherwise undo the settings on the first three.
 
 #+begin_src org
 ,#+PROPERTY: header-args:python :session onePy
@@ -2082,9 +2084,13 @@ a working setup for a per-file notebook can be (note the ~+~ suffix so subsequen
 ,#+PROPERTY: header-args:python+ :python "pixi run -e eon python"
 #+end_src
 
-This also handles ~subprocess~ calls without monkeying around with ~prologue~.
+I check ~sys.executable~ in the first block. If ~onePy~ was already
+running when I changed the file, I need to restart it.
 *** R
-For ~R~, the integration via ~ess~ (Emacs Speaks Statistics) requires a bit more care to ensure the interactive session and the babel execution engine stay in sync. Setting the local path and updating buffer-local ~exec-path~ and ~process-environment~ ensures that library lookups stay scoped to the buffer instead of mutating Emacs's global ~PATH~.
+For R I want the interactive ESS session and the Babel blocks to
+use the same installation. In this project the pixi workspace starts
+at the root of the repository and the environment is called ~rviz~.
+I set the following variables in the notebook buffer.
 
 #+begin_src emacs-lisp :results none
 (let* ((root (vc-root-dir))
@@ -2158,90 +2164,96 @@ aider --model ollama_chat/MODEL_NAME blah.py
 
 Tunneling the API port over SSH via Tailscale keeps the connection private without exposing the Ollama instance on LAN or public interfaces.
 This workflow makes it easy to offload local models onto older GPU boxes; when you want direct control over GGUF quantization, context length, or KV-cache offloading without Ollama's wrapper, [[https://github.com/ggml-org/llama.cpp][llama.cpp]]'s ~llama-server~ works over the exact same SSH port forward.
-** DONE ~orgmode~ for workbench lessons :workflow:orgmode:emacs:
+** DONE Writing a Carpentries Workbench lesson in Org :workflow:orgmode:emacs:
 CLOSED: [2026-02-10 Tue 16:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-workbench
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A short Emacs command for turning an Org lesson into Markdown for the Carpentries Workbench, with fenced divs and level-two headings.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-#+begin_quote
-Lesson planning with ~org~ and the Carpentries workbench
-#+end_quote
-To export with fenced blocks consider:
-#+begin_src emacs-lisp :eval never
-(defun export-as-workbench-md ()
-  "Export the current Org buffer to Carpentries-style Markdown using Pandoc."
-  (interactive)
-  (let* ((source-file (buffer-file-name))
-         (output-file (concat (file-name-sans-extension source-file) ".md"))
-         ;; Enable fenced_divs to convert #+begin_name blocks to ::: name
-         (pandoc-cmd (format "pandoc %s -f org -t markdown+fenced_divs -o %s"
-                             (shell-quote-argument source-file)
-                             (shell-quote-argument output-file))))
-    (if source-file
-        (progn
-          (save-buffer)
-          (shell-command pandoc-cmd)
-          (message "Exported to %s" output-file))
-      (error "Buffer is not associated with a file"))))
+I write [[https://pydissem.rgoswami.me][the Python lessons]] in Org. The Carpentries Workbench reads
+Markdown. The bit I kept having to fix by hand was the first heading.
+In the Markdown for an episode it has to start at level two.
+
+For a single file ~pandoc~ can do the conversion directly.
+#+begin_src bash
+pandoc episode.org -f org -t markdown-smart+fenced_divs \
+  --shift-heading-level-by=1 -o episode.md
 #+end_src
 
-While this works for exporting to the same file name, with only the extension
-changed, using the ~EXPORT_FILE_NAME~ ends up trying to export an ~orgmode~
-block containing the variable, so a bit more effort is needed.
+The [[https://pandoc.org/MANUAL.html#option--shift-heading-level-by][shift]] takes care of the headings. The fenced divs let me write a
+discussion as a ~#+begin_discussion~ block. There's one wrinkle. I
+occasionally want a different name for the episode, which I set with
+~#+EXPORT_FILE_NAME: episodes/first.md~. I want Emacs to read that
+line and Pandoc to leave it out.
+
+I use the following command on a saved lesson. The output directory
+has to exist.
 
 #+begin_src emacs-lisp :eval never
 (defun export-as-workbench-md ()
-  "Save, strip the export line via grep, and pipe to Pandoc."
+  "Write the saved Org lesson as Workbench Markdown."
   (interactive)
-  (save-buffer)
-  (let* ((src (buffer-file-name))
-         ;; Get the filename from the buffer keywords
-         (kv  (org-collect-keywords '("EXPORT_FILE_NAME")))
-         (out (or (cadr (assoc "EXPORT_FILE_NAME" kv))
-                  (concat (file-name-sans-extension src) ".md")))
-         ;; Grep excludes the line -> Pipe -> Pandoc
-         (cmd (format "grep -vE '^#\\+(EXPORT_FILE_NAME|PROPERTY):' %s | pandoc -f org -t markdown-smart+fenced_divs --shift-heading-level-by=1 -o %s"
-                      (shell-quote-argument src)
-                      (shell-quote-argument out))))
-    
-    (shell-command cmd)
+  (unless buffer-file-name (user-error "Save the lesson first"))
+  (when (buffer-modified-p) (user-error "Save your changes first"))
+  (let* ((kw (org-collect-keywords '("EXPORT_FILE_NAME")))
+         (name (or (cadr (assoc "EXPORT_FILE_NAME" kw))
+                   (concat (file-name-sans-extension buffer-file-name) ".md")))
+         (out (expand-file-name name (file-name-directory buffer-file-name))))
+    (unless (string-match-p "\\.md\\'" out)
+      (user-error "Use a .md file for the episode"))
+    (let ((src buffer-file-name))
+      (with-temp-buffer
+        (insert-file-contents src)
+        (goto-char (point-min))
+        (let ((case-fold-search t))
+          (while (re-search-forward "^#\\+EXPORT_FILE_NAME:.*$" nil t)
+            (replace-match "")))
+        (unless (equal 0 (call-process-region
+                          (point-min) (point-max) "pandoc" nil nil nil
+                          "-f" "org" "-t" "markdown-smart+fenced_divs"
+                          "--shift-heading-level-by=1" "-o" out))
+          (error "Pandoc failed to export %s" src))))
     (message "Exported to %s" out)))
 #+end_src
 
-Where the shift heading is because the workbench prefers having ~##~ for all lesson headings.
+For instance, the following produces a discussion with its own
+heading. I use Pandoc's inline Markdown escape for that heading.
 
-Along with an additional macro for the challenge headings, so ~{{{markdown(### Details)}}}~ with the ~begin_discussion~ segments work:
 #+begin_src org
-,#+MACRO: markdown @@markdown:$1@@
+,#+begin_discussion
+@@markdown:### Details@@
+
+Which interpreter ran the example?
+,#+end_discussion
 #+end_src
-and a helper to export on save:
+
+Once the function is in my Emacs configuration I can run it with
+~M-x export-as-workbench-md~. For a lesson I edit often I put the
+hook in that file.
 #+begin_src org
 # Local Variables:
 # eval: (add-hook 'after-save-hook 'export-as-workbench-md nil t)
 # End:
 #+end_src
-Which together, correctly render lessons for ~Rscript -e "sandpaper::serve()"~ as [[https://pydissem.rgoswami.me][seen here in this Python lesson]].
+I check the result with ~Rscript -e 'sandpaper::serve()'~. It's
+worth opening the discussion as well as looking at the table of
+contents. A heading at the wrong level can end up in the latter.
 ** DONE ~conda-smithy~ notes for off-brand ~conda~ packages :build:packaging:conda:
 CLOSED: [2026-02-01 Sun 06:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: off-brand-conda
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Version migration YAML files written by hand under .ci_support/migrations and applied with conda smithy rerender outside conda-forge
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: The migration file for a GROMACS build pins libtorch and pytorch together. Running conda smithy rerender applies it to the build variants.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 *** Migrations
-For dependency resolution and CI workflow snippet generation, rather than
-hard-code dependencies, often we prefer "migration" files, as discussed in [[https://conda-forge.org/docs/maintainer/knowledge_base/#migrators-and-migrations][the
-knowledge base]]. Most commonly these define version constraints, and are ~conda
-smithy rerender~'d to ensure maximum compatibility.
-
-Instead of using the upstream variants, these may also be defined by hand. For
-instance, consider handling an update to PyTorch 2.9 (e.g. from this [[https://github.com/metatensor/gromacs-metatomic-feedstock/blob/bbb11412bd6b1db5c2c9654399210b035d1f8da1/.ci_support/migrations/pytorch29.yaml][GROMACS
-metatomic package]]):
+I wanted to build [[https://github.com/metatensor/gromacs-metatomic-feedstock/blob/bbb11412bd6b1db5c2c9654399210b035d1f8da1/.ci_support/migrations/pytorch29.yaml][GROMACS with metatomic]] against PyTorch 2.9.
+Two packages have to move together here, ~libtorch~ and ~pytorch~.
+Even outside conda-forge we can write the [[https://conda-forge.org/docs/maintainer/knowledge_base/#migrators-and-migrations][migration]] by hand.
 #+attr_html: :title .ci_support/migrations/pytorch29.yaml
 #+begin_src yaml
 __migrator:
@@ -2254,89 +2266,153 @@ pytorch:
 - '2.9'
 #+end_src
 
-Which can be applied to a package outside the ~conda-forge~ ecosystem via:
+Save this as ~.ci_support/migrations/pytorch29.yaml~ and rerender
+from the root of the feedstock.
 #+begin_src bash
 conda smithy rerender
+git diff -- .ci_support
 #+end_src
-** DONE ~julia~ and the ~conda~ libraries :julia:packaging:conda:
+
+I check the two entries in the resulting variants before starting
+a build. For a smaller collection of recipes I also use [[/posts/sane-custom-forge/][a custom forge]].
+** DONE Julia, OpenLibm and the executable stack :julia:packaging:conda:
 CLOSED: [2026-02-17 Tue 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: julia-conda-libopenlibm
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Diagnosing a Julia startup failure on glibc 2.41 by checking which copy of libopenlibm the pixi environment actually loads.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Conda/pixi environments with older ~julia~ or ~libopenlibm4~ builds fail during ~Pkg.instantiate()~, ~Pkg.add()~, or startup on systems with ~glibc >= 2.41~:
+Before looking at the packages in ~Pkg.instantiate()~, have a look
+at the path in the error.
 #+begin_src bash
 ERROR: Unable to load dependent library /path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so
 Message:/path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so: cannot enable executable stack as shared object requires: Invalid argument
 #+end_src
 
-~glibc >= 2.41~ refuses to ~dlopen~ shared objects that request an executable stack (~PT_GNU_STACK~), tracked in [[https://github.com/JuliaLang/julia/issues/57250][JuliaLang/julia#57250]].
-Upgrading to Julia 1.10.9+ / 1.11.4+ (with rebuilt ~openlibm~) fixes it at the source; otherwise clear the flag in each affected environment with ~execstack~ or ~patchelf~:
+This process is loading the copy of ~libopenlibm~ in the ~docs~
+environment. Updating Julia in the default environment would leave it
+where it was.
+
+With glibc 2.41, loading a shared object which asks for an executable
+stack can fail at ~dlopen~. See [[https://github.com/JuliaLang/julia/issues/57250][JuliaLang/julia#57250]]. To inspect the
+stack permissions on the library in the message I use
+
 #+begin_src bash
-# needs to be run for each affected env
-execstack -c ./.pixi/envs/default/lib/julia/libopenlibm.so
-execstack -c ./.pixi/envs/docs/lib/julia/libopenlibm.so
-# alternative when execstack is not installed
-patchelf --clear-execstack ./.pixi/envs/docs/lib/julia/libopenlibm.so
+readelf -W -l .pixi/envs/docs/lib/julia/libopenlibm.so | grep GNU_STACK
 #+end_src
-** DONE PyTorch woes across ~conda~ and ~pip~ :pytorch:packaging:conda:
+
+The extra ~E~ in ~RWE~ is the clue here. I prefer to update the
+affected environment to a build of OpenLibm which no longer requests
+it, then check the same file and start Julia in that environment.
+A change made by hand to the installed library disappears on a fresh
+install.
+** DONE Which PyTorch headers did the compiler find? :pytorch:packaging:conda:
 CLOSED: [2026-02-17 Tue 23:11]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-conda-pip
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Mixing conda headers with a pip wheel in one pixi environment can break C++ builds; removing the duplicate include tree works around it.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Check which PyTorch headers a C++ extension uses when a conda installation and a Python wheel share a pixi environment.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-When a ~pixi~ environment mixes conda ~libtorch~ or ~pytorch~ headers with a ~pip~ ~torch~ wheel, duplicate ~torch~ include trees can break C++ extension builds.
-As a local workaround for that mixed setup:
+Which copy of ~torch/extension.h~ did the compiler pick up? When a
+~pip~ wheel and the conda headers are both on the include path,
+~import torch~ only answers half the question.
+
+From the environment in which I build the extension I can ask
+[[https://docs.pytorch.org/docs/main/utils/cpp_extension.html][PyTorch for its include directories]].
+
 #+begin_src bash
-rm -rf ".pixi/envs/${ENVNAME:?set ENVNAME}/include/torch/csrc/api/include/"
+python - <<'PY'
+import torch
+from torch.utils.cpp_extension import include_paths
+
+print(torch.__file__)
+print(*include_paths(), sep="\n")
+PY
 #+end_src
-Re-running ~pixi install~ or reinstalling the environment will restore that directory, and pure conda CMake builds using ~TorchConfig.cmake~ still expect it to exist (see [[https://github.com/conda-forge/pytorch-cpu-feedstock/pull/474][pytorch-cpu-feedstock#474]]).
-** DONE Double-checked locking for SLURM container tasks :hpc:ci:slurm:containers:
+
+Compare these paths, in order, with the ~-I~ options in the compiler
+invocation. If the conda headers come first and the build links
+against the wheel, use a separate environment with a single provider
+of the headers and libraries. Reconfigure the build there. CMake can
+otherwise carry the old paths over in its cache.
+
+Deleting the offending directory in ~.pixi~ also removes headers
+which a conda build using ~TorchConfig.cmake~ expects to find.
+** DONE Double-checked locking for Slurm container tasks :hpc:ci:slurm:containers:
 CLOSED: [2026-02-27 Fri 11:40]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: slurm-double-checked-locking
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Combining flock with a per-step marker under SLURM_TMPDIR lets parallel ranks run ldconfig once without colliding on /etc/ld.so.cache.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Run ldconfig once per shared cache in a Slurm step. A lock keeps the ranks apart and a marker records which update succeeded.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-When a SLURM job launches N tasks from the same container image, every rank runs the entrypoint in parallel. Commands like ~ldconfig~ [fn:: Needed for a [[https://github.com/metatensor/metatrain/pull/1056][CSCS workaround on metatrain]]] that write to shared paths (~/etc/ld.so.cache~) collide: multiple tasks try to write the same file simultaneously, the losers get a corrupt or truncated cache, and the job step crashes.
+On [[https://github.com/metatensor/metatrain/pull/1056][one of the CSCS jobs for metatrain]] we needed to run ~ldconfig~
+in the container entrypoint. With 128 tasks that can give us 128
+writers for ~/etc/ld.so.cache~.
 
-One slightly naive fix involves serialization with ~flock~:
+We could put a [[https://man7.org/linux/man-pages/man1/flock.1.html][lock]] around the command. Suppose the site provides a
+fresh, private ~SLURM_TMPDIR~ for the job on each node.
 #+begin_src yaml
-- flock "${SLURM_TMPDIR:-/tmp}/ldconfig.$(id -u).lock" -c "ldconfig || true"
+- flock "${SLURM_TMPDIR:?}/ldconfig.lock" ldconfig
 #+end_src
 
-This stops the crash, but now every rank queues up and runs ~ldconfig~ in sequence. On a 128-task job, that would add up.
+We still run ~ldconfig~ 128 times, once for each rank.
 
-I just needed two things: mutual exclusion (no concurrent writes) and execute-once (only the first rank does the work). ~flock~ alone gives the first; a per-job/step marker file scoped to the current user (under ~${SLURM_TMPDIR:-/tmp}~ so shared ~/tmp~ nodes never collide across users or steps) gives the second, with an outer check so already-initialized ranks skip the lock completely:
+The useful question to ask after acquiring the lock is whether the
+rank we were waiting for has already updated the cache. The CI
+workaround allowed ~ldconfig~ to fail. Here I want to distinguish an
+attempt from a successful update.
 #+begin_src yaml
 - |
-  base="${SLURM_TMPDIR:-/tmp}"
-  scope="$(id -u)_${SLURM_JOB_ID:-${CI_JOB_ID:-local}}_${SLURM_STEP_ID:-0}"
-  marker="${base}/ld_${scope}.done"
-  lock="${base}/ld_${scope}.lock"
-  test -f "$marker" || flock "$lock" -c "test -f '$marker' || { ldconfig || true; touch '$marker'; }"
+  base="${SLURM_TMPDIR:?need a private job directory}"
+  scope="${SLURM_JOB_ID:?}.${SLURM_STEP_ID:?}"
+  marker="$base/ld.$scope.done"
+  if [ ! -f "$marker" ]; then
+      (
+          flock 9 || exit 1
+          if [ ! -f "$marker" ]; then
+              ldconfig && touch "$marker"
+          fi
+      ) 9>"$base/ld.$scope.lock" || exit 1
+  fi
 #+end_src
 
-The first task acquires the lock, runs ~ldconfig~, and writes the marker. Every subsequent task either short-circuits on the outer ~test -f "$marker"~ or checks the marker once inside the lock and exits immediately. Two layers because each solves a different problem: ~flock~ prevents the race, the marker prevents redundant work.
+The outer test saves us taking the lock. The inner one is essential.
+Two ranks can both find the marker missing before either has opened
+the lock file. If ~ldconfig~ fails, the rank exits with an error and
+there is no marker to mislead the second rank.
+
+The [[https://slurm.schedmd.com/srun.html][job and step numbers]] tell us when to start afresh. Where we put the
+files determines who can see them. A lock on a cluster-wide filesystem
+and a cache local to each node would let the first node do the work
+for the entire cluster. Only that node would get an updated cache.
+The ranks sharing the lock and marker have to be precisely the ones
+sharing the cache.
 ** DONE Standalone TikZ to PNG with ~tectonic~ and ~pixi~ :tex:pixi:build:
 CLOSED: [2026-02-24 Mon 12:00]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: tikz-tectonic-pixi
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: For paper schematics with LaTeX math, a shell script compiles every .tex file with tectonic and renders PNGs via pdftoppm, both pinned in pixi.
+:EXPORT_DESCRIPTION: I keep the PDF for the paper and make a PNG for slides from the same one-page TikZ figure with Tectonic and pdftoppm.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-For blog posts and slides I normally embed Graphviz DOT directly in ~orgmode~ and let the export handle rendering. That works well until a paper schematic needs inline math or a font family that does not cover enough Unicode glyphs [fn:: [[https://indestructibletype.com/Jost.html][Jost]], for instance, is wonderful for headings but lacks the math operators and Greek letters a pipeline diagram inevitably requires.]. At that point, TikZ in a ~standalone~ document class is the path of least resistance: full LaTeX math rendering, arbitrary fonts through the TeX ecosystem, and tightly cropped output without manual trimming.
+I generally draw diagrams in Graphviz and let Org look after
+the export. For a figure in a paper I'd rather typeset the symbols
+as I have them in the equations. TikZ saves me having to find the
+corresponding glyphs in the font I use for headings.
 
-The build script loops over every ~.tex~ in a directory, compiles to PDF via ~tectonic~, then rasterizes with ~pdftoppm~ (poppler):
+I put each picture in a ~standalone~ document. This gives me a
+cropped, single-page PDF. I keep that for LaTeX and use ~pdftoppm~
+from Poppler for the PNG. The ~-singlefile~ matters here. It turns
+~path.tex~ into ~path.png~ instead of ~path-1.png~ and only writes the
+first page.
 #+begin_src bash
 #!/usr/bin/env bash
 set -euo pipefail
@@ -2355,7 +2431,8 @@ for texfile in "${TIKZDIR}"/*.tex; do
 done
 #+end_src
 
-Wiring this into ~pixi~ keeps the dependencies pinned and the invocation trivial:
+Here is the corresponding part of my ~pixi.toml~. The versions are
+in ~pixi.lock~.
 #+begin_src toml
 [tasks]
 tikz-figs = { cmd = "bash v1/pccp/imgs/tikz/build_tikz.sh" }
@@ -2368,50 +2445,78 @@ poppler = "*"
 texbuild = {features = ["texbuild"]}
 #+end_src
 
-Then ~pixi run -e texbuild tikz-figs~ rebuilds everything. Override the resolution with ~DPI=600 pixi run -e texbuild tikz-figs~ for print quality. The same figures can live as ~#+begin_export latex~ blocks in the ~orgmode~ paper source for native export, with the standalone PNGs serving as quick-reference copies or targets for non-TeX workflows.
-** DONE Deterministic PyTorch regression tests :pytorch:testing:python:
+I run ~pixi run -e texbuild tikz-figs~ from the project root.
+For twice as many pixels along each edge I use
+~DPI=600 pixi run -e texbuild tikz-figs~. The PDF stays the same
+size on the page.
+** DONE Repeating a training run in PyTorch :pytorch:testing:python:
 CLOSED: [2026-03-11 Wed 12:00]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-deterministic-regression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: One thread per test and no DataLoader workers stop index_add_ and RNG drift on one machine, so tolerances only cover hardware differences.
+:EXPORT_DESCRIPTION: How we checked a training regression in metatrain, from the CPU thread count and data loader to the tolerance on the predicted energy.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-PyTorch has a surprising amount of non-determinism baked into operations that look like they should be exact. ~index_add_~ in particular accumulates floating-point values across threads, and the summation order changes between runs depending on how the OS schedules those threads. The result: regression tests that pass locally, fail in CI, pass again on retry, and generally make everyone question their sanity.
+Suppose I get the same bad answer twice. I can at least start looking
+for the commit which changed it. What does one do with a test which
+passes on the second run?
 
-The fix requires clamping the thread count before each test:
+In the [[https://github.com/metatensor/metatrain/pull/1070][PHACE tests in metatrain]] we have two rather different comparisons
+to make. First we repeat a training run on the same machine. A sum in
+~index_add_~ need only change order for the last few bits to differ.
+The next optimisation step gets to use that slightly different number.
+
+We can factor the change to the CPU thread count out into a fixture.
 #+begin_src python
+import pytest
+import torch
+
+
 @pytest.fixture(autouse=True)
-def deterministic_threads():
-    n_threads = torch.get_num_threads()
+def one_cpu_thread():
+    previous = torch.get_num_threads()
     torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(n_threads)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(previous)
 #+end_src
 
-~torch.set_num_threads(1)~ forces single-threaded accumulation, so ~index_add_~ (and friends) always sum in the same order. The fixture restores the original thread count afterward to avoid poisoning other tests.
+This controls [[https://docs.pytorch.org/docs/stable/generated/torch.set_num_threads.html][parallelism within a CPU operation]]. Set the count before
+running any of the model code. With ~num_workers=0~ the data loader
+also runs in the test process. We still need to fix the random seeds
+and check the order in which we visit the training data. There are
+[[https://docs.pytorch.org/docs/stable/notes/randomness.html][separate considerations for CUDA]].
 
-~DataLoader~ has a separate source of divergence: when ~num_workers > 0~, each worker subprocess gets its own RNG state. Even with a fixed seed in the main process, the workers can diverge across runs. Setting ~num_workers=0~ eliminates the issue by doing all loading in the main process.
-
-With both of these in place, results become deterministic on a given machine. But "given machine" is doing a lot of work in that sentence. Training amplifies cross-hardware float differences (different SIMD paths, math libraries) through backprop and optimizer steps, so CI runners can diverge from local machines by up to ~0.02 absolute. The tolerances end up reflecting that:
+Then we compare the energy with a saved value. For this particular
+test the difference between the CI runner and the local machine could
+be as large as 0.02 in absolute value. Here is the comparison for
+~mtt::U0~.
 #+begin_src python
 torch.testing.assert_close(result, expected, rtol=5e-3, atol=0.05)
 #+end_src
 
-Still a large improvement over the pre-thread-pinning situation, where non-deterministic accumulation on a single machine forced even wider tolerances and made regression tests effectively meaningless. The remaining gap comes from legitimate hardware differences, not from run-to-run randomness.
-
-See [[https://github.com/metatensor/metatrain/pull/1070][metatensor/metatrain#1070]] for the full changeset.
-** DONE Togglable inline review comments in ~orgmode~ LaTeX export :orgmode:tex:workflow:
+For a reference value of 2 the [[https://docs.pytorch.org/docs/stable/testing.html][permitted absolute difference]] is
+~0.05 + 0.005 * 2~, or 0.06. For a reference value of zero it is
+still 0.05. This is worth working out once for the quantity being
+tested. I'd be rather unhappy with the same test for a barrier of 0.01
+in the same units.
+** DONE Review comments in an Org manuscript :orgmode:tex:workflow:
 CLOSED: [2026-03-27 Thu 17:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-inline-review-comments
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Each reviewer gets a colored LaTeX command in the Org source for Overleaf co-authoring, and one boolean flag strips all notes on submission.
+:EXPORT_DESCRIPTION: How we keep a question about the dimer axis and its answer beside an equation in Org, then hide both in the PDF we submit.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-When co-authoring a paper in ~orgmode~ while collaborators edit the LaTeX on Overleaf, the review loop gets awkward: comments live in the ~.tex~, changes happen in the ~.org~, and neither side sees the other's annotations. A togglable inline comment system bridges this gap: each collaborator gets a colored command, and a single boolean flag strips all comments for submission.
+Suppose I send a co-author a draft on Overleaf and get back a
+question about the vector in an equation. My copy of the paper is
+in Org. The next export will wipe out the comment in the LaTeX file.
 
-In the ~orgmode~ preamble, define a conditional block:
+We can keep both the question and the reply in the Org file. I put
+the two sets of initials in the preamble.
 #+begin_src org
 ,#+LATEX_HEADER: \usepackage{xcolor}
 ,#+LATEX_HEADER: \newif\ifshowreviewnotes
@@ -2425,9 +2530,11 @@ In the ~orgmode~ preamble, define a conditional block:
 ,#+LATEX_HEADER: \fi
 #+end_src
 
-Adding a new reviewer is just another ~\newcommand~ inside the ~\ifshowreviewnotes~ block -- pick a color and a two-letter prefix.
+Each command has two definitions. If a third person joins in,
+remember to add a definition in the ~\else~ branch as well.
 
-Then scatter comments inline using ~orgmode~'s ~@@latex:...@@~ syntax:
+Here is the question, just after the sentence it refers to. The
+~@@latex:...@@~ tells Org to pass the contents through to LaTeX.
 #+begin_src org
 The reflector inverts the force component along $\hat{\mathbf{d}}$.
 @@latex:\mg{what is d here? the dimer axis or the NEB tangent?}
@@ -2435,32 +2542,30 @@ The reflector inverts the force component along $\hat{\mathbf{d}}$.
 Added a sentence defining the notation.}@@
 #+end_src
 
-This renders as colored bracketed text in the PDF:
-- =[MG: what is d here?]= in cyan
-- =[RG: Clarified: ...]= in green
+The question appears in cyan, the answer in green. In this case
+there's a change to make to the paper as well. The reader will have
+the same question about the dimer axis once we hide the comments.
 
-The comment and reply sit right next to the text they refer to, so the conversation is spatially grounded. When a collaborator pastes their Overleaf ~\mg{...}~ comments, you can drop them into the ~.org~ with the response and the actual fix all in the same spot.
-
-For submission, flip the flag:
+For the submission PDF I change one line in the preamble.
 #+begin_src diff
 - \showreviewnotestrue
 + \showreviewnotesfalse
 #+end_src
 
-All ~\mg~, ~\rg~, etc. become no-ops -- zero output, no stale comment text leaking into the published PDF, and no need to hunt through the source deleting annotations. The comments remain in the ~.org~ as a permanent record of the review conversation.
-
-This pairs well with ~latexdiff~ for generating the highlighted-changes PDF that journals want alongside the clean submission.
+The argument of each command is still in the exported ~.tex~ file.
+This matters if the journal asks for the source. I remove the
+comments from the copy I send and keep them in the Org file.
 ** DONE Continuing numbered Org lists across intervening paragraphs :orgmode:tex:workflow:
 CLOSED: [2026-06-12 Fri 20:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-enumerate-counter-cookies
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Counter cookies after real list markers keep LaTeX enumerate blocks from restarting at 1, with rg and pdftotext checks on .tex and PDF output.
+:EXPORT_DESCRIPTION: Why the fourth item in an Org list can come out as 1 in LaTeX, and where to put the counter cookie if a paragraph interrupts the list.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Org mode numbered lists can mislead when ordinary paragraphs sit between items.
-This often appears when each numbered item has a short explanatory paragraph.
-The source can look numbered:
+I have numbered these three items. Why do I get three ones in the
+PDF?
 
 #+begin_src org
 1. *[First item]* ...
@@ -2474,11 +2579,13 @@ Extra notes for the second item.
 3. *[Third item]* ...
 #+end_src
 
-but Org emits a fresh ~enumerate~ block after each intervening paragraph, so
-LaTeX prints each later item as ~1.~.
+The unindented paragraphs end the lists. The LaTeX exporter quite
+reasonably gives me three ~enumerate~ environments. I can indent
+each paragraph under its item if it belongs there.
 
-The fix uses an Org counter cookie. Place the cookie after a real ordered-list
-marker:
+Sometimes I do want to interrupt the list. Org calls the ~[@2]~
+in the following example a [[https://orgmode.org/manual/Plain-Lists.html][counter cookie]]. It goes /after/ the
+list marker.
 
 #+begin_src org
 1. [@2] *[Second item]* ...
@@ -2492,16 +2599,15 @@ Extra notes for the third item.
 1. [@4] *[Fourth item]* ...
 #+end_src
 
-The tempting shorthand fails:
+It is tempting to write the fourth item as follows.
 
 #+begin_src org
 [@4]. *[Fourth item]* ...
 #+end_src
 
-That line lacks an ordered-list marker. With Org mode 9.7 it exports literally
-as ~[@4].~ in the LaTeX/PDF path.
-
-The corrected export carries an explicit LaTeX counter before each item:
+Without the ~1.~ there is no list item to renumber. With Org 9.7 I
+get a literal ~[@4].~ in the PDF. With ~1. [@4]~ I get the following
+LaTeX.
 
 #+begin_src tex
 \begin{enumerate}
@@ -2510,18 +2616,17 @@ The corrected export carries an explicit LaTeX counter before each item:
 \end{enumerate}
 #+end_src
 
-For a quick regression check, inspect both the intermediate ~.tex~ and the
-rendered PDF text:
+Why 3? The next ~\item~ increments ~enumi~ before printing it. For
+a document called ~document.org~ I check both ends of the export.
 
 #+begin_src bash
-make export
+# After exporting document.org to LaTeX and PDF
 rg -F '\setcounter{enumi}{3}' document.tex
 pdftotext -layout document.pdf - \
   | rg '^[[:space:]]*4\. \[Fourth item'
 #+end_src
 
-That catches both failures: no LaTeX counter, and a PDF that prints another
-~1.~ where the fourth item belongs.
+The first check looks for the three, the second for the four.
 ** DRAFT Keeping a laptop responsive under ~rust-analyzer~ memory pressure :linux:rust:systemd:zram:cgroups:oomd:chezmoi:
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rust-laptop-freeze-mitigation

@@ -1,0 +1,24 @@
+{{- /* An explicit DOI and the citation key must agree if both yield a DOI. */ -}}
+{{- $doi := .doi -}}
+{{- $fields := findRESubmatch `(?im)^[ \t]*doi[ \t]*=[ \t]*[{"]([^{}"\s]+)[}"],?[ \t]*\r?$` .bib -}}
+{{- $ok := and (not .ambiguous) (le (len $fields) 1) -}}
+{{- with $fields -}}
+  {{- $field := lower (index . 0 1) -}}
+  {{- if $doi -}}
+    {{- $ok = and $ok (eq $field $doi) -}}
+  {{- else -}}
+    {{- $doi = $field -}}
+  {{- end -}}
+{{- end -}}
+{{- if and $ok $doi -}}
+  {{- with hugo.Data.reading_room -}}
+    {{- with index . $doi -}}
+      {{- $labels := dict "publishedVersion" "Read" "acceptedVersion" "Read (accepted manuscript)" "submittedVersion" "Read (preprint)" -}}
+      {{- $label := index $labels .version -}}
+      {{- $own := and (eq .shelf "rohit-goswami") (eq .author "Rohit Goswami") (eq .sharedBy .author) -}}
+      {{- if and $own $label (findRE "^[0-9a-f]{16}$" .id) -}}
+        <a class="ook-read" href="https://read.turtletech.us/read/{{ .id }}" rel="noreferrer noopener" title="Copy shared by {{ .sharedBy }}" aria-label="{{ $label }} in the Reading Room, shared by {{ .sharedBy }}, {{ $doi }}">{{ $label }}</a>
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

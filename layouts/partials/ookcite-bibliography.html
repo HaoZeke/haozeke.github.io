@@ -75,12 +75,19 @@
       {{- end -}}
     {{- end -}}
   {{- end -}}
+  {{- $copy := "" -}}
   {{- if $bib -}}
     {{- $bib = partial "ookcite-bib-omit.html" $bib -}}
     {{- $label := $doi -}}
     {{- if not $label }}{{ $label = $key }}{{ end -}}
-    {{- $copy := partial "ookcite-copy.html" (dict "id" (index $piece 2) "bib" $bib "label" $label) -}}
-    {{- $html = replace $html (index $piece 0) (printf "%s%s</div>" (index $piece 1) $copy) 1 -}}
+    {{- $copy = partial "ookcite-copy.html" (dict "id" (index $piece 2) "bib" $bib "label" $label) -}}
+  {{- end -}}
+  {{- $links := findRE `href="https?://(?:dx\.)?doi\.org/[^"]+"` (index $piece 1) -}}
+  {{- $ambiguous := or (eq $remote "ambiguous") (gt (len ($links | uniq)) 1) -}}
+  {{- $read := partial "ookcite-reading-copy.html" (dict "doi" $doi "bib" $bib "ambiguous" $ambiguous) -}}
+  {{- if $read }}{{ $read = printf " %s" $read }}{{ end -}}
+  {{- if or $read $copy -}}
+    {{- $html = replace $html (index $piece 0) (printf "%s%s%s</div>" (index $piece 1) $read $copy) 1 -}}
   {{- end -}}
 {{- end -}}
 {{- if $token -}}

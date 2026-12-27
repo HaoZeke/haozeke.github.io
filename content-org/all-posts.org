@@ -6917,34 +6917,31 @@ A lot has happened on the tooling end, even though the documentation itself has 
 CLOSED: [2026-02-02 Mon 08:26]
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-cpp-dox-sph-doxyrest
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: How I get from C++ declarations to the Python manual. Doxygen writes XML, doxyrest uses Lua and reStructuredText, and Sphinx ties the two APIs together.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("C++ documentation practices")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/dot-doxyrest-workflow.png")
 :END:
 #+BEGIN_QUOTE
-I would quite like to get from the Python documentation to the C++
-function that does the work.
+I went looking for a C++ function in the Python manual.
+For once I would like to find it there.
 #+END_QUOTE
 ** Background
-For almost half a decade my C++ projects have been either scoped to where plain
-Doxygen works well enough [fn:: e.g. [[https://docs.dseams.info][d-SEAMS]], or [[https://symengine.org/symengine/md_md_doc_guide.html][Symengine]]], or largely
-undocumented at the C++ API level [fn:: e.g. [[https://eondocs.org][eOn]], which works out since
-computational chemists don't write C++ anyway, the user-docs and YAML are
-enough]. I have [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with
-Sphinx [fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]]. I still run into problems with some
-of the newer C++ constructs. More often I find myself looking for the
-source of a function.
+I can usually find what to put in an [[https://eondocs.org][eOn]] input file.
+Finding the C++ function which uses it can take me a little longer.
+For [[https://docs.dseams.info][d-SEAMS]] and [[https://symengine.org/symengine/md_md_doc_guide.html][SymEngine]] I have used Doxygen directly.
+I have also [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with Sphinx
+[fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]].].
+This time I want to look up the Python binding and its C++ implementation
+in the same index.
 
-For a small library it is quite easy to end up writing more in the
-docstring than in the body of the function. Back in
-2020 during the [[SymEngine and the Season of Docs][season of docs for Symengine]], I
-stuck to pure ~doxygen~ with a [[https://github.com/HaoZeke/doxyYoda][custom theme, doxyYoda]], a setup which served me
-well for Fortran projects like [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: before [[https://forddocs.readthedocs.io/en/stable/][FORD]] became popular
-as well], and continues to be attractive.
+During the [[SymEngine and the Season of Docs][2020 Season of Docs for SymEngine]] I used Doxygen with
+[[https://github.com/HaoZeke/doxyYoda][doxyYoda]], a theme I have also used for Fortran projects
+such as [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: For Fortran there is also [[https://forddocs.readthedocs.io/en/stable/][FORD]].].
 
-With ~pixi~ I had an excuse to have another go at ~doxyrest~
-[fn:: A fantastic, if slightly under-documented code.]. I tried it on
+With ~pixi~ I had an excuse to have another go at ~doxyrest~.
+I tried it on
 [[https://rgpot.rgoswami.me][rgpot]], a ~meson~ project which lets me ask for the forces and energy
 of a configuration of atoms over RPC. I also wanted much the same thing
 for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably larger and doesn't use ~pixi~.
@@ -6954,7 +6951,7 @@ for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-For before/after images see:
+The two pull requests have screenshots of the manuals before and after the change.
 - [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot (gh-25)]]
 - [[https://github.com/metatensor/metatomic/pull/148][metatomic (gh-148)]]
 #+end_alert
@@ -7014,7 +7011,7 @@ https://github.com/vovkos/doxyrest subprojects/doxyrest)
 #+end_src
 
 ~setup-doxyrest~ leaves a shallow checkout in ~subprojects/doxyrest~.
-It will quite happily use one I already have there.
+If the directory already exists, the task reuses the checkout.
 
 *** From XML to reStructuredText
 
@@ -7083,8 +7080,7 @@ cmd = "sphinx-build docs/source/ docs/build"
 depends-on = ["sphinxbld"]
 #+end_src
 *** CI deployment
-I am particularly fond of being able to copy the last line of the
-workflow into a terminal when the documentation fails to build.
+When a build fails I can copy the last line of the workflow into my terminal.
 
 #+begin_src yaml
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -7095,16 +7091,15 @@ workflow into a terminal when the documentation fails to build.
         run: pixi r docbld
 #+end_src
 
-For a change to the appearance of the docs I would much rather see the
-page than the build log. I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the
-built documentation on the pull request.
+A broken layout can still give me a successful build.
+I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the rendered manual on the pull request.
 
 ** Metatomic
 
-In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~. I still need the
-executable and the Lua frames before I get to ~tox~. In spite of my
-[[Back to ~bash~][return to bash]], I rather like [[https://www.nushell.sh/][nushell]] for manipulating paths on
-different platforms, so here is my attempt at doing this in ~nu~.
+In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~.
+I still need the executable and the Lua frames before I get to ~tox~.
+Despite my [[Back to ~bash~][return to bash]], for manipulating paths on different platforms
+I like [[https://www.nushell.sh/][Nushell]].
 
 *** Finding ~doxyrest~
 
@@ -7199,12 +7194,14 @@ def main [] {
 #+end_src
 #+end_details
 ** Conclusions
-I still like the look of Doxygen. In fact I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch]] a
-few things to get along with [[https://shibuya.lepture.com/][shibuya]]. What sells me on this for
-[[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] is being able to look up a function in the same set of
-docs whichever language I happen to be writing in. I am rather curious
-how far I can take this with the other languages and build systems in
-[[https://metatensor.org/][Metatensor]].
+For rgpot I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][change a few things]] to get the output to work with
+[[https://shibuya.lepture.com/][Shibuya]].
+What I wanted for [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] was the same index for a Python function
+and its C++ counterpart.
+
+/Update, June 2026./ The [[https://github.com/metatensor/metatomic/pull/148][metatomic pull request]] was closed without a merge.
+The screenshots there show the proposed manual.
+The [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot changes]] went in on 2 February.
 * TODO Adding Tutorials to Sphinx Projects :@programming:documentation:tutorials:sphinx:
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-tut-sph
@@ -17709,21 +17706,22 @@ alternative, if one has the resources to rebuild everything needed.
 CLOSED: [2022-11-15 Tue 23:28]
 :PROPERTIES:
 :EXPORT_FILE_NAME: scipycon-2022-meta
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Slides and video from our f2py maintainers' talk in Austin, the LPython and Wailord posters, and the paper on parsing quantum chemistry output.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+BEGIN_QUOTE
-A meta-post on my in-person attendance of the 2022 SciPy Conference
+I went to Austin with two posters and a talk on maintaining ~f2py~.
 #+END_QUOTE
 ** Background
-I hadn't been in an in-person conference for quite a long while now. There were
-multiple things going for SciPyCon. Collaborators at UT Austin (from the [[https://eondocs.org/][eOn
-project]]). The prospect of meeting folks [[https://quansight.com/][from Quansight]]. Meeting other members
-of the [[https://numpy.org/teams/][NumPy community]] I'd been working with virtually for a year.  I had the pleasure
-of being the recipient of a [[https://twitter.com/marsbarlee/status/1547580143232618499][SciPy Scholarship]] for [[https://github.com/HaoZeke/wailord/blob/main/docs/scipycon22/wailord.pdf][my poster]] and [[https://conference.scipy.org/proceedings/scipy2022/rohit_goswami_wailord.html][conference
-proceeding]] on [[https://wailord.xyz][Wailord]], which sealed the deal for me. I had the privilege of
-representing every facet of my interests, including a poster on LPython (an
-LFortran spin-off) and a talk on F2PY (with a distinguished [[https://twitter.com/scientific_py/status/1548033869080772612][panel of maintainers]]).
+Until SciPy 2022 I had spent a year working with people in the
+[[https://numpy.org/teams/][NumPy community]] without meeting them in person.
+Austin also meant a chance to catch up with collaborators on
+[[https://eondocs.org/][eOn]] at UT and meet people [[https://quansight.com/][from Quansight]].
+A [[https://twitter.com/marsbarlee/status/1547580143232618499][SciPy scholarship]] for [[https://github.com/HaoZeke/wailord/blob/main/docs/scipycon22/wailord.pdf][my poster]] and [[https://conference.scipy.org/proceedings/scipy2022/rohit_goswami_wailord.html][proceedings paper]] on
+[[https://wailord.xyz][Wailord]] settled the matter.
+I also took along a poster on LPython (an LFortran spin-off) and gave
+a talk on ~f2py~ with a [[https://twitter.com/scientific_py/status/1548033869080772612][panel of maintainers]].
 
 ** Maintaining Fortran in Python in Perpetuity
 - Co-Authors :: [[https://melissawm.github.io/][Dr. Melissa Mendonça]] (Quansight Labs), [[https://rgommers.github.io/][Dr. Ralf Gommers]] (Quansight Labs), [[https://github.com/Thirumalai-Shaktivel][Thirumalai Shaktivel]] (Fortran-Lang / LFortran), [[https://github.com/pearu][Dr. Pearu Peterson]] (Quansight Labs)
@@ -17803,7 +17801,7 @@ and speed.
 ** Wailord: Parsers and Reproducibility for Quantum Chemistry
 - Medium :: Materials & Chemistry Poster
 - Poster :: [[https://doi.org/10.5281/zenodo.7325038][10.5281/zenodo.7325038]]
-- Proceedings :: [[https://doi.org/10.25080/majora-212e5952-021][Wailord: Parsers and Reproducibility for Quantum Chemistry]], pp. 226–230.
+- Proceedings :: [[https://doi.org/10.25080/majora-212e5952-021][Wailord: Parsers and Reproducibility for Quantum Chemistry]], pp. 226-230. @@hugo:{{< reading-copy "10.25080/majora-212e5952-021" >}}@@
 *** Abstract
 :PROPERTIES:
 :CUSTOM_ID: wailord-abstract
@@ -17844,9 +17842,7 @@ themselves. It was good to have the opportunity to highlight projects I believe
 in, and to introduce ~f2py~'s GSoC student ([[https://namamishanker.github.io/][Namami Shankar]]) to the community. I
 suppose, if invited, I would return.
 ** Reading list
-The four SciPy 2022 deposits behind this post (the F2PY maintainer talk slides,
-the LPython poster, the Wailord poster, and the Wailord proceedings paper) sit
-together in [[https://ookcite.turtletech.us/shared/PQgk25S0SK54][this shared bibliography]].
+I have put the [[https://ookcite.turtletech.us/shared/PQgk25S0SK54][slides, both posters and the paper]] in one bibliography.
 
 * TODO Configuring a personal VPS
 :PROPERTIES:
@@ -21865,7 +21861,8 @@ multiple HPC centers without repeating the setup steps.
 CLOSED: [2026-08-14 Fri]
 :PROPERTIES:
 :EXPORT_FILE_NAME: sane-custom-forge
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: The eOn feedstock took five months. To share conda packages while a recipe is in review, I keep a small forge with a common build command.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
@@ -22862,7 +22859,8 @@ local mail.
 CLOSED: [2026-01-10 Sat 02:18]
 :PROPERTIES:
 :EXPORT_FILE_NAME: eon-acad-foss
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Which source does the eOn feedstock build? I went back through the SVN import, the release notes and my correspondence with the other maintainers.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("eOn")
 :END:
@@ -22870,34 +22868,34 @@ CLOSED: [2026-01-10 Sat 02:18]
 Or when eOn is not EON...
 #+end_quote
 ** Background
-Open source in academia remains fraught by existing "structures of power", as a
-case-study, let's consider a code I worked on and maintain called ~EON~ (or
-~eOn~, now). The exact details of the methods within are not primarily of
-importance, but its history and license are. Historically under the GPL v3
-around 2001 and 2003 by an older student (Prof. Graeme Henkelman) of my PhD
-advisor (Prof. Hannes Jonsson). The code then got a facelift a few times, by Dr.
-Andreas Pedersen and contributors, along with a refreshed publication in 2013,
-primarily driven by Graeme. Around 2018, there was a decision to shift the
-project to BSD-3, so the Amsterdam Modeling Suite could "fold" the code,
-developed at the University of Iceland and UT Austin into [[https://www.scm.com/doc/AMS/Tasks/PES_Exploration.html][their software]] [fn::
-The integration of eOn with AMS (not the other way around) was done by me
-after reaching Iceland].
+When I type ~conda install eon~, whose code do I get? I maintain the
+[[https://github.com/conda-forge/eon-feedstock][feedstock]] as well as [[https://github.com/TheochemUI/eOn][eOn]]. This January I found myself having to explain
+how the two came to be connected.
 
-In 2019, after joining the doctoral program with an Icelandic Research Fund
-doctoral grant, I had taken on the task with some folks at SurfSARA, to
-implement a Gaussian Process Regression dimer methodology for saddle point
-searches. The code was rather unmaintained, with no real publications from 2015
-or so, no users of the SVN as far as I could tell. Since the code was hosted on
-SVN, I started with a private Github instance, ~TheochemUI/EONgit~. Being a
-fledgling NumPy developer and with a decade of FOSS under my belt, I began
-modernizing the code alongside my scientific work.
+Graeme Henkelman, a former student of my PhD advisor Hannes Jonsson, had
+worked on the original ~EON~ in the early 2000s. Andreas Pedersen and
+others subsequently worked on it. The [[https://doi.org/10.1088/0965-0393/22/5/055002][paper by Chill et al.]] appeared in 2014.
 
-This post records the history leading to the [[https://matsci.org/t/eon-is-not-eon/66730][Materials Science Community
-Discourse post]] on "eOn is not EON", along with some thoughts about moving
-forward.
+It is rather easy to get the dates wrong here. The [[https://github.com/TheochemUI/eOn/commit/38fdfbc0c103ff78f0840ee101f288fee320412c][GPLv3 headers]] in
+the SVN history date to November 2010. In April 2017 Graeme [[https://github.com/TheochemUI/eOn/commit/8de120855870ec966525532a63a1ccbab096d3eb][changed the licence to GPLv2]].
+The decision to switch to BSD for the Amsterdam Modeling Suite
+[[https://www.scm.com/doc/AMS/Tasks/PES_Exploration.html][integration]] dates to about 2018 [fn:: I did the integration of eOn with AMS
+after reaching Iceland.]. The [[https://github.com/TheochemUI/eOn/commit/30d87721f484fd9496b9e03d99e151dad9398908][download instructions]] specify BSD-3-Clause
+in December 2019. I was still [[https://github.com/TheochemUI/eOn/commit/9ca3e054ef0b294cb1359638132931a4da596df8][updating headers]] in July 2024.
+
+I went to Iceland in 2019 on an Icelandic Research Fund doctoral grant.
+One of my jobs, with colleagues at SURFsara, was to implement a Gaussian
+process regression dimer method for saddle point searches. I could see
+very little activity on SVN, so I started with a private GitHub repository,
+~TheochemUI/EONgit~. I was a fledgling NumPy developer at the time, albeit
+with a decade of FOSS behind me. Much of the work on the build and the
+tests went hand in hand with getting my calculations to run.
+
+That repository is the one I was referring to on the [[https://matsci.org/t/eon-is-not-eon/66730][Materials Science
+Community Discourse]] when I wrote "eOn is not EON".
 ** Collaborating
 *** 2022
-Sometime in 2022, Graeme reached out, on his way in to Iceland for a visit,
+Graeme wrote on his way to Iceland in 2022.
 #+begin_quote
 #+begin_verse
 .... (private) 
@@ -22906,9 +22904,9 @@ Graeme
 #+end_verse
 #+end_quote
 *** 2024
-In 2024, Dr. Miha Gunde reached out to me for presenting eOn at a CECAM workshop
-on Long Timescale events, at which point I requested that we go public with the
-Github variant due to the many changes.
+In 2024, Miha Gunde invited me to present eOn at a CECAM workshop on
+long timescale events. By then we were using the Git version in our
+tutorials. I asked if I could make the repository public.
 #+begin_quote
 #+begin_verse
 Hi Rohit,
@@ -22923,11 +22921,10 @@ Graeme
 > --- Rohit
 #+end_verse
 #+end_quote
-This triggered a series of mails as I prepared the SVN migration, including
-mapping every username therein to appropriate Github handles by mailing all
-possible prior contributors. The end result correctly records history ([[https://github.com/TheochemUI/eOn/graphs/contributors][eOn
-contributors]]) since 2010, at which point Graeme had shifted from CVS to SVN
-without correctly tracking provenance unfortunately.
+I spent some time writing to contributors to match SVN usernames to
+GitHub accounts. The [[https://github.com/TheochemUI/eOn/graphs/contributors][history we could recover]] goes back to the import
+from CVS in June 2010. For work predating that import, ~git log~ is of
+rather limited use.
 *** 2025
 **** Cookbook recipes
 Around when I wrapped up my doctoral work, I joined the active group led by
@@ -22939,17 +22936,16 @@ in UT Austin, on *July 26 2025*, that
 #+begin_quote
 hullo, so FYI there's going to be a conda release of eon today. Mostly because I need it for my cookbook recipe demonstrating the ew-NEB-CI. Might be helpful to y'all too
 #+end_quote
-Even though the actual cookbook didn't make it through until *December 2025* due
-to ~conda-forge~ review timelines. Some of the graduate students in July reacted
-positively to the ~prefix~ forge example I demonstrated at the time, i.e.
+The recipe appeared in *December 2025*, after the ~conda-forge~ review.
+A few graduate students liked the ~prefix~ forge example I showed in July.
 #+begin_src bash
 # July
 micromamba install -c "https://repo.prefix.dev/rg-forge" eon
 # For the cookbook, December
 conda install eon
 #+end_src
-but otherwise no response was provided.
-**** Github releases
+I heard little else about the package at the time.
+**** GitHub releases
 In the interim, I published a few papers, and on *September 4, 2025* as part of
 the ~conda-forge~ process, I announced release notes, which Graeme acknowledged
 #+begin_quote
@@ -22968,9 +22964,9 @@ Graeme Henkelman
 if there are any git enthusiast here, I can help with providing the document numbers.  I’m not going to do the git request
 #+end_verse
 #+end_quote
-The resulting release notes and website have since been the stable home for the code, both on Github and ~conda-forge~, i.e.:
+These are the links I give people.
 - Homepage :: https://eondocs.org, a domain I purchased
-- Github :: https://github.com/TheochemUI/eOn
+- GitHub :: https://github.com/TheochemUI/eOn
 - Release notes :: https://eondocs.org/releases/
 **** Community building
 Over the course of the degree, I had given several talks referencing both
@@ -22982,8 +22978,8 @@ since I believed the package was about to be used widely, given its primacy in
 my dissertation on efficient exploration of chemical kinetics ([[https://arxiv.org/abs/2510.21368][arXiv]], [[https://opinvisindi.is/items/046d506d-bb62-4354-82aa-f55032207f6d][Opin
 Vísindi]]).
 
-Things were looking up for the code, I thought, moving upwards to [[https://anaconda.org/channels/conda-forge/packages/eon/overview][3.6k downloads
-to date]] of the package on ~conda-forge~.
+By the time I wrote this in January, the [[https://anaconda.org/channels/conda-forge/packages/eon/overview][package on conda-forge]] had
+some 3,600 downloads.
 ** Graeme and the sock-puppets
 In 2026, Graeme reached out to chat about "merging" codes, with three students
 in tow. Slightly bemused, since there had been no issues opened nor pull
@@ -23079,7 +23075,7 @@ H. Vetinari:
 Yeah, that's a hard no. The name eon in conda-forge belongs to your version of the package. We have some procedure being discussed for allowing the reuse of abandoned names (essentially mirroring the same process that can lead to a name transfer on PyPI), but this clearly only works if it's consensual. So if you don't like what they're doing with the package, you have absolutely no obligation to give up the feedstock or the package name.
 #+end_verse
 #+end_quote
-Which should have been, and is in my opinion the end of the discussion, nevertheless Graeme continued to push forward
+I took that to settle the question of the feedstock. Graeme wrote back.
 #+begin_quote
 #+begin_verse
 Calling your recent developments as unauthorized it not right.  You are free to fork the code and make changes.  The name eon, however, should reside with the original code.  You can simply pick a new name, such as neon, or eon-gpr, and shift over to that.  Jan has explained to us that there is no problem with this.  It only requires that you realize that you have made a modification to a code that has been developed over many years by many people, and so your code is a modification and should be named as such - it is not the original as defined by the primary developers.  If what you have done is of value to the community, great, they will adopt it.  But you can’t claim that the code is ‘eon’ as originally described in the literature and defined by the primary developer.
@@ -23117,10 +23113,11 @@ Rohit
 #+end_verse
 #+end_quote
 
-It remains to be seen how this plays out, but academic rigor and FOSS principles
-dictate that there shall continue to be one source for the ~conda-forge~
-package, and nothing shall break the existing provenance[fn:: though there
-remains the possibility of a publication, if "eOn really is not EON"].
+The distinction between ~EON~ and ~eOn~ looks rather silly until one has
+to rerun a calculation. I want somebody following a paper of mine to be
+able to find the sources for the version I used. That is why I intend to
+keep the history of the ~conda-forge~ package intact [fn:: There remains
+the possibility of a publication, if "eOn really is not EON".].
 * DONE Back to ~bash~ :@personal:tools:workflow:dots:shell:
 CLOSED: [2025-11-12 Wed 19:28]
 :PROPERTIES:
@@ -23177,7 +23174,8 @@ languages instead of shells[fn:: At any rate, I do relish not having to transfor
 CLOSED: [2026-02-16 Sun 11:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: windows-compat-sci-cpp
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: What broke on Windows when I tried to install asv_runner, compile a Fortran potential and link the eOn client against libraries built with MinGW.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true
@@ -23194,8 +23192,7 @@ I haven't had a Windows machine in over a decade and a half. This
 is rather inconvenient when somebody tries to install a package I
 maintain on one. Most of the computational chemistry I come across
 is done on Linux. I run into macOS at workshops and both turn up in CI.
-It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows
-[fn:: Which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive.].
+It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows.
 
 I have been maintaining [[https://eondocs.org][eOn]] [fn:whatiseon] for a while now, through a GPR-dimer
 implementation [@goswamiEfficientImplementationGaussian2025b], an on-the-go
@@ -23230,12 +23227,11 @@ trying to install outside the target directory
 The wheel could not even be /installed/, let alone the repository
 cloned [fn:auxclone]. Since ~asv~ is used by NumPy, SciPy, and friends for
 performance tracking, this surfaced quickly. The [[https://github.com/airspeed-velocity/asv_runner/issues/3][fix]] was to rename the file.
-The same issue appeared in [[https://github.com/TheochemUI/pypotlib/issues/1][pypotlib]] shortly after, because apparently one lesson
-is never enough.
+I had to make the same change in [[https://github.com/TheochemUI/pypotlib/issues/1][pypotlib]].
 *** ~CON.cpp~ in ~chemfiles~ (2026)
 Three years later, while adding ~.con~ file support to [[https://github.com/chemfiles/chemfiles/pull/527][chemfiles]], I named the
 implementation files ~CON.hpp~ and ~CON.cpp~ after the format they
-implement [fn:confmt]. ~CON~ is of course also a reserved device name.
+implement [fn:confmt]. ~CON~ is on the same list.
 
 I renamed the files to ~_CON.hpp~ and ~_CON.cpp~. Apparently three
 years is quite enough time for me to forget the list in
@@ -23921,7 +23917,8 @@ in [[https://ookcite.turtletech.us/shared/R27l38fDpUKv][this shared bibliography
 CLOSED: [2026-03-23 Mon 01:31]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-allocatable-members
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Assigning a NumPy array to d.values allocates storage in Fortran. What happens to the Python array when we free that storage or change the shape?
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -23934,10 +23931,9 @@ handed it to Fortran.
 
 ** Background
 
-I had rather conveniently left out the allocatable components when
-[[Types from Fortran to Python via Opaque Pointers][wrapping a point]]. A point with two coordinates fits quite nicely in
-an example. A trajectory with a variable number of frames is a tad more
-useful to me.
+When [[Types from Fortran to Python via Opaque Pointers][wrapping a point]], I knew I had two coordinates.
+How much space should I set aside for a trajectory if I only find out
+how many frames I have as I read them in?
 
 For the ~f2py~ bits I am using my NumPy fork (the
 [[https://github.com/HaoZeke/numpy/tree/post/f2py-allocatable-members-202612][post/f2py-allocatable-members-202612]] tag).
@@ -24337,10 +24333,9 @@ the array in Fortran.
 
 ** f2py automation
 
-I am quite happy to stop writing getters at this point. Given
-~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
-the C accessors and the code for the capsule. It does rather more than I
-did for ~values~, since it also needs to deal with arrays of higher rank.
+Given ~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
+the C accessors and the code for the capsule.
+We can use the same machinery for arrays of higher rank.
 Looking for ~f2py_get_<type>_<member>_<accessor>~ in the generated Fortran
 turns up the following routines for ~DataVec~, along with the setter.
 
@@ -24361,8 +24356,7 @@ python -m numpy.f2py -c datavec_mod.f90 -m datavec --backend meson
 
 ** 2D and higher-rank allocatables
 
-It is quite difficult to get the order of the subscripts wrong when
-there is only one.
+With one subscript we can hardly get the order of the subscripts wrong.
 
 *** The column-major problem
 
@@ -24504,9 +24498,10 @@ print(mixed.tag)  # 99
 ** Conclusions
 
 For the price of a copy, ~a = d.values~ survives ~d.values = None~.
-This is quite convenient, particularly when the routine I want to call
-reallocates ~values~. The rather more interesting case is a [[Pointer Members and Deferred-Length Strings][pointer
-component]], for which the target may belong to someone else altogether.
+I can even pass ~d~ back to a Fortran routine which reallocates ~values~
+and go on using ~a~ in Python.
+What if the trajectory belongs to another object and all I have is a
+[[Pointer Members and Deferred-Length Strings][pointer to it]]?
 
 [fn:f18part6] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:f2008loc] F2018 18.2.3.6 requires a pointer or target. Here ~obj~ points at the object whose allocatable component we take the address of (8.5.17). An array argument must also be contiguous and have nonzero size. An allocated array can have size zero.
@@ -24516,22 +24511,22 @@ component]], for which the target may belong to someone else altogether.
 CLOSED: [2026-03-27 Fri 18:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-pointers-and-strings
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Clearing a Fortran pointer leaves the trajectory alone. Clearing an allocatable string frees its storage. How do we represent each operation in Python?
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-~nullify(dv%view)~ is a fairly roundabout way of doing absolutely
-nothing to ~shared_data~. Which is precisely what I want.
+After ~nullify(dv%view)~ I still have all five numbers in ~shared_data~.
 #+end_quote
 
 ** Background
 
-In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]] I was quite happy to deallocate ~values~ on
-assigning ~None~ to it. I would be rather upset if clearing a pointer
-to my trajectory did the same thing to the trajectory.
+In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]], assigning ~None~ to ~values~ deallocated the array.
+Suppose I have two views of the same trajectory.
+Which of them gets to deallocate it?
 
 For a pointer component (F2018 7.5.4.4)[fn:f18part7] I need to know what
 it is associated with (10.2.2). For a ~character(:), allocatable~ component
@@ -25097,9 +25092,9 @@ interface loses the distinction between ~""~ and ~None~.
 
 ** f2py automation
 
-Looking through the generated code, I get a getter for ~view~ which
-checks ~associated()~ and no setter. For ~label~ I get all four routines,
-~_allocated~, ~_len~, ~_get~ and ~_set~.
+For ~view~, ~f2py~ generates a getter which checks ~associated()~.
+There is no setter.
+For ~label~ I get all four routines, ~_allocated~, ~_len~, ~_get~ and ~_set~.
 
 Save the original modules in ~pointer_member_mod.f90~ and
 ~deferred_char_mod.f90~. Compile each in the same directory.
@@ -25129,10 +25124,11 @@ print(d.label)    # None
 
 ** Conclusions
 
-The five numbers in ~a~ are still there. For ~d.label~ I could have used
-ordinary Fortran assignment and left the reallocation to the compiler.
-I rather like having both operations spelt out when looking at what
-~f2py~ generates. It also begs the question of [[Finalizers and Generic Bindings][who calls the finalizer]].
+After ~detach_view(v)~, ~v.view~ gives me ~None~.
+The five numbers in ~a~ are still there.
+For ~d.label~ I could have left the reallocation to ordinary Fortran assignment.
+Suppose I leave out ~d.label = None~ and simply delete ~d~.
+If I give the type a final procedure, [[Finalizers and Generic Bindings][who calls it]]?
 
 [fn:f18part7] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:dangling] See F2018 19.5.2.5. Deallocating a target can leave another pointer with undefined association status. Calling ~associated~ on such a pointer is itself invalid (16.9.16).
@@ -25142,7 +25138,8 @@ I rather like having both operations spelt out when looking at what
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: In CPython I delete two names and count the calls to a Fortran finalizer. A second example shows how scale(3) and scale(2.5) find different bindings.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25329,12 +25326,12 @@ del alias
 print(counter.get_finalize_count())               # 1
 #+end_src
 
-If ~del t~ had called ~tracked_finalize~, I would have had a decidedly
-short lived ~alias~. [[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name. In this little example it
-is the second ~del~ that drops the last reference on CPython. The
-[[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper, which deallocates the
-object. Fortran takes it from there. I would be rather wary of using
-this as a portable way of deciding /when/ to close a file.
+After ~del t~, I can still read 42 through ~alias~.
+[[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name.
+In this example on CPython, ~del alias~ drops the last reference.
+The [[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper to deallocate the object.
+That is when the count goes from zero to one.
+I would close a file explicitly if it mattered /when/ it was closed.
 
 *** Parsing FINAL declarations
 
@@ -25515,9 +25512,11 @@ to halve the result.
 
 *** Which specific?
 
-My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] at this was rather optimistic. I picked the first
-name on the right hand side of ~generic :: scale~. Of course ~s.scale(3)~
-worked. That call tells us precisely nothing about the second binding.
+My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] picked the first name on the right hand side of
+~generic :: scale~.
+I tested it with ~s.scale(3)~.
+I could have deleted the second binding altogether and that test would
+still have passed.
 
 ** f2py automation
 
@@ -25564,7 +25563,8 @@ The [[Parameterized Types and MSVC Complex Portability][kind of a component]] co
 CLOSED: [2026-08-16 Sun 15:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-parameterized-types
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: One Python class, two Fortran kinds and a read-only v.k. We follow the types through the generated C accessors and try a length parameter as well.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25602,7 +25602,7 @@ end module pdt_mod
 
 With the GNU Fortran build I used, ~kind(0.0d0)~ is 8 and ~kind(0.0)~
 is 4. These are the two values in the example. In general a kind number
-is a processor dependent identifier. I can't deduce the size of a
+is a processor-dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
 ** How many getters do I need?
@@ -25959,12 +25959,11 @@ For ~v~ I now get ~typespec='type', typename='realvec'~ from
 
 ** Compiler compatibility
 
-The little test I had here declared the type and did precious little
-else with it. The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ are worth a
-look. ~has_pdt_support~ instantiates the type as a dummy argument and
-assigns to a component. ~has_pdt_len_support~ tries the allocation and
-~c_loc~ I use below. A compiler can quite reasonably accept the former
-and reject the latter.
+My first test only declared the type.
+The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ exercise it.
+~has_pdt_support~ uses the type for a dummy argument and assigns to a component.
+~has_pdt_len_support~ tries the allocation and ~c_loc~ I use below.
+A compiler can accept the first example and reject the second.
 
 ** Complex numbers with MSVC
 
@@ -26169,11 +26168,11 @@ the value of ~scale~.
 
 *** Constructor and allocation
 
-There is a rather large caveat here. Fortran 2018, 18.2.3.6, does not
-permit ~c_loc~ on this noninteroperable scalar with a length parameter.
-The following relies on a compiler extension. If you are wondering why
-the two compiler tests are separate, this is it. Here I have elided
-the initialization of ~data~.
+This is where I need the second compiler test.
+Fortran 2018, 18.2.3.6, does not permit ~c_loc~ on this noninteroperable
+scalar with a length parameter.
+The following relies on a compiler extension.
+I have left out the initialization of ~data~.
 
 #+begin_src f90
 function f2py_create_flexvec(n, scale) result(cptr) bind(c)
@@ -26211,7 +26210,8 @@ pointer, which would be a different problem altogether.
 
 *** LEN-sized array accessors
 
-The ~data(n)~ component follows a pattern similar to allocatable arrays. The getter needs a nonempty array to take its address. I do rather like the name that results from calling the component ~data~.
+As with the allocatable arrays, the getter can only take the address of
+the first element of ~data~ if ~n~ is positive.
 
 #+begin_src f90
 function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
@@ -26338,9 +26338,8 @@ print(v2.n)  # 10
 
 ** Putting it together
 
-I managed to make this unnecessarily confusing by using ~mod~ for
-three different modules. Each of the files above gives us an extension
-of its own.
+I have reused the name ~mod~ three times.
+Here are the three extensions side by side.
 
 #+begin_src python
 import numpy as np
@@ -27785,14 +27784,14 @@ additional paper by Henkelman and Jónsson on estimating the tangent to the band
 CLOSED: [2026-12-13 Sun 17:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: plots-in-the-hub
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Changing the typeface in one NEB plot should cost me a new figure. Here is how I keep the calculation, the plot and the Sphinx build separate.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_DATE: 2026-12-13
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png")
 :END:
 #+begin_quote
-A slightly roundabout consequence of wanting rather a lot of figures
-in the documentation for my codes.
+How often should I have to run an NEB calculation to change the font in a plot?
 #+end_quote
 
 ** Background
@@ -27802,65 +27801,52 @@ I have a problem with the documentation for ~chemparseplot~
 In order to convince anyone to use it I need to show them a plot.
 Having shown them a plot, I would like to show them another one :)
 
-Consider for example the following, from my
-[[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
+Take the following plot from my [[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
 [cite:@goswamiTwodimensionalRMSDProjections2026].
-I am particularly partial to these two-dimensional projections of nudged elastic
-band (NEB) calculations, as anyone who has had the misfortune of sitting through
-one of my talks on the subject will attest.
+We have twenty images along a nudged elastic band (NEB).
 
-#+begin_export html
-<figure class="plot">
-<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png" width="1352" height="1300" style="width:100%;height:auto" alt="The path for ethylene and nitrous oxide curves across the energy contours. An inset separates image 12 from the ORCA reference. Their structures are shown below."></a>
-<figcaption>The cycloaddition of ethylene and nitrous oxide. Click on the figure for the PDF.</figcaption>
-</figure>
-#+end_export
+#+caption: The cycloaddition of ethylene and nitrous oxide. The inset shows image 12 and the saddle point located with ORCA.
+#+attr_html: :class paired-plot :alt RMSD from the product against RMSD from the reactant. The path crosses a ridge in the middle, with the two estimates of the saddle almost coincident.
+[[file:images/neb-rmsd/cycloaddition-web.webp]]
 
-The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
-Incidentally this is a fairly good reason to keep the structures at
-the bottom of the plot. The two distances to the end points do not
-uniquely specify a structure.
-I get 0.0140 Angstrom if I superpose the two structures directly.
-I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates
-from the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
-For those of you rather more interested in the NEB than in where
-I put the PNGs, I've collected the [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] in
-OokCite. One can get the lot as a BibTeX file.
+The star and the diamond are 0.0094 Angstrom apart /in the projection/.
+Superpose the two structures shown below the plot and I get 0.0140 Angstrom.
+I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates from
+[[https://rgoswami.me/posts/neb-visualizations/][Visual diagnostics for NEB paths]].
+The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] are also available as a BibTeX file.
 
-For the very same calculation, I can put the progress along the
-path on one axis, the deviation on the other and use the height
-for the energy.
+Put the reactant at the origin and rotate the axes through 45 degrees.
+We now have progress and orthogonal deviation.
+We can use height for energy in the right hand panel.
 
-#+begin_export html
-<figure class="plot">
-<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height-web.png" width="1450" height="1077" loading="lazy" style="width:100%;height:auto" alt="An elevated view of the fitted energy surface with the band drawn at its calculated energies. The structures under the plot follow the path."></a>
-<figcaption>The same 20 images. The surface uses 580 evaluations from 29 bands.</figcaption>
-</figure>
-#+end_export
+#+caption: The same 20 images, with the energy plotted vertically on the right. The fit uses 580 evaluations from 29 bands.
+#+attr_html: :class paired-plot :alt On the left the band crosses a ridge in the progress and deviation plane. On the right the same band climbs to the barrier and drops towards the product.
+[[file:images/neb-rmsd/cycloaddition-height-web.webp]]
 
-At this point it would be nice to be able to turn the thing around.
-[[https://rgpycrumbs.rgoswami.me/cycloaddition.html][One can do that too]]. Try selecting image 12. The line goes through
-the calculated energies. The surface is a fit to /all/ the bands,
-and I've left the extrapolation in. The contours of relative
-variance give one some idea of where to be suspicious of the fit.
+Try selecting image 12 in the [[https://rgpycrumbs.rgoswami.me/cycloaddition.html][interactive version]].
+The line passes through the calculated energies.
+The surface is fitted to /all/ the bands and extends beyond the points
+we sampled.
+The [[https://rgoswami.me/posts/neb-rmsd-paths/#what-goes-into-the-contours][contours of relative variance]] help us see how much of the fit we have
+constrained with those calculations.
 
-So much for the one plot.
+For print I want PDFs of [[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf][the first plot]] and
+[[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf][the second]].
+That makes five files for one calculation, before we get to the dark versions.
 
 ** Where do these live?
 
-I write the documentation in Org mode, export to reStructuredText
-and build the site with Sphinx. I would be rather annoyed if fixing
-a typo in the documentation required me to rerun an NEB calculation.
-For that matter, I would be equally annoyed if changing the font
-in a plot required me to rerun the calculation.
+I write the documentation in Org mode, export to reStructuredText and build
+the site with Sphinx.
+When I correct a typo I want to run Sphinx.
+When I change a font I need to run the plotting script as well.
+In neither case do I need another energy evaluation.
 
-Somewhere along the way, while working on
-[[https://github.com/d-SEAMS/seams-core][d-SEAMS]], it occurred to me that the rendered images could live
-in a /dataset/ on the Hugging Face Hub. The
-[[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]] live there. I'm rather pleased with this.
-I did briefly wonder if I was the first person to think of doing
-this. The Hub's own
-[[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] date back to 2022, which rather settles that.
+I started keeping the rendered figures in a /dataset/ on the Hub while working
+on [[https://github.com/d-SEAMS/seams-core][d-SEAMS]].
+Here are the [[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]].
+I did wonder whether I was the first person to try this.
+The Hub's own [[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] go back to 2022.
 
 The bit I like is what this does to the diff.
 Here is an abridged version of [[https://github.com/HaoZeke/rgpycrumbs/blob/v1.16.0/docs/figures.pin][docs/figures.pin]]
@@ -27929,8 +27915,7 @@ The file ~manifest.json~ has the checksums for this particular run.
 I pick the ones I want in the manual and put their sums in
 ~figures.pin~.
 
-I find it mildly amusing that after all this, as far as the
-documentation is concerned, I am back to
+And here is the whole of the instruction I have to give Sphinx.
 
 #+begin_src rst
 .. figure:: /_figures/methods/cycloaddition-web.png
