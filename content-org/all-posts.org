@@ -22117,112 +22117,91 @@ Cryptomator is an easy way to have dynamically sized encrypted data.
 CLOSED: [2025-08-06 Wed 16:27]
 :PROPERTIES:
 :EXPORT_FILE_NAME: dvc-onedrive
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I use a WebDAV remote to put DVC objects on OneDrive. A record layer error had me looking at the certificate before I checked which end spoke TLS.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
 #+begin_quote
-Usage notes for data storage within university constraints.
+My ~dvc push~ failed before it got as far as OneDrive.
 #+end_quote
-** Background
-The University of Iceland has an "unlimited" OneDrive setup for staff / graduate
-students. This is generally not very helpful, but in conjunction with ~rclone~
-[fn:: Also discussed in [[https://rgoswami.me/posts/managing-cloud-based-calibre/][this post on managing cloud based calibre libraries]]] and
-~dvc~ can be made to be of more use.
-** Baseline
-Like most of my newer projects, ~pixi~ is used to manage the tooling required,
-along with ~git-subrepo~ for handling local changes to projects.
+** Where the data goes
+The University of Iceland provided staff and graduate students with
+OneDrive storage. I had [[https://rclone.org/onedrive/][OneDrive configured in rclone]]
+as ~HIOneDrive~ [fn:: I also use ~rclone~ for [[https://rgoswami.me/posts/managing-cloud-based-calibre/][my Calibre library]].].
+For a simulation, say, I'd like to be able to check out the inputs
+for a particular run without having to keep all the runs in sync.
+
+I let DVC decide which objects to transfer. It talks WebDAV to ~rclone~
+on my machine. Only ~rclone~ has to know how to talk to OneDrive. The
+directory ~.dvcstore~ on OneDrive consequently looks like a DVC cache.
+I need the corresponding Git checkout to make sense of it.
 
 #+begin_src bash
-pixi add dvc rclone
+pixi add dvc dvc-webdav rclone
+pixi shell
 #+end_src
-
-As before, we will assume ~gnome-keyring~ is present, and then since ~rclone~
-[[https://rclone.org/docs/#configuration-encryption][supports secrets]] stored in password managers we have[fn:: Remember that any unique set of key value pairs can be used, see ~man secret-tool~ for details]:
-#+begin_src bash
-secret-tool store --label="dvc" service "rclone" project "gprd_dimer"
-#+end_src
-
-Which can then simply be set to ~RCLONE_PASSWORD_COMMAND~ and used directly:
-#+begin_src bash
-export RCLONE_PASSWORD_COMMAND='secret-tool lookup service "rclone" project "gprd_dimer"'
-rclone config --ask-password=false
-#+end_src
-
-We don't want duplication. So there has to be a question of if we want to use
-the artifact uploaded directly to an S3 instance or if we want to use local and
-let DVC handle putting it on a bucket if need be.
-
-Rather than use the local NAS approach of letting DVC take an absolute path to
-an ~rclone mount~ point, it is a bit nicer to use a loopback ~rclone serve~
-WebDAV instance instead.
-
-#+begin_src bash
-pixi add dvc-webdav
-# In one terminal (plain HTTP on loopback only)
-rclone serve webdav HIOneDrive:/.dvcstore --vfs-cache-mode full --addr 127.0.0.1:9677
-# In another (use webdav:// for plain HTTP over loopback, or webdavs:// with TLS below)
-dvc remote add -d hionedrive webdavs://127.0.0.1:9677
-#+end_src
-
-Where we assume that ~rclone~ is configured as per the [[https://rclone.org/onedrive/][OneDrive instructions]].
-Since there are no sensitive details in any of the above commands, it is alright
-to have DVC store this configuration and track it with ~git~.
 
 ** Handling SSL errors
+This is the error I got with a ~webdavs://~ remote.
 
-Because ~webdavs://~ expects TLS whereas ~rclone serve webdav~ speaks plain HTTP
-unless given a certificate, even with ~ssl_verify false~ DVC throws an SSL
-record layer error if the server isn't speaking TLS (alternatively, on loopback
-~127.0.0.1~ you can switch the remote URL to plain ~webdav://127.0.0.1:9677~).
-
-#+begin_src bash
-dvc remote modify hionedrive ssl_verify false
-dvc push
-Collecting                                                                                                                                                            |0.00 [00:00,    ?entry/s]
-Pushing
+#+begin_example
 ERROR: unexpected error - [SSL] record layer failure (_ssl.c:1000): [SSL] record layer failure (_ssl.c:1000)
-#+end_src
+#+end_example
 
-To keep ~webdavs://~, generate a local self-signed key pair (kept out of ~git~):
+I had started ~rclone serve webdav~ without a certificate. It was
+listening for plain HTTP. DVC was trying to start a TLS connection.
+There wasn't a certificate to verify at this point.
+
+** The two ends of the connection
+I keep the files for the [[https://rclone.org/commands/rclone_serve_webdav/][WebDAV server]] outside the checkout. The
+following is for a fresh directory on my own machine. The address in
+the certificate has to match the one DVC uses. The last command asks
+for a password for a local WebDAV user called ~dvc~. Use a separate
+password for this, distinct from the university account.
 
 #+begin_src bash
-openssl ecparam -out ec_key.pem -name prime256v1 -genkey
-openssl req -new -key ec_key.pem -x509 -nodes -days 365 -out cert.pem \
-  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+umask 077
+dav="$HOME/.config/dvc-loopback"
+mkdir -p "$dav"
+openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+  -nodes -days 365 -subj "/CN=localhost" \
+  -addext "subjectAltName=IP:127.0.0.1" \
+  -keyout "$dav/key.pem" -out "$dav/cert.pem"
+htpasswd -cB "$dav/users" dvc
 #+end_src
 
-This can now be used to serve the WebDAV instance on loopback:
+The ~-c~ in [[https://httpd.apache.org/docs/2.4/programs/htpasswd.html][htpasswd]] creates the file. Leave it out when updating
+a password in an existing file. With that out of the way I can run
+the server in this terminal.
 
 #+begin_src bash
 rclone serve webdav HIOneDrive:/.dvcstore --vfs-cache-mode full \
-  --addr 127.0.0.1:9677 --cert cert.pem --key ec_key.pem
+  --addr 127.0.0.1:9677 --cert "$dav/cert.pem" --key "$dav/key.pem" \
+  --htpasswd "$dav/users"
 #+end_src
 
-Ensure the DVC remote points at the same loopback address (updating it if you
-previously set another URL):
+In a second terminal, in the same project, I tell [[https://dvc.org/doc/user-guide/data-management/remote-storage/webdav][DVC]] which
+certificate to trust and have it prompt for the WebDAV password.
+The address and the path to the certificate are particular to my
+machine, so I use ~--local~ throughout.
 
 #+begin_src bash
-dvc remote modify hionedrive url webdavs://127.0.0.1:9677
-#+end_src
-
-Only ever set ~ssl_verify false~ against loopback (~127.0.0.1~), never over a
-network (better yet, pin the local certificate directly with ~dvc remote modify
---local hionedrive ssl_verify "$(pwd)/cert.pem"~). With ~ssl_verify false~ on
-loopback, browsers will (correctly) raise ~net::ERR_CERT_AUTHORITY_INVALID~
-warnings [fn:: However, this post isn't about using LetsEncrypt or ~certbot~ to get a proper certificate, nor is it relevant],
-while DVC will accept the local connection:
-
-#+begin_src bash
+pixi shell
+dvc remote add --local -d hionedrive webdavs://127.0.0.1:9677
+dvc remote modify --local hionedrive user dvc
+dvc remote modify --local hionedrive ask_password true
+dvc remote modify --local hionedrive ssl_verify "$HOME/.config/dvc-loopback/cert.pem"
 dvc push
-Collecting                                                          |0.00 [00:00,    ?entry/s]
-Pushing
-196 files pushed
 #+end_src
 
-** Other ~dvc~ idiosyncrasies
-- Ignore folders in the ~.gitignore~, else ~dvc~ may complain that the relevant ~.dvc~ is ignored by ~git~
-  + i.e. to ignore ~best_trial_8/~ don't ignore ~best_trial*~ but use ~best_trial*/~
+The first successful push for that project reported ~196 files pushed~.
+
+** A small point about ~.gitignore~
+For a directory called ~best_trial_8/~, ~best_trial*~ also ignores
+~best_trial_8.dvc~. A trailing slash makes all the difference here.
+I use ~best_trial*/~ so I can still commit the file which tells DVC
+what to fetch.
 ** Conclusions
 This isn't necessarily the most reliable setup as written, given that the
 University reclaims access pretty aggressively, however when coupled with the
