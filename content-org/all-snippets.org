@@ -1731,15 +1731,18 @@ meson setup b2dir --native-file nativeFiles/mold.ini --native-file nativeFiles/c
 #+end_src
 Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
 single binary extension, [[https://github.com/mozilla/sccache][sccache]].
-** DONE ~act~ locally for ~sccache~ :cmdline:build:ci:github:
+** DONE Skipping sccache under ~act~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: act-local-caching
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: When testing a workflow locally with act, skip both the sccache installation and the step that tells CMake and Cargo to use it.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Cache helpers like [[https://github.com/mozilla/sccache][sccache]] tend to break local ~act~ usage, necessitating:
+Skip the [[https://github.com/mozilla/sccache][sccache]] setup step and Cargo will still try to run
+~sccache~. The second step sets ~RUSTC_WRAPPER~ and the two CMake
+launchers. Both steps need the [[https://nektosact.com/usage/][same condition]] when running under ~act~.
 #+begin_src diff
       - name: Setup sccache
 +        if: ${{ !env.ACT }}
@@ -2258,74 +2261,125 @@ Which can be applied to a package outside the ~conda-forge~ ecosystem via:
 #+begin_src bash
 conda smithy rerender
 #+end_src
-** DONE ~julia~ and the ~conda~ libraries :julia:packaging:conda:
+** DONE Julia, OpenLibm and the executable stack :julia:packaging:conda:
 CLOSED: [2026-02-17 Tue 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: julia-conda-libopenlibm
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Diagnosing a Julia startup failure on glibc 2.41 by checking which copy of libopenlibm the pixi environment actually loads.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Conda/pixi environments with older ~julia~ or ~libopenlibm4~ builds fail during ~Pkg.instantiate()~, ~Pkg.add()~, or startup on systems with ~glibc >= 2.41~:
+Before looking at the packages in ~Pkg.instantiate()~, have a look
+at the path in the error.
 #+begin_src bash
 ERROR: Unable to load dependent library /path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so
 Message:/path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so: cannot enable executable stack as shared object requires: Invalid argument
 #+end_src
 
-~glibc >= 2.41~ refuses to ~dlopen~ shared objects that request an executable stack (~PT_GNU_STACK~), tracked in [[https://github.com/JuliaLang/julia/issues/57250][JuliaLang/julia#57250]].
-Upgrading to Julia 1.10.9+ / 1.11.4+ (with rebuilt ~openlibm~) fixes it at the source; otherwise clear the flag in each affected environment with ~execstack~ or ~patchelf~:
+This process is loading the copy of ~libopenlibm~ in the ~docs~
+environment. Updating Julia in the default environment would leave it
+where it was.
+
+With glibc 2.41, loading a shared object which asks for an executable
+stack can fail at ~dlopen~. See [[https://github.com/JuliaLang/julia/issues/57250][JuliaLang/julia#57250]]. To inspect the
+stack permissions on the library in the message I use
+
 #+begin_src bash
-# needs to be run for each affected env
-execstack -c ./.pixi/envs/default/lib/julia/libopenlibm.so
-execstack -c ./.pixi/envs/docs/lib/julia/libopenlibm.so
-# alternative when execstack is not installed
-patchelf --clear-execstack ./.pixi/envs/docs/lib/julia/libopenlibm.so
+readelf -W -l .pixi/envs/docs/lib/julia/libopenlibm.so | grep GNU_STACK
 #+end_src
-** DONE PyTorch woes across ~conda~ and ~pip~ :pytorch:packaging:conda:
+
+The extra ~E~ in ~RWE~ is the clue here. I prefer to update the
+affected environment to a build of OpenLibm which no longer requests
+it, then check the same file and start Julia in that environment.
+A change made by hand to the installed library disappears on a fresh
+install.
+** DONE Which PyTorch headers did the compiler find? :pytorch:packaging:conda:
 CLOSED: [2026-02-17 Tue 23:11]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-conda-pip
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Mixing conda headers with a pip wheel in one pixi environment can break C++ builds; removing the duplicate include tree works around it.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Check which PyTorch headers a C++ extension uses when a conda installation and a Python wheel share a pixi environment.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-When a ~pixi~ environment mixes conda ~libtorch~ or ~pytorch~ headers with a ~pip~ ~torch~ wheel, duplicate ~torch~ include trees can break C++ extension builds.
-As a local workaround for that mixed setup:
+Which copy of ~torch/extension.h~ did the compiler pick up? When a
+~pip~ wheel and the conda headers are both on the include path,
+~import torch~ only answers half the question.
+
+From the environment in which I build the extension I can ask
+[[https://docs.pytorch.org/docs/main/utils/cpp_extension.html][PyTorch for its include directories]].
+
 #+begin_src bash
-rm -rf ".pixi/envs/${ENVNAME:?set ENVNAME}/include/torch/csrc/api/include/"
+python - <<'PY'
+import torch
+from torch.utils.cpp_extension import include_paths
+
+print(torch.__file__)
+print(*include_paths(), sep="\n")
+PY
 #+end_src
-Re-running ~pixi install~ or reinstalling the environment will restore that directory, and pure conda CMake builds using ~TorchConfig.cmake~ still expect it to exist (see [[https://github.com/conda-forge/pytorch-cpu-feedstock/pull/474][pytorch-cpu-feedstock#474]]).
-** DONE Double-checked locking for SLURM container tasks :hpc:ci:slurm:containers:
+
+Compare these paths, in order, with the ~-I~ options in the compiler
+invocation. If the conda headers come first and the build links
+against the wheel, use a separate environment with a single provider
+of the headers and libraries. Reconfigure the build there. CMake can
+otherwise carry the old paths over in its cache.
+
+Deleting the offending directory in ~.pixi~ also removes headers
+which a conda build using ~TorchConfig.cmake~ expects to find.
+** DONE Double-checked locking for Slurm container tasks :hpc:ci:slurm:containers:
 CLOSED: [2026-02-27 Fri 11:40]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: slurm-double-checked-locking
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Combining flock with a per-step marker under SLURM_TMPDIR lets parallel ranks run ldconfig once without colliding on /etc/ld.so.cache.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Run ldconfig once per shared cache in a Slurm step. A lock keeps the ranks apart and a marker records which update succeeded.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-When a SLURM job launches N tasks from the same container image, every rank runs the entrypoint in parallel. Commands like ~ldconfig~ [fn:: Needed for a [[https://github.com/metatensor/metatrain/pull/1056][CSCS workaround on metatrain]]] that write to shared paths (~/etc/ld.so.cache~) collide: multiple tasks try to write the same file simultaneously, the losers get a corrupt or truncated cache, and the job step crashes.
+On [[https://github.com/metatensor/metatrain/pull/1056][one of the CSCS jobs for metatrain]] we needed to run ~ldconfig~
+in the container entrypoint. With 128 tasks that can give us 128
+writers for ~/etc/ld.so.cache~.
 
-One slightly naive fix involves serialization with ~flock~:
+We could put a [[https://man7.org/linux/man-pages/man1/flock.1.html][lock]] around the command. Suppose the site provides a
+fresh, private ~SLURM_TMPDIR~ for the job on each node.
 #+begin_src yaml
-- flock "${SLURM_TMPDIR:-/tmp}/ldconfig.$(id -u).lock" -c "ldconfig || true"
+- flock "${SLURM_TMPDIR:?}/ldconfig.lock" ldconfig
 #+end_src
 
-This stops the crash, but now every rank queues up and runs ~ldconfig~ in sequence. On a 128-task job, that would add up.
+We still run ~ldconfig~ 128 times, once for each rank.
 
-I just needed two things: mutual exclusion (no concurrent writes) and execute-once (only the first rank does the work). ~flock~ alone gives the first; a per-job/step marker file scoped to the current user (under ~${SLURM_TMPDIR:-/tmp}~ so shared ~/tmp~ nodes never collide across users or steps) gives the second, with an outer check so already-initialized ranks skip the lock completely:
+The useful question to ask after acquiring the lock is whether the
+rank we were waiting for has already updated the cache. The CI
+workaround allowed ~ldconfig~ to fail. Here I want to distinguish an
+attempt from a successful update.
 #+begin_src yaml
 - |
-  base="${SLURM_TMPDIR:-/tmp}"
-  scope="$(id -u)_${SLURM_JOB_ID:-${CI_JOB_ID:-local}}_${SLURM_STEP_ID:-0}"
-  marker="${base}/ld_${scope}.done"
-  lock="${base}/ld_${scope}.lock"
-  test -f "$marker" || flock "$lock" -c "test -f '$marker' || { ldconfig || true; touch '$marker'; }"
+  base="${SLURM_TMPDIR:?need a private job directory}"
+  scope="${SLURM_JOB_ID:?}.${SLURM_STEP_ID:?}"
+  marker="$base/ld.$scope.done"
+  if [ ! -f "$marker" ]; then
+      (
+          flock 9 || exit 1
+          if [ ! -f "$marker" ]; then
+              ldconfig && touch "$marker"
+          fi
+      ) 9>"$base/ld.$scope.lock" || exit 1
+  fi
 #+end_src
 
-The first task acquires the lock, runs ~ldconfig~, and writes the marker. Every subsequent task either short-circuits on the outer ~test -f "$marker"~ or checks the marker once inside the lock and exits immediately. Two layers because each solves a different problem: ~flock~ prevents the race, the marker prevents redundant work.
+The outer test saves us taking the lock. The inner one is essential.
+Two ranks can both find the marker missing before either has opened
+the lock file. If ~ldconfig~ fails, the rank exits with an error and
+there is no marker to mislead the second rank.
+
+The [[https://slurm.schedmd.com/srun.html][job and step numbers]] tell us when to start afresh. Where we put the
+files determines who can see them. A lock on a cluster-wide filesystem
+and a cache local to each node would let the first node do the work
+for the entire cluster. Only that node would get an updated cache.
+The ranks sharing the lock and marker have to be precisely the ones
+sharing the cache.
 ** DONE Standalone TikZ to PNG with ~tectonic~ and ~pixi~ :tex:pixi:build:
 CLOSED: [2026-02-24 Mon 12:00]
 :PROPERTIES:
@@ -2369,38 +2423,59 @@ texbuild = {features = ["texbuild"]}
 #+end_src
 
 Then ~pixi run -e texbuild tikz-figs~ rebuilds everything. Override the resolution with ~DPI=600 pixi run -e texbuild tikz-figs~ for print quality. The same figures can live as ~#+begin_export latex~ blocks in the ~orgmode~ paper source for native export, with the standalone PNGs serving as quick-reference copies or targets for non-TeX workflows.
-** DONE Deterministic PyTorch regression tests :pytorch:testing:python:
+** DONE Repeating a training run in PyTorch :pytorch:testing:python:
 CLOSED: [2026-03-11 Wed 12:00]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-deterministic-regression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: One thread per test and no DataLoader workers stop index_add_ and RNG drift on one machine, so tolerances only cover hardware differences.
+:EXPORT_DESCRIPTION: How we checked a training regression in metatrain, from the CPU thread count and data loader to the tolerance on the predicted energy.
+:EXPORT_HUGO_LASTMOD: 2026-12-26
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-PyTorch has a surprising amount of non-determinism baked into operations that look like they should be exact. ~index_add_~ in particular accumulates floating-point values across threads, and the summation order changes between runs depending on how the OS schedules those threads. The result: regression tests that pass locally, fail in CI, pass again on retry, and generally make everyone question their sanity.
+Suppose I get the same bad answer twice. I can at least start looking
+for the commit which changed it. What does one do with a test which
+passes on the second run?
 
-The fix requires clamping the thread count before each test:
+In the [[https://github.com/metatensor/metatrain/pull/1070][PHACE tests in metatrain]] we have two rather different comparisons
+to make. First we repeat a training run on the same machine. A sum in
+~index_add_~ need only change order for the last few bits to differ.
+The next optimisation step gets to use that slightly different number.
+
+We can factor the change to the CPU thread count out into a fixture.
 #+begin_src python
+import pytest
+import torch
+
+
 @pytest.fixture(autouse=True)
-def deterministic_threads():
-    n_threads = torch.get_num_threads()
+def one_cpu_thread():
+    previous = torch.get_num_threads()
     torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(n_threads)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(previous)
 #+end_src
 
-~torch.set_num_threads(1)~ forces single-threaded accumulation, so ~index_add_~ (and friends) always sum in the same order. The fixture restores the original thread count afterward to avoid poisoning other tests.
+This controls [[https://docs.pytorch.org/docs/stable/generated/torch.set_num_threads.html][parallelism within a CPU operation]]. Set the count before
+running any of the model code. With ~num_workers=0~ the data loader
+also runs in the test process. We still need to fix the random seeds
+and check the order in which we visit the training data. There are
+[[https://docs.pytorch.org/docs/stable/notes/randomness.html][separate considerations for CUDA]].
 
-~DataLoader~ has a separate source of divergence: when ~num_workers > 0~, each worker subprocess gets its own RNG state. Even with a fixed seed in the main process, the workers can diverge across runs. Setting ~num_workers=0~ eliminates the issue by doing all loading in the main process.
-
-With both of these in place, results become deterministic on a given machine. But "given machine" is doing a lot of work in that sentence. Training amplifies cross-hardware float differences (different SIMD paths, math libraries) through backprop and optimizer steps, so CI runners can diverge from local machines by up to ~0.02 absolute. The tolerances end up reflecting that:
+Then we compare the energy with a saved value. For this particular
+test the difference between the CI runner and the local machine could
+be as large as 0.02 in absolute value. Here is the comparison for
+~mtt::U0~.
 #+begin_src python
 torch.testing.assert_close(result, expected, rtol=5e-3, atol=0.05)
 #+end_src
 
-Still a large improvement over the pre-thread-pinning situation, where non-deterministic accumulation on a single machine forced even wider tolerances and made regression tests effectively meaningless. The remaining gap comes from legitimate hardware differences, not from run-to-run randomness.
-
-See [[https://github.com/metatensor/metatrain/pull/1070][metatensor/metatrain#1070]] for the full changeset.
+For a reference value of 2 the [[https://docs.pytorch.org/docs/stable/testing.html][permitted absolute difference]] is
+~0.05 + 0.005 * 2~, or 0.06. For a reference value of zero it is
+still 0.05. This is worth working out once for the quantity being
+tested. I'd be rather unhappy with the same test for a barrier of 0.01
+in the same units.
 ** DONE Togglable inline review comments in ~orgmode~ LaTeX export :orgmode:tex:workflow:
 CLOSED: [2026-03-27 Thu 17:30]
 :PROPERTIES:
