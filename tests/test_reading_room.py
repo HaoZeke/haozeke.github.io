@@ -47,6 +47,47 @@ def pages():
 
 
 class ReadingRoom(unittest.TestCase):
+    def test_listed_copy_requires_its_own_publication_page(self):
+        items = pages()
+        data = items["read/" + FIRST]
+        data["state"] = "listed"
+        data["paper"]["source"] = {
+            "authors": "https://research.rgoswami.me/reading/" + FIRST,
+            "contact": "https://research.rgoswami.me/contact/",
+        }
+        parser = Page()
+        parser.feed('<script id="data" type="application/json">' + json.dumps(data) + "</script>")
+        parser.close()
+        self.assertEqual(parser.metadata("read/" + FIRST), data)
+        for path in ("", "shelf/rohit-goswami", "read/" + SECOND, "share/" + FIRST):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                parser.metadata(path)
+        self.assertEqual(catalog(items.__getitem__), catalog(pages().__getitem__))
+        data["paper"]["authors"] = [NAMESAKE]
+        with self.assertRaises(ValueError):
+            catalog(items.__getitem__)
+
+    def test_rejects_other_collections_and_invitations_even_for_the_same_paper(self):
+        items = pages()
+        data = items["read/" + FIRST]
+        target = "https://research.rgoswami.me/reading/" + FIRST
+        data["state"] = "listed"
+        for source in (
+            None, {}, target,
+            {"authors": "https://femtolab.science/reading/" + FIRST},
+            {"authors": "https://research.rgoswami.me/reading/" + SECOND},
+            {"authors": target + "?query=1"}, {"authors": target + "#part"},
+            {"authors": target, "contact": "https://example.com/contact/"},
+        ):
+            data["paper"]["source"] = source
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                catalog(items.__getitem__)
+        data["paper"]["source"] = {"authors": target}
+        for state in ("closed", "personal", "share", "away"):
+            data["state"] = state
+            with self.subTest(state=state), self.assertRaises(ValueError):
+                catalog(items.__getitem__)
+
     def test_one_public_copy_per_doi_including_a_late_coauthor(self):
         items = pages()
         provenance = {
