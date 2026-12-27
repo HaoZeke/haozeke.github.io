@@ -853,20 +853,18 @@ REMARKABLE_IP=$(pass REMARKABLE_IP) reStream -p
 
 [fn:alldots] All my dotfiles [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][are here]]
 [fn:notoltec] Unfortunately, ~toltec~ doesn't support OS versions 3.x and up... [[https://github.com/toltec-dev/toltec/discussions/673][yet]]
-** DONE Dual-boot Bitlocker Drives :config:archlinux:encryption:dualboot:windows:
+** DONE Dual-boot BitLocker drives :config:archlinux:encryption:dualboot:windows:
 CLOSED: [2024-07-28 Sun 14:33]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: db-btl-drives
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Where cryptsetup fails on partially encrypted BitLocker drives, dislocker prompts for the key so ntfs-3g can mount the decrypted volume read-only.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: cryptsetup 2.7.3 reported a partially decrypted BitLocker volume on my dual-boot machine. These are my notes on mounting the Windows filesystem read-only.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-~cryptsetup~ has partial support for ~bitlocker~ encrypted drives, but
-~dislocker~ works better with dual-booted machines.
-
-Crucially ~cryptsetup~
-doesn't work with partially encrypted drives.
+I needed a file on the Windows partition of my dual-boot machine. The
+useful bit of the error from ~cryptsetup~ was /partially decrypted/. This
+was the version and the partition I had at the time.
 
 #+begin_src bash
 cryptsetup --version
@@ -875,53 +873,49 @@ sudo cryptsetup --type bitlk open /dev/nvme0n1p3 windows
 # Activation of partially decrypted BITLK device is not supported.
 #+end_src
 
-Usage of ~dislocker~ is rather straightforward[fn:1].
-Default to read-only (~-r~ and ~-o loop,ro~) unless Windows Fast Startup / hibernation is disabled -- mounting a hibernated NTFS partition read-write risks corrupting the filesystem.
-Pass ~-p~ (recovery password) or ~-u~ (user password) with no argument so ~dislocker~ prompts interactively instead of leaking secrets into shell history.
+I used ~dislocker~ and mounted the NTFS filesystem inside it. Both mounts
+are read-only. The second one needs the file provided by the first.
+
+Check the volume against the device list on your own machine. The example
+uses the partition above. With no value after ~-p~, ~dislocker~ asks for
+the recovery password at the prompt.
 
 #+begin_src bash
 sudo mkdir -p /media/{bitlocker,Windows}
-# Find the BitLocker partition (verify if you have more than one)
-BTLDRIVE=$(sudo blkid -t TYPE=BitLocker -o device | head -n 1)
-# Use -p for interactive recovery-key prompt (or -u for user password); drop -r and ro only if Windows was fully shut down
-sudo dislocker -r -v -V "$BTLDRIVE" -p -- /media/bitlocker
-# Type might also be exfat depending on the configuration
+sudo blkid -t TYPE=BitLocker -o device
+BTLDRIVE=/dev/nvme0n1p3  # replace with your Windows partition
+sudo dislocker -r -V "$BTLDRIVE" -p -- /media/bitlocker
 sudo mount -t ntfs-3g -o loop,ro /media/bitlocker/dislocker-file /media/Windows/
 #+end_src
 
-Cleanup is equally straightforward: unmount the inner filesystem before the outer FUSE mount.
+I unmount them in reverse order so NTFS is finished with ~dislocker-file~ first.
 
 #+begin_src bash
 sudo umount /media/Windows && sudo umount /media/bitlocker
 #+end_src
 
 [fn:1] From this [[https://www.baeldung.com/linux/bitlocker-encrypted-device][reference article]] and the Kali Linux [[https://www.kali.org/tools/dislocker/][page]].
-** DONE Sharing Bluetooth Keys :dualboot:config:windows:
+** DONE Pairing a Bluetooth mouse on a dual-boot machine :dualboot:config:windows:
 CLOSED: [2024-07-28 Sun 14:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: share-db-bluetooth-keys
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Avoiding re-pairing between Windows and Linux by exporting keys from the Windows registry hive with regipy into /var/lib/bluetooth
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Bluetooth mouse paired in Windows can stop reconnecting in Linux. On a mouse with several slots we can keep one pairing for each system.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Re-pairing bluetooth devices in Windows and Linux is annoying. [fn:1]
-The ArchWiki article on [[https://wiki.archlinux.org/title/Bluetooth_mouse][bluetooth mouse management]] links to a [[https://gist.github.com/5shekel/8b4998a69903438a6aac2f01a44463d3][helpful gist]] (which requires ~regipy~).
-Combined with the BitLocker [[Dual-boot Bitlocker Drives][setup described earlier]], back up ~/var/lib/bluetooth~, inspect both the downloaded script and its generated ~./bluetooth~ output before copying anything as root, and keep ownership/permissions tight (~root:root~, ~0700~ dirs, ~0600~ key files):
-#+begin_src bash
-wget "https://gist.githubusercontent.com/5shekel/8b4998a69903438a6aac2f01a44463d3/raw/622a55c3a5bc1929369047c831a3f10e6988a195/export-ble-infos.py"
-# Inspect export-ble-infos.py; if it fails on CSRK, comment out:
-# config['LocalSignatureKey']['Key'] = read_reg('CSRK', 'hex16')
-python export-ble-infos.py -s "/media/Windows/Windows/System32/config/SYSTEM"
-sudo cp -a /var/lib/bluetooth "/var/lib/bluetooth.bak.$(date +%F)"
-sudo cp -r ./bluetooth/. /var/lib/bluetooth/
-sudo chown -R root:root /var/lib/bluetooth
-sudo find /var/lib/bluetooth -type d -exec chmod 0700 {} +
-sudo find /var/lib/bluetooth -type f -exec chmod 0600 {} +
-sudo systemctl restart bluetooth.service
-rm -rf ./bluetooth
-#+end_src
-[fn:1] Often pairing devices is easier in Windows anyway
+What I found tedious about dual booting was having to pair my
+Bluetooth devices again.
+
+On a mouse with a selector for several computers, we can give Windows one
+slot and Linux another. Pick the slot before pairing in
+[[https://support.microsoft.com/en-us/windows/hardware/bluetooth/pair-a-bluetooth-device-in-windows][Windows]] or
+[[https://help.gnome.org/gnome-help/bluetooth-connect-device.html][GNOME]]. Changing slots on the mouse then takes care of the
+switch after a reboot.
+
+For a single-slot device the pairing may need to be repeated. I have
+withdrawn the registry export from this note. It copied pairing secrets
+and could overwrite the settings for every other device on the machine.
 ** DONE Extending ~sway~ monitors :sway:config:wayland:archlinux:
 CLOSED: [2024-08-13 Tue 07:25]
 :PROPERTIES:

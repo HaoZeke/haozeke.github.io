@@ -22293,28 +22293,23 @@ The easiest
 CLOSED: [2025-05-11 Sun 17:44]
 :PROPERTIES:
 :EXPORT_FILE_NAME: remote-access-cvpn
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Podman setup for connecting to a cluster over SSH and editing files through an SFTP mount with rclone.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Remote usage")
 :END:
 #+begin_quote
-Using containers to SSH into intranet machines without routing all traffic through a VPN
+Two networks, two VPNs and one laptop.
 #+end_quote
 ** Background
-Most academic or corporate networks gate access to internal resources (like
-clusters or services) via their local intranet, requiring a VPN connection
-(e.g., using Cisco AnyConnect, FortiGate). Connecting to such a VPN on a
-personal machine typically routes all your internet traffic through that VPN.
-This is useful for certain tasks like accessing paywalled journal articles via
-university subscriptions, but it becomes problematic when:
-- You only want some of your traffic to go through the VPN.
-- You need to connect to multiple distinct services, each behind its own
-  separate VPN. Managing these simultaneously or switching between them on a
-  host system is often cumbersome or impossible.
+Suppose I want an SSH connection to a cluster and a few files open in
+Emacs. With a full-tunnel VPN, even my browser takes the university
+route. That comes in handy for journal access. What happens when the
+other cluster I need belongs to a different university?
 
-These considerations affect interactive SSH sessions and complicate using tools
-for remote file management or other services that need to operate through these
-VPNs.
+These are my notes on that particular setup. The routes a VPN supplies
+and the clients we can use depend on the institution. Check with the
+network administrators before trying this on a managed network.
 *** Tools
 We'll be using [[https://podman.io/][Podman]] (with ~docker~ as a drop-in equivalent) alongside [[https://www.infradead.org/openconnect/][OpenConnect]] and [[https://www.openssh.com/][OpenSSH]] to build a VPN jumphost for
 simplified ~ProxyJump~ configurations and [[https://rclone.org/][rclone]] for SFTP mounting.
@@ -22544,16 +22539,13 @@ Final usage proceeds in the usual fashion:
 #+begin_src bash
 rclone mount "$RCLONE_REMOTE:/home/$USER" ~/mnt/somevpn --vfs-cache-mode full
 #+end_src
-Where ~--vfs-cache-mode full~ improves performance by caching files.
-** Conclusions
-This containerized approach provides an isolated VPN connection and a convenient
-~ProxyJump~ setup. This allows direct, targeted access to remote
-networks without impacting your entire host's networking. Remote file access via
-~rclone~ also works well, which means integration with ~emacs~ and other IDEs is
-a snap.
+With ~--vfs-cache-mode full~, files I read can end up in the local
+cache. I take that into account when deciding which directories to mount.
 
-A more solid variant of this basic concept developed into the [[https://github.com/HaoZeke/vpn-proxyjump][vpn-proxyjump]]
-project.
+** What I kept
+For a shell on the cluster, ~ssh~ was enough. I wanted the mount so I
+could edit the files in Emacs with the same setup I use for local files.
+I put the pieces I kept in [[https://github.com/HaoZeke/vpn-proxyjump][vpn-proxyjump]].
 * DONE Parameter passing in NWChem and the Runtime Database :@notes:@research:hpc:science:components:parameters:nwchem:
 CLOSED: [2025-08-16 Sat 19:06]
 :PROPERTIES:
