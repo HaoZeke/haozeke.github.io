@@ -107,9 +107,13 @@ test("both routes link to the matching public version without a script", { skip:
     ]);
     assert.equal((page.match(/class="ook-read"/g) || []).length, 4);
     for (const link of links) {
-      assert.match(link[0], /title="Copy shared by Rohit Goswami"/);
-      assert.match(link[0], /aria-label="Read[^"]*shared by Rohit Goswami, 10\./);
+      assert.match(link[0], /title="Author copy"/);
+      assert.match(link[0], /aria-label="Read[^"]*author copy, 10\./);
+      assert.doesNotMatch(link[0], /Rohit Goswami|shared by/i);
     }
+    const sources = [...page.matchAll(/<\/a> <small class="ook-source" aria-hidden="true">([^<]+)<\/small>/g)];
+    assert.deepEqual(sources.map(m => m[1]), Array(4).fill("Author copy"));
+    assert.doesNotMatch(page, /shared by|from Rohit Goswami's shelf/i);
     assert.doesNotMatch(page, /\/read\/\.\.\//);
   }
 });
