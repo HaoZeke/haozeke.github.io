@@ -22577,7 +22577,8 @@ project.
 CLOSED: [2025-08-16 Sat 19:06]
 :PROPERTIES:
 :EXPORT_FILE_NAME: parameter-passing-nwchem-rtdb
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I follow retries from an NWChem input file into the runtime database. Leaving out delay tells us which routine supplies the defaults.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_BIBLIOGRAPHY: biblio/Website.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :link-citations true
@@ -22585,35 +22586,35 @@ CLOSED: [2025-08-16 Sat 19:06]
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :END:
 #+begin_quote
-Thoughts on parameter passing through the RTDB within NWChem.
+I put ~retries 5~ in the input file.
+How does the socket driver find the five?
 #+end_quote
 ** Background
-Despite a plethora of publications
-[@apraNWChemPresentFuture2020;@mejia-rodriguezNWChemRecentOngoing2023], NWChem
-has little to nothing in terms of developer documentation [fn:: A trait shared
-by its ill fated successor, NWChemEx [@kowalskiNWChemNWChemExEvolving2021].].
-For better integration over sockets with eOn (described elsewhere), I ended up
-having to add user defined parameters, from which this short note stems.
-** Inputs in NWChem
-The input file format in NWChem, like most codes of the era, consists of a
-keyword driven, whitespace delimited, block structured set of directives which
-are parsed once into a database and propagated across other modules.
-** Runtime Database (RTDB)
-The run time database, as noted in
-[@bernholdtParallelComputationalChemistry1995;@guestHighperformanceComputingChemistry1996], is similar to the GAMESS dump
-file or GAUSSIAN checkpoint file. Allegedly it is
-easier and safer than both, and arrays of typed data are stored with ASCII
-strings for keys. Though the GAMESS and GAUSSIAN notes are not an immediately
-recognizable point of reference either, it is essentially a key value store
-which is used to circumvent having an interoperable data-structure.
+Getting eOn and NWChem to talk over a socket left me with a small
+problem.
+What happens if the client is up before the server?
+I'd like to say how many times to try and how long to wait between
+attempts.
 
-This centralized key-value approach decouples modules from the specifics of the
-input file; a routine only needs to know the key for a parameter, not how or
-where it was parsed. This contrasts with approaches where configuration objects
-must be passed through long call stacks or where multiple components parse the
-same configuration file independently.
+There is quite a bit to read about NWChem
+[@apraNWChemPresentFuture2020;@mejia-rodriguezNWChemRecentOngoing2023]
+and its relation to NWChemEx [@kowalskiNWChemNWChemExEvolving2021].
+What I wanted here was the route from a line in the input file to
+two integers in a Fortran subroutine.
+** Inputs in NWChem
+The ~driver~ block is read by one routine.
+The code which actually tries to connect is in another file.
+We could pass the two integers through the intervening calls.
+In NWChem we have the runtime database (RTDB) for this purpose.
+
+** Runtime Database (RTDB)
+I find it useful to think of the RTDB as a collection of named,
+typed arrays [@bernholdtParallelComputationalChemistry1995;@guestHighperformanceComputingChemistry1996].
+Our first array is a little uninteresting.
+It has one element, an integer, and its name is ~driver:socket_retries~.
+That is quite enough to follow the example.
 ** Adding parameters to NWChem through the RTDB
-Here, we will only be interested in this section:
+Here is the part of the input I started with.
 
 #+begin_src conf
 driver
@@ -22621,45 +22622,34 @@ driver
 end
 #+end_src
 
-Which can be abstracted into:
+Suppose we specify the number of attempts and leave the delay alone.
 
 #+begin_src conf
 driver
-  socket (unix || ipi_client) <socketname>
+  socket unix eon_nwchem retries 5
 end
 #+end_src
 
-Concretely, we will consider the case of adding optional parameters to this so as to enable the following design:
-
-#+begin_src conf
-driver
-  socket (unix || ipi_client) <socketname> [retries <int>] [delay <int>]
-end
-#+end_src
-
-Conceptually this involves:
-- Parsing :: To extract data from the input
-- Storing :: Committing parsed values into the RTDB with ~rtdb_put~
-- Retrieving :: Accessing the values from the RTDB with ~rtdb_get~
+There are two questions here.
+Where does the five go?
+And if we haven't put a delay in the database, where do the two
+seconds between attempts come from?
 
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-The complete changeset required is enumerated in the [[https://github.com/nwchemgit/nwchem/pull/1145][pull request]] with a
-documentation update to the wiki [[https://github.com/nwchemgit/nwchem-wiki/pull/39][here]].
+The [[https://github.com/nwchemgit/nwchem/pull/1145][implementation]] and the [[https://github.com/nwchemgit/nwchem-wiki/pull/39][manual change]] went in on 19 August 2025.
+The [[https://nwchemgit.github.io/Geometry-Optimization.html#i-pi-socket-communication][socket directive]] also accepts ~ipi_client~.
 #+end_alert
 *** Parsing optional keyword arguments
-Naming follows a conventional scheme[fn:: Though as always, a full ~grep~
-through is recommended], so the ~src/driver/driver_input.F~ is the first port of
-call. The implementation involves setting defaults and then looping through
-remaining fields on the line to check for overrides.
+Start in [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/driver_input.F#L131-L149][driver_input.F]] just past the socket name.
+I've written the loop in free form here and separated the reads
+from the writes so that we can look at them in turn.
 #+attr_html: :title src/driver/driver_input.F
 #+begin_src f90
-! socket ipi_client ip:port [retries <int>] [delay <int>]
-max_retries = 30
-retry_delay = 2
+! The keyword and its value share the same input line.
 do while (inp_a(field))
    if (inp_compare(.false., 'retries', field)) then
       if (.not. inp_i(max_retries)) &
@@ -22671,11 +22661,15 @@ do while (inp_a(field))
 end do
 #+end_src
 
-Where ~inp_a~ parses a keyword, ~inp_compare~ checks against an expected value,
-and ~inp_i~ parses the value as an integer.
+In our example ~inp_a~ gives us ~retries~.
+The first comparison succeeds and ~inp_i~ consumes the five.
+Had we written ~retries delay 2~, the integer read would have failed
+on ~delay~.
+
 *** Committing values to the RTDB
-Once stored in a local variable, the value is then committed to the RTDB using
-~rtdb_put~, which is prefixed into a namespace for modularity and to reduce key conflicts.
+In the actual loop the write comes immediately after the successful
+integer read.
+Here is that branch, with the error messages elided.
 #+begin_src f90
 if (inp_compare(.false., 'retries', field)) then
    if (.not. inp_i(max_retries)) call errquit(...)
@@ -22683,36 +22677,41 @@ if (inp_compare(.false., 'retries', field)) then
       call errquit(...)
 end if
 #+end_src
-Where the signature notes the number of elements (~1~) being stored along with
-the type (~mt_int~).
+Reading from left to right, we give ~rtdb_put~ the database handle,
+the key, the type (~mt_int~), the number of elements (~1~) and the
+variable holding the value (~5~).
+In particular, the ~1~ in the call has nothing to do with how many
+times we try to connect.
+
 *** Retrieval and usage
-Where the values are to be retrieved, say, here in ~src/driver/socket_driver.F~,
-defaults are used if the key is missing.
+Look for the same key in [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/socket_driver.F#L104-L120][socket_driver.F]].
 #+attr_html: :title src/driver/socket_driver.F
 #+begin_src f90
- if (.not. rtdb_get(rtdb, 'driver:socket_retries', mt_int, 1, max_retries)) then
-    max_retries = 30
- end if
+if (.not. rtdb_get(rtdb, 'driver:socket_retries', mt_int, 1, max_retries)) then
+   max_retries = 30
+end if
+if (.not. rtdb_get(rtdb, 'driver:socket_delay', mt_int, 1, retry_delay_seconds)) then
+   retry_delay_seconds = 2
+end if
 #+end_src
-Before being used as needed. The signature of ~rtdb_get~ conceptually mimics
-that of ~rtdb_put~. In practice, since these are FORTRAN 77 files in ~nwchem~,
-there are a few more continuation line characters and other marginalia, but
-otherwise this is all that is necessary to expose user parameters to modules in
-NWChem.
+In a fresh database the first lookup succeeds.
+We skip the assignment of 30.
+The second lookup fails and we do assign 2.
+The last two arguments to ~util_talker~ are consequently 5 and 2.
+With ~delay 4~ on the same input line they would be 5 and 4.
+
 ** Conclusions
-Although not the design taken by more modern software, the RTDB is pretty intuitive to
-work with, and probably better than GAMESS, GAUSSIAN, or even the bring your own
-data into a simulation development environment idea of NWChemEx
-[@richardDevelopingComputationalChemistry2019]. Better documentation would
-probably have stemmed the split. Modern tools (e.g. eOn) improve upon this by using
-more structured input files, e.g. using TOML ensures typing which can then be
-independently read into C/C++/Fortran etc. though the issue of consistency at
-runtime remains.
+There is a small qualification to "leave the delay alone".
+Leaving a keyword out of this input line and finding no entry in
+the RTDB are two different things.
+Only the latter gives us the default in the example.
+That is why I would start at the ~rtdb_get~ call when trying to
+work out which value a calculation actually used.
+
+For a rather different approach to sharing data between components,
+see the work on NWChemEx [@richardDevelopingComputationalChemistry2019].
 ** Reading list
-The six NWChem and NWChemEx papers cited here (Aprà et al. 2020, Mejía-Rodríguez
-et al. 2023, Kowalski et al. 2021, Bernholdt et al. 1995, Guest et al. 1996, and
-Richard et al. 2019) are collected in
-[[https://ookcite.turtletech.us/shared/0Ci5YjNEq9Gi][this shared bibliography]].
+I've collected the [[https://ookcite.turtletech.us/shared/0Ci5YjNEq9Gi][six papers on NWChem and NWChemEx]] in one bibliography.
 
 * TODO Practical ~python~ script parallelism :@notes:python:workflow:tools:
 :PROPERTIES:
