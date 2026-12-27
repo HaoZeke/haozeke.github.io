@@ -27786,14 +27786,14 @@ additional paper by Henkelman and Jónsson on estimating the tangent to the band
 CLOSED: [2026-12-13 Sun 17:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: plots-in-the-hub
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Changing the typeface in one NEB plot should cost me a new figure. Here is how I keep the calculation, the plot and the Sphinx build separate.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_DATE: 2026-12-13
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png")
 :END:
 #+begin_quote
-A slightly roundabout consequence of wanting rather a lot of figures
-in the documentation for my codes.
+How often should I have to run an NEB calculation to change the font in a plot?
 #+end_quote
 
 ** Background
@@ -27803,65 +27803,52 @@ I have a problem with the documentation for ~chemparseplot~
 In order to convince anyone to use it I need to show them a plot.
 Having shown them a plot, I would like to show them another one :)
 
-Consider for example the following, from my
-[[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
+Take the following plot from my [[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
 [cite:@goswamiTwodimensionalRMSDProjections2026].
-I am particularly partial to these two-dimensional projections of nudged elastic
-band (NEB) calculations, as anyone who has had the misfortune of sitting through
-one of my talks on the subject will attest.
+We have twenty images along a nudged elastic band (NEB).
 
-#+begin_export html
-<figure class="plot">
-<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png" width="1352" height="1300" style="width:100%;height:auto" alt="The path for ethylene and nitrous oxide curves across the energy contours. An inset separates image 12 from the ORCA reference. Their structures are shown below."></a>
-<figcaption>The cycloaddition of ethylene and nitrous oxide. Click on the figure for the PDF.</figcaption>
-</figure>
-#+end_export
+#+caption: The cycloaddition of ethylene and nitrous oxide. The inset shows image 12 and the saddle point located with ORCA.
+#+attr_html: :class paired-plot :alt RMSD from the product against RMSD from the reactant. The path crosses a ridge in the middle, with the two estimates of the saddle almost coincident.
+[[file:images/neb-rmsd/cycloaddition-web.webp]]
 
-The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
-Incidentally this is a fairly good reason to keep the structures at
-the bottom of the plot. The two distances to the end points do not
-uniquely specify a structure.
-I get 0.0140 Angstrom if I superpose the two structures directly.
-I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates
-from the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
-For those of you rather more interested in the NEB than in where
-I put the PNGs, I've collected the [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] in
-OokCite. One can get the lot as a BibTeX file.
+The star and the diamond are 0.0094 Angstrom apart /in the projection/.
+Superpose the two structures shown below the plot and I get 0.0140 Angstrom.
+I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates from
+[[https://rgoswami.me/posts/neb-visualizations/][Visual diagnostics for NEB paths]].
+The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] are also available as a BibTeX file.
 
-For the very same calculation, I can put the progress along the
-path on one axis, the deviation on the other and use the height
-for the energy.
+Put the reactant at the origin and rotate the axes through 45 degrees.
+We now have progress and orthogonal deviation.
+We can use height for energy in the right hand panel.
 
-#+begin_export html
-<figure class="plot">
-<a href="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf"><img src="https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height-web.png" width="1450" height="1077" loading="lazy" style="width:100%;height:auto" alt="An elevated view of the fitted energy surface with the band drawn at its calculated energies. The structures under the plot follow the path."></a>
-<figcaption>The same 20 images. The surface uses 580 evaluations from 29 bands.</figcaption>
-</figure>
-#+end_export
+#+caption: The same 20 images, with the energy plotted vertically on the right. The fit uses 580 evaluations from 29 bands.
+#+attr_html: :class paired-plot :alt On the left the band crosses a ridge in the progress and deviation plane. On the right the same band climbs to the barrier and drops towards the product.
+[[file:images/neb-rmsd/cycloaddition-height-web.webp]]
 
-At this point it would be nice to be able to turn the thing around.
-[[https://rgpycrumbs.rgoswami.me/cycloaddition.html][One can do that too]]. Try selecting image 12. The line goes through
-the calculated energies. The surface is a fit to /all/ the bands,
-and I've left the extrapolation in. The contours of relative
-variance give one some idea of where to be suspicious of the fit.
+Try selecting image 12 in the [[https://rgpycrumbs.rgoswami.me/cycloaddition.html][interactive version]].
+The line passes through the calculated energies.
+The surface is fitted to /all/ the bands and extends beyond the points
+we sampled.
+The [[https://rgoswami.me/posts/neb-rmsd-paths/#what-goes-into-the-contours][contours of relative variance]] help us see how much of the fit we have
+constrained with those calculations.
 
-So much for the one plot.
+For print I want PDFs of [[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf][the first plot]] and
+[[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf][the second]].
+That makes five files for one calculation, before we get to the dark versions.
 
 ** Where do these live?
 
-I write the documentation in Org mode, export to reStructuredText
-and build the site with Sphinx. I would be rather annoyed if fixing
-a typo in the documentation required me to rerun an NEB calculation.
-For that matter, I would be equally annoyed if changing the font
-in a plot required me to rerun the calculation.
+I write the documentation in Org mode, export to reStructuredText and build
+the site with Sphinx.
+When I correct a typo I want to run Sphinx.
+When I change a font I need to run the plotting script as well.
+In neither case do I need another energy evaluation.
 
-Somewhere along the way, while working on
-[[https://github.com/d-SEAMS/seams-core][d-SEAMS]], it occurred to me that the rendered images could live
-in a /dataset/ on the Hugging Face Hub. The
-[[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]] live there. I'm rather pleased with this.
-I did briefly wonder if I was the first person to think of doing
-this. The Hub's own
-[[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] date back to 2022, which rather settles that.
+I started keeping the rendered figures in a /dataset/ on the Hub while working
+on [[https://github.com/d-SEAMS/seams-core][d-SEAMS]].
+Here are the [[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]].
+I did wonder whether I was the first person to try this.
+The Hub's own [[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] go back to 2022.
 
 The bit I like is what this does to the diff.
 Here is an abridged version of [[https://github.com/HaoZeke/rgpycrumbs/blob/v1.16.0/docs/figures.pin][docs/figures.pin]]
@@ -27930,8 +27917,7 @@ The file ~manifest.json~ has the checksums for this particular run.
 I pick the ones I want in the manual and put their sums in
 ~figures.pin~.
 
-I find it mildly amusing that after all this, as far as the
-documentation is concerned, I am back to
+And here is the whole of the instruction I have to give Sphinx.
 
 #+begin_src rst
 .. figure:: /_figures/methods/cycloaddition-web.png
