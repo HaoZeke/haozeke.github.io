@@ -106,6 +106,10 @@ test("both routes link to the matching public version without a script", { skip:
       ["11223344556677bb", "Read (preprint)"],
     ]);
     assert.equal((page.match(/class="ook-read"/g) || []).length, 4);
+    for (const link of links) {
+      assert.match(link[0], /title="Copy shared by Rohit Goswami"/);
+      assert.match(link[0], /aria-label="Read[^"]*shared by Rohit Goswami, 10\./);
+    }
     assert.doesNotMatch(page, /\/read\/\.\.\//);
   }
 });

@@ -15,6 +15,7 @@ ROOM = "https://read.turtletech.us/"
 SHELF = "rohit-goswami"
 GIVEN = "Rohit"
 FAMILY = "Goswami"
+CREDIT = f"{GIVEN} {FAMILY}"
 VERSIONS = {"published", "submitted", "accepted"}
 OUT = Path(__file__).resolve().parents[1] / "data" / "reading_room.json"
 
@@ -72,16 +73,23 @@ def by_author(paper):
 def catalog(get=public_page):
     libraries = get("shelf/" + SHELF)["libraries"]
     papers = [paper for library in libraries for paper in library["papers"]]
-    ids = [paper["id"] for paper in papers if by_author(paper)]
+    authored = [paper for paper in papers if by_author(paper)]
+    ids = [paper["id"] for paper in authored]
     if not ids or len(set(ids)) != len(ids) or any(not re.fullmatch("[0-9a-f]{16}", i) for i in ids):
         raise ValueError(f"Unexpected paper list for {SHELF}")
+
+    entries = {p["id"]: p for p in authored}
 
     def read(paper_id):
         paper = get("read/" + paper_id)["paper"]
         if paper["id"] != paper_id or paper["shelf"] != SHELF or paper["version"] not in VERSIONS:
             raise ValueError(f"Check the shelf, paper and version for {paper_id}")
-        if not by_author(paper):
-            raise ValueError(f"Authorship differs between the shelf and paper {paper_id}")
+        if not by_author(paper) or paper.get("sharedBy") != CREDIT:
+            raise ValueError(f"Check the author and the person sharing {paper_id}")
+        entry = entries[paper_id]
+        for field in ("title", "authors", "journal", "year"):
+            if paper.get(field) != entry.get(field):
+                raise ValueError(f"Different {field} on the shelf and paper {paper_id}")
         return paper
 
     by_doi = {}
@@ -96,7 +104,8 @@ def catalog(get=public_page):
                 "id": item["id"],
                 "version": item["version"] + "Version",
                 "shelf": item["shelf"],
-                "author": f"{GIVEN} {FAMILY}",
+                "author": CREDIT,
+                "sharedBy": item["sharedBy"],
             }
     return by_doi
 
