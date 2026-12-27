@@ -23921,7 +23921,8 @@ in [[https://ookcite.turtletech.us/shared/R27l38fDpUKv][this shared bibliography
 CLOSED: [2026-03-23 Mon 01:31]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-allocatable-members
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Assigning a NumPy array to d.values allocates storage in Fortran. What happens to the Python array when we free that storage or change the shape?
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -23934,10 +23935,9 @@ handed it to Fortran.
 
 ** Background
 
-I had rather conveniently left out the allocatable components when
-[[Types from Fortran to Python via Opaque Pointers][wrapping a point]]. A point with two coordinates fits quite nicely in
-an example. A trajectory with a variable number of frames is a tad more
-useful to me.
+When [[Types from Fortran to Python via Opaque Pointers][wrapping a point]], I knew I had two coordinates.
+How much space should I set aside for a trajectory if I only find out
+how many frames I have as I read them in?
 
 For the ~f2py~ bits I am using my NumPy fork (the
 [[https://github.com/HaoZeke/numpy/tree/post/f2py-allocatable-members-202612][post/f2py-allocatable-members-202612]] tag).
@@ -24337,10 +24337,9 @@ the array in Fortran.
 
 ** f2py automation
 
-I am quite happy to stop writing getters at this point. Given
-~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
-the C accessors and the code for the capsule. It does rather more than I
-did for ~values~, since it also needs to deal with arrays of higher rank.
+Given ~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
+the C accessors and the code for the capsule.
+We can use the same machinery for arrays of higher rank.
 Looking for ~f2py_get_<type>_<member>_<accessor>~ in the generated Fortran
 turns up the following routines for ~DataVec~, along with the setter.
 
@@ -24361,8 +24360,7 @@ python -m numpy.f2py -c datavec_mod.f90 -m datavec --backend meson
 
 ** 2D and higher-rank allocatables
 
-It is quite difficult to get the order of the subscripts wrong when
-there is only one.
+With one subscript we can hardly get the order of the subscripts wrong.
 
 *** The column-major problem
 
@@ -24504,9 +24502,10 @@ print(mixed.tag)  # 99
 ** Conclusions
 
 For the price of a copy, ~a = d.values~ survives ~d.values = None~.
-This is quite convenient, particularly when the routine I want to call
-reallocates ~values~. The rather more interesting case is a [[Pointer Members and Deferred-Length Strings][pointer
-component]], for which the target may belong to someone else altogether.
+I can even pass ~d~ back to a Fortran routine which reallocates ~values~
+and go on using ~a~ in Python.
+What if the trajectory belongs to another object and all I have is a
+[[Pointer Members and Deferred-Length Strings][pointer to it]]?
 
 [fn:f18part6] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:f2008loc] F2018 18.2.3.6 requires a pointer or target. Here ~obj~ points at the object whose allocatable component we take the address of (8.5.17). An array argument must also be contiguous and have nonzero size. An allocated array can have size zero.
@@ -24516,22 +24515,22 @@ component]], for which the target may belong to someone else altogether.
 CLOSED: [2026-03-27 Fri 18:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-pointers-and-strings
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: Clearing a Fortran pointer leaves the trajectory alone. Clearing an allocatable string frees its storage. How do we represent each operation in Python?
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-~nullify(dv%view)~ is a fairly roundabout way of doing absolutely
-nothing to ~shared_data~. Which is precisely what I want.
+After ~nullify(dv%view)~ I still have all five numbers in ~shared_data~.
 #+end_quote
 
 ** Background
 
-In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]] I was quite happy to deallocate ~values~ on
-assigning ~None~ to it. I would be rather upset if clearing a pointer
-to my trajectory did the same thing to the trajectory.
+In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]], assigning ~None~ to ~values~ deallocated the array.
+Suppose I have two views of the same trajectory.
+Which of them gets to deallocate it?
 
 For a pointer component (F2018 7.5.4.4)[fn:f18part7] I need to know what
 it is associated with (10.2.2). For a ~character(:), allocatable~ component
@@ -25097,9 +25096,9 @@ interface loses the distinction between ~""~ and ~None~.
 
 ** f2py automation
 
-Looking through the generated code, I get a getter for ~view~ which
-checks ~associated()~ and no setter. For ~label~ I get all four routines,
-~_allocated~, ~_len~, ~_get~ and ~_set~.
+For ~view~, ~f2py~ generates a getter which checks ~associated()~.
+There is no setter.
+For ~label~ I get all four routines, ~_allocated~, ~_len~, ~_get~ and ~_set~.
 
 Save the original modules in ~pointer_member_mod.f90~ and
 ~deferred_char_mod.f90~. Compile each in the same directory.
@@ -25129,10 +25128,11 @@ print(d.label)    # None
 
 ** Conclusions
 
-The five numbers in ~a~ are still there. For ~d.label~ I could have used
-ordinary Fortran assignment and left the reallocation to the compiler.
-I rather like having both operations spelt out when looking at what
-~f2py~ generates. It also begs the question of [[Finalizers and Generic Bindings][who calls the finalizer]].
+After ~detach_view(v)~, ~v.view~ gives me ~None~.
+The five numbers in ~a~ are still there.
+For ~d.label~ I could have left the reallocation to ordinary Fortran assignment.
+Suppose I leave out ~d.label = None~ and simply delete ~d~.
+If I give the type a final procedure, [[Finalizers and Generic Bindings][who calls it]]?
 
 [fn:f18part7] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:dangling] See F2018 19.5.2.5. Deallocating a target can leave another pointer with undefined association status. Calling ~associated~ on such a pointer is itself invalid (16.9.16).
@@ -25142,7 +25142,8 @@ I rather like having both operations spelt out when looking at what
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: In CPython I delete two names and count the calls to a Fortran finalizer. A second example shows how scale(3) and scale(2.5) find different bindings.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25329,12 +25330,12 @@ del alias
 print(counter.get_finalize_count())               # 1
 #+end_src
 
-If ~del t~ had called ~tracked_finalize~, I would have had a decidedly
-short lived ~alias~. [[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name. In this little example it
-is the second ~del~ that drops the last reference on CPython. The
-[[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper, which deallocates the
-object. Fortran takes it from there. I would be rather wary of using
-this as a portable way of deciding /when/ to close a file.
+After ~del t~, I can still read 42 through ~alias~.
+[[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name.
+In this example on CPython, ~del alias~ drops the last reference.
+The [[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper to deallocate the object.
+That is when the count goes from zero to one.
+I would close a file explicitly if it mattered /when/ it was closed.
 
 *** Parsing FINAL declarations
 
@@ -25515,9 +25516,11 @@ to halve the result.
 
 *** Which specific?
 
-My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] at this was rather optimistic. I picked the first
-name on the right hand side of ~generic :: scale~. Of course ~s.scale(3)~
-worked. That call tells us precisely nothing about the second binding.
+My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] picked the first name on the right hand side of
+~generic :: scale~.
+I tested it with ~s.scale(3)~.
+I could have deleted the second binding altogether and that test would
+still have passed.
 
 ** f2py automation
 
@@ -25564,7 +25567,8 @@ The [[Parameterized Types and MSVC Complex Portability][kind of a component]] co
 CLOSED: [2026-08-16 Sun 15:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-parameterized-types
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: One Python class, two Fortran kinds and a read-only v.k. We follow the types through the generated C accessors and try a length parameter as well.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -25602,7 +25606,7 @@ end module pdt_mod
 
 With the GNU Fortran build I used, ~kind(0.0d0)~ is 8 and ~kind(0.0)~
 is 4. These are the two values in the example. In general a kind number
-is a processor dependent identifier. I can't deduce the size of a
+is a processor-dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
 ** How many getters do I need?
@@ -25959,12 +25963,11 @@ For ~v~ I now get ~typespec='type', typename='realvec'~ from
 
 ** Compiler compatibility
 
-The little test I had here declared the type and did precious little
-else with it. The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ are worth a
-look. ~has_pdt_support~ instantiates the type as a dummy argument and
-assigns to a component. ~has_pdt_len_support~ tries the allocation and
-~c_loc~ I use below. A compiler can quite reasonably accept the former
-and reject the latter.
+My first test only declared the type.
+The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ exercise it.
+~has_pdt_support~ uses the type for a dummy argument and assigns to a component.
+~has_pdt_len_support~ tries the allocation and ~c_loc~ I use below.
+A compiler can accept the first example and reject the second.
 
 ** Complex numbers with MSVC
 
@@ -26169,11 +26172,11 @@ the value of ~scale~.
 
 *** Constructor and allocation
 
-There is a rather large caveat here. Fortran 2018, 18.2.3.6, does not
-permit ~c_loc~ on this noninteroperable scalar with a length parameter.
-The following relies on a compiler extension. If you are wondering why
-the two compiler tests are separate, this is it. Here I have elided
-the initialization of ~data~.
+This is where I need the second compiler test.
+Fortran 2018, 18.2.3.6, does not permit ~c_loc~ on this noninteroperable
+scalar with a length parameter.
+The following relies on a compiler extension.
+I have left out the initialization of ~data~.
 
 #+begin_src f90
 function f2py_create_flexvec(n, scale) result(cptr) bind(c)
@@ -26211,7 +26214,8 @@ pointer, which would be a different problem altogether.
 
 *** LEN-sized array accessors
 
-The ~data(n)~ component follows a pattern similar to allocatable arrays. The getter needs a nonempty array to take its address. I do rather like the name that results from calling the component ~data~.
+As with the allocatable arrays, the getter can only take the address of
+the first element of ~data~ if ~n~ is positive.
 
 #+begin_src f90
 function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
@@ -26338,9 +26342,8 @@ print(v2.n)  # 10
 
 ** Putting it together
 
-I managed to make this unnecessarily confusing by using ~mod~ for
-three different modules. Each of the files above gives us an extension
-of its own.
+I have reused the name ~mod~ three times.
+Here are the three extensions side by side.
 
 #+begin_src python
 import numpy as np
