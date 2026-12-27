@@ -19499,171 +19499,121 @@ any rate.
 CLOSED: [2023-06-26 Mon 21:34]
 :PROPERTIES:
 :EXPORT_FILE_NAME: managing-scanned-books
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I put a colour book on my Kobo. Page order, OCR and bookmarks took more care than getting the scans off the copier.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Modern reading")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2023-06-26_21-31-14_screenshot.png")
 :END:
 #+begin_quote
-Where I consider digitizing colored content.
+I wanted to read a book on my Kobo. First I had to get it off the copier.
 #+end_quote
+
 ** Background
-It so happened that I recently acquired a rather unique book which (somewhat
-oddly) had no corresponding digital variant [fn:whybother]. I've discussed how I modify books
-and papers [[My Life in E-ink][for consumption on my Kobo Aura HD in the past]], but this comes before
-that. Much of this is essentially a plug for [[https://github.com/4lex4/scantailor-advanced][Scantailor Advanced]] [fn:whatadvanced].
-** Goals
-Starting with the initial output ~pdf~ files from a scanner's "scan to me" function [fn:whyfiles] the goal is to have all the bells and whistles of a well-done digital book:
-- Fixing orientations :: This is meant to deal with rotations mostly, skew is later
-- Splitting pages :: Since most scanners with books take two pages at a time
-- Handling skew :: Deskewing works to reorient pages for visibility
-- Reworking content selections :: The automated selection worked well for this, and is especially useful if there are artifacts
-- Adding back margins :: For padding post selection
-- Output determination :: 600 DPI is generally enough, and "mixed" mode works great for images, the one thing to add is that "Higher search sensitivity" for picture shapes is pretty useful
+I could get this particular book only on paper [fn:whybother]. In
+[[My Life in E-ink][My Life in E-ink]] I started with a PDF. Here I had a pile of them,
+one for each batch of scans [fn:whyfiles]. A single image from the
+scanner can contain two facing pages.
 
-These six steps can be carried out with Scantailor Advanced, which has a very
-intuitive GUI for the same, but there are two more things:
-- Optical Character Recognition (OCR)
-- A proper Table of Contents
+** Putting the scans in order
+My appendix would come first if I let the shell sort the files. I'd
+like to give it the last number instead.
 
-We will also have to first get high resolution images out of the ~pdf~ files.
-For starters our project might look like this:
+#+name: scan-batches
 #+begin_src bash
-❯ ls
-appendix.pdf	chap6.pdf		     images
-chap2_chap3.pdf  chap7.pdf		     toc_chap1_intro.pdf
-chap4.pdf	chap8.pdf
-chap5.pdf
-#+end_src
-** From ~pdf~ to ~tiff~
-Without any bells and whistles, a simple bash script will suffice to extract
-high resolution ~.tiff~ files from ~.pdf~ inputs. The only caveat is the need to
-carefully format the page names so they can be joined together easily. This led to:
+#!/usr/bin/env bash
+set -euo pipefail
 
-#+begin_src bash
-# The first page number (output file name) for the current PDF
-export INP_SCAN_NAME=toc_chap1_intro
-output_index=1
-mkdir -p images
-# pdftoppm defaults to 150 DPI; pass -r 300 (or 600) for high-resolution scans
-pdftoppm -tiff -r 300 "${INP_SCAN_NAME}.pdf" temp
-i=0
-for file in temp*.tif; do
-  [ -e "$file" ] || continue
-  i=$((i+1))
-  new_index=$(printf "%03d" $((output_index + i - 1)))
-  new_file="page_${new_index}.tiff"
-  mv "$file" "images/$new_file"
+mkdir images
+batch=0
+for pdf in "$@"; do
+    batch=$((batch + 1))
+    printf -v prefix 'images/scan-%04d' "$batch"
+    pdftoppm -r 300 -tiff -tiffcompression deflate "$pdf" "$prefix"
 done
 #+end_src
 
-At this point we can plug the images directly into ScanTailor Advanced and work
-through the GUI.
-** OCR Setup
-Working with the TIFF images which form the output at ScanTailor Advanced is a
-good bet. System packages needed on Arch Linux (via ~pacman~ / an AUR helper like ~paru~; ~pdftk~ is packaged via ~pdftk-java~) are:
+Save that as ~scans.sh~ and run it in the directory with the PDFs.
+
+#+name: scan-list
 #+begin_src bash
-paru -S tesseract tesseract-data-eng \
-    tesseract-data-isl \
-    ghostscript unpaper pngquant \
-    python-img2pdf jbig2enc pdftk
+bash scans.sh toc_chap1_intro.pdf chap2_chap3.pdf chap4.pdf \
+    chap5.pdf chap6.pdf chap7.pdf chap8.pdf appendix.pdf
 #+end_src
-Subsequently I ended up with a throwaway ~conda~ environment for using [[https://github.com/ocrmypdf/OCRmyPDF][OCRmyPDF]]
-(like with all ~python~ tools).
+
+The first number identifies the batch. [[https://manpages.debian.org/trixie/poppler-utils/pdftoppm.1.en.html][pdftoppm]] adds a second
+number for the page within that batch. I want ~mkdir~ to complain if
+~images~ already exists. A page left over from a previous run is quite
+hard to spot in a few hundred thumbnails.
+
+** Splitting the spreads
+Most of the work happens in [[https://github.com/4lex4/scantailor-advanced][ScanTailor Advanced]]. I open ~images~ and
+work through the six tabs in order.
+
+1. Rotate the scans so that the text is upright.
+2. Split each spread down the gutter. Check the cover and the last
+   page separately. Either can be a single page.
+3. Deskew each half. The two sides of a bound book needn't lie at the
+   same angle on the glass.
+4. Check the content boxes. Look for a page number or the last line
+   of a caption sitting outside the box.
+5. Put the margins back. I like to turn a few consecutive pages at
+   this point to see if the text moves about.
+6. Write the TIFFs to ~out~. For this book I used mixed mode and
+   turned up the search sensitivity for pictures.
+
+The ~300~ in the script is the resolution at which we render the
+input, in dots per inch. Asking for 600 dpi on output won't recover
+detail missing in the scan.
+
+** OCR
+I used to run [[https://ocrmypdf.readthedocs.io/en/latest/cookbook.html][OCRmyPDF]] once per image and then put the resulting
+PDFs together. It is rather easier to do it in the opposite order.
+With ~img2pdf~, OCRmyPDF and the English data for Tesseract installed,
+this is the whole of the OCR step for an English book.
+
+#+name: scan-ocr
 #+begin_src bash
-micromamba create -p "$(pwd)/.ocrtmp" -c conda-forge pip ocrmypdf
-micromamba activate "$(pwd)/.ocrtmp"
+set -o pipefail
+export LC_ALL=C
+img2pdf out/*.tif | ocrmypdf -l eng --output-type pdf - book.pdf
 #+end_src
-Since ~ocrmypdf~ works on single PDF files or alternatively single images, one
-brute-force approach is simply:
-#+begin_src bash
-cd out # where scantailor puts things
-mkdir -p temp
-for file in page*.tif; do
-  [ -e "$file" ] || continue
-  base=$(basename "$file" .tif)
-  ocrmypdf -l eng --output-type pdf "$file" "temp/${base}.pdf"
-done
-#+end_src
-Which leads to a series of ~.pdf~ files.
+
+Try copying a phrase across a line break and searching for a name in
+the index. The page can look quite lovely even when the text behind it
+is gibberish.
+
 ** Concatenation and Compression
-[[https://www.ghostscript.com/][Ghostscript]] is the best way to get a single reasonably *compressed* output from
-these files[fn:whatelse]:
-#+begin_src bash
-export OUTPUT_PDF_DPI=500 # good enough for me
-# Or 600 for the Scantailor default
-gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
-    -dCompatibilityLevel=1.7 -dPDFSETTINGS=/ebook \
-    -dEmbedAllFonts=true -dSubsetFonts=true \
-    -dColorImageDownsampleType=/Bicubic \
-    -dColorImageResolution=$OUTPUT_PDF_DPI \
-    -dGrayImageDownsampleType=/Bicubic \
-    -dGrayImageResolution=$OUTPUT_PDF_DPI \
-    -dMonoImageDownsampleType=/Bicubic \
-    -dMonoImageResolution=$OUTPUT_PDF_DPI \
-    -sOutputFile="output_${OUTPUT_PDF_DPI}.pdf" \
-    temp/*.pdf
-#+end_src
-Where the compatibility level is to [[https://stackoverflow.com/questions/29417217/how-are-pdf-files-able-to-be-partially-displayed-while-downloading][allow for linearization]] [fn:whatlinis] (needs [[https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/pdfreference1.7old.pdf][PDF 1.7]]).
-Sometimes this leads to files which are still too large (Table [[tbl:sizes]]).
+These are the sizes I got in 2023 when I combined the individual
+pages with Ghostscript at two output resolutions.
 
 #+label: tbl:sizes
 #+name: tbl:sizes
-#+caption: For a color book
+#+caption: Two Ghostscript exports of the same colour book.
 | DPI | Size (in MB) |
 | 300 |        139.2 |
 | 600 |        303.5 |
 
-In such cases ~pdfsizeopt~ (from [[https://github.com/pts/pdfsizeopt][here]]) can be set up inside an active ~conda~ or ~micromamba~ environment (check [[https://github.com/pts/pdfsizeopt/releases][the releases page]] for the latest ~libexec~ tag):
-#+begin_src bash
-# Requires an active conda/micromamba environment ($CONDA_PREFIX set)
-PDFSIZEOPT_TAG=2023-04-18
-PDFSIZEOPT_VER=v9
-mkdir -p "${CONDA_PREFIX:?CONDA_PREFIX is not set}/tmp/pdfsizeopt"
-(
-  cd "$CONDA_PREFIX/tmp/pdfsizeopt"
-  wget -O pdfsizeopt_libexec_linux.tar.gz \
-      "https://github.com/pts/pdfsizeopt/releases/download/${PDFSIZEOPT_TAG}/pdfsizeopt_libexec_linux-${PDFSIZEOPT_VER}.tar.gz"
-  tar xzvf pdfsizeopt_libexec_linux.tar.gz
-  rm -f pdfsizeopt_libexec_linux.tar.gz
-  wget -O pdfsizeopt.single https://raw.githubusercontent.com/pts/pdfsizeopt/master/pdfsizeopt.single
-  chmod +x pdfsizeopt.single
-  mv -- * "$CONDA_PREFIX/bin/"
-)
-ln -sf pdfsizeopt.single "$CONDA_PREFIX/bin/pdfsizeopt"
-rm -rf "${CONDA_PREFIX:?}/tmp/pdfsizeopt"
-#+end_src
+In a separate comparison I started with a 390 MB PDF. [[https://github.com/pts/pdfsizeopt][pdfsizeopt]]
+got it down to 250 MB and took about three days on my ThinkPad X1
+Carbon. Acrobat got it down to 108 MB in minutes. I'd look at the
+lettering in the illustrations before choosing between the two.
 
-Which can then be used as:
-#+begin_src bash
-pdfsizeopt output_600.pdf
-#+end_src
-
-The compression takes a while [fn:whywait], but the results are completely
-lossless and the reduction was pretty neat, from ~390 MB~ to ~250 MB~, though it
-took forever, and [[https://acrobat.adobe.com/link/acrobat/compress-pdf][Adobe Acrobat]] reduced a ~390 MB~ file to ~108 MB~ in minutes.
-
-#+DOWNLOADED: screenshot @ 2023-06-26 21:31:14
-#+caption: Lossless compression (~250 MB~) on the left, lossy Acrobat compression (~108 MB~) on the right
+#+caption: The same detail from the 250 MB file on the left and the 108 MB file on the right.
 [[file:images/Concatenation_and_Compression/2023-06-26_21-31-14_screenshot.png]]
 
+The cover alone was a 39.3 MB TIFF. ZIP compression brought it down
+to 19.7 MB. At JPEG quality 90 it was 2 MB.
 
-For handling the cover image I ended up with:
-#+begin_src bash
-# from the ScanTailor 600 DPI image
-# 39.3 MB
-tiffcp -c zip:p9 cpage-1.tif cpage.tif # 19.7 MB
-# Use `convert` on ImageMagick v6; v7 uses `magick`
-magick cpage.tif -compress JPEG -quality 90 cpage.jpg # 2.0 MB
-#+end_src
-Then I dumped it through a web JPEG compressor [fn:othercompressor] (around ~560 KB~; locally, ~jpegoptim~ or ~mozjpeg~ avoids uploading files) before finishing up
-with ~ocrmypdf~ for the final ~pdf~ of ~535 KB~.
 ** TOC Generation
-Sometimes I feel too lazy and end up doing my table of contents editing in
-Master PDF editor [fn:reallycommercial]. That being said my most favored way for
-a fully fledged TOC with chapters and sub-headings is with the maintained Java port [[https://gitlab.com/pdftk-java/pdftk][pdftk-java]] (the original PDF Labs site is gone; ~qpdf~ is also handy for PDF surgery):
-#+begin_src bash
-cat toc.txt
+The printed page number is of little use to [[https://gitlab.com/pdftk-java/pdftk][pdftk]]. If the cover and
+front matter take up four pages, Chapter 1 starts on page 5 of the
+PDF, even if the first page of the chapter says 1. The number in
+~BookmarkLevel~ controls the indentation. Here is my ~toc.txt~ for
+the first two chapters.
+
+#+name: scan-contents
+#+begin_src text
 BookmarkBegin
 BookmarkTitle: Chapter 1
 BookmarkLevel: 1
@@ -19683,41 +19633,32 @@ BookmarkBegin
 BookmarkTitle: Chapter 2
 BookmarkLevel: 1
 BookmarkPageNumber: 15
-...
 #+end_src
-This can be applied with:
-#+begin_src bash
-pdftk input.pdf update_info toc.txt output output_with_toc.pdf
-#+end_src
-Sometimes I end up padding the ~pdf~ with a few extra pages to ensure the page
-numbers (printed) match the ones in the TOC.
-** Linearization
-Since we targeted PDF 1.7, with linearization support [fn:whybotherlin]. We need [[https://qpdf.readthedocs.io/][qpdf]]:
-#+begin_src bash
-micromamba install qpdf
-qpdf --linearize output_300.pdf olin300.pdf
-#+end_src
-This has seemingly no effect on size so it can be the last step.
-** Conclusions
-This isn't my first time working with a scanned book. Felt like a lot more steps
-than before though. Some more bash magic could have automated extracting the
-images from scanner generated ~pdf~ files, and perhaps some other minor
-tweaks [fn:likehpc] or other tools [fn:likewhat], though for my purposes, this
-worked well enough. I was a little disappointed to not be able to hit optimal
-file sizes without web tools, but given the amount of time expended, it was
-probably to be expected.
 
-[fn:whybother] A few papercuts steeled my resolve to get this onto my devices
-[fn:whatadvanced] A more maintained fork of the old and venerable Scantailor which now weirdly has [[https://scantailor.org/][a fan-page]] with dubious plugs to something called Truthfinder...
-[fn:whyfiles] Scanning the book in one go led to overly large attachments for my email provider.
-[fn:whatelse] If compression doesn't matter using ~pdftk~ (needed for the TOC) would be fine too.
-[fn:whywait] The TOC work can go on simultaneously, and compression can take days
-[fn:reallycommercial] They used to have a really nice trial of version 4 which did everything I needed..
-[fn:whybotherlin] Some of my devices use web browsers for rendering ~pdf~ files.
-[fn:likehpc] ScanTailor could be run on an HPC most probably, as could the ~ocrmypdf~ step, the pdf compression definitely should (took around three days on my ThinkPad X1 Carbon 6th Gen)
-[fn:likewhat] [[https://github.com/Krasjet/pdf.tocgen][pdf.tocgen]] is pretty cool
-[fn:whatlinis] Swankier [[https://apryse.com/blog/pdf-format/what-is-pdf-linearization][explanation here]]
-[fn:othercompressor] When file sizes are really a bottleneck there's also the sister [[https://pdfcompressor.com/][pdfcompressor]] site, or for really small files there's the [[https://acrobat.adobe.com/link/acrobat/compress-pdf][Adobe Acrobat compressor]]
+#+name: scan-bookmarks
+#+begin_src bash
+pdftk book.pdf update_info_utf8 toc.txt output chapters.pdf
+#+end_src
+
+** Linearization
+Some of my devices open PDFs in a browser. [[https://qpdf.readthedocs.io/en/stable/cli.html][qpdf]] can arrange the
+objects in the file so that the browser can show the first page while
+the rest downloads. This is worth doing *after* adding the bookmarks.
+Rewriting the file can undo the arrangement.
+
+#+name: scan-web
+#+begin_src bash
+qpdf --linearize chapters.pdf kobo.pdf
+qpdf --check-linearization kobo.pdf
+#+end_src
+
+For a last check I would go to the index. Pick an
+entry near the end of the book, go to the chapter from the table of
+contents and find the page. One missed spread in the middle can put
+the whole second half of a book out by two pages.
+
+[fn:whybother] A few paper cuts steeled my resolve to get this onto my devices.
+[fn:whyfiles] The scanner sent the PDFs by email. The book in one go was too large an attachment.
 * TODO Favorite ~pre-commit~ hooks
 ** C++ Hooks
 ** Python Hooks
