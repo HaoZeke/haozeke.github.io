@@ -14,8 +14,9 @@ NAMESAKE = {"family": "Goswami", "given": "R."}
 
 def pages():
     many = [NAMESAKE] * 18 + [ME]
+    details = {"title": "Two paths", "year": 2026, "journal": "J. Tests"}
     papers = [
-        {"id": FIRST, "authors": many},
+        {"id": FIRST, "authors": many, **details},
         {"id": SECOND, "authors": [ME]},
         # The catalogue must never look up these two entries.
         {"id": FOREIGN, "authors": [NAMESAKE]},
@@ -26,8 +27,10 @@ def pages():
         "read/" + FIRST: {
             "paper": {
                 "id": FIRST,
+                **details,
                 "authors": many,
                 "shelf": "rohit-goswami",
+                "sharedBy": "Rohit Goswami",
                 "doi": "10.1000/A",
                 "version": "submitted",
             }
@@ -37,6 +40,7 @@ def pages():
                 "id": SECOND,
                 "authors": [ME],
                 "shelf": "rohit-goswami",
+                "sharedBy": "Rohit Goswami",
                 "doi": None,
                 "version": "accepted",
             }
@@ -47,7 +51,11 @@ def pages():
 class ReadingRoom(unittest.TestCase):
     def test_one_public_copy_per_doi_including_a_late_coauthor(self):
         items = pages()
-        provenance = {"shelf": "rohit-goswami", "author": "Rohit Goswami"}
+        provenance = {
+            "shelf": "rohit-goswami",
+            "author": "Rohit Goswami",
+            "sharedBy": "Rohit Goswami",
+        }
         first = {"id": FIRST, "version": "submittedVersion", **provenance}
         self.assertEqual(catalog(items.__getitem__), {"10.1000/a": first})
         items["read/" + SECOND]["paper"]["doi"] = "10.1000/b"
@@ -60,6 +68,12 @@ class ReadingRoom(unittest.TestCase):
             ("shelf", "other-library"),
             ("authors", [NAMESAKE]),
             ("authors", []),
+            ("authors", [ME]),
+            ("title", "Three paths"),
+            ("journal", "Reports"),
+            ("year", 2025),
+            ("sharedBy", "Another library"),
+            ("sharedBy", None),
             ("version", "unknown"),
         ):
             items = pages()

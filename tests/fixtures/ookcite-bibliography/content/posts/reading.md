@@ -13,4 +13,5 @@ cite_bib: ["content-org/biblio/a.bib"]
 <div id="ref-foreign" class="csl-entry"><a href="https://doi.org/10.1000/other-copy">Second shelf</a></div>
 <div id="ref-namesake" class="csl-entry"><a href="https://doi.org/10.1000/namesake">Same family name</a></div>
 <div id="ref-unknown" class="csl-entry"><a href="https://doi.org/10.1000/unknown">Missing provenance</a></div>
+<div id="ref-credit" class="csl-entry"><a href="https://doi.org/10.1000/credit">Different credit</a></div>
 </div>
