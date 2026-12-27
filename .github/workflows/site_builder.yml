@@ -76,11 +76,15 @@ jobs:
           "${sass}/sass" --version
           echo "${sass}" >> "${GITHUB_PATH}"
 
-      - name: Install Graphviz for diagrams and Chromium for PDF export
+      - name: Install Graphviz and select the system browser for PDF export
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz fonts-dejavu-core
-          sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+          # The snap has a separate temporary directory. The print test and
+          # the exporter both need access to the checkout and local fonts.
+          browser=$(command -v google-chrome)
+          "$browser" --version
+          echo "POST_PDF_BROWSER=$browser" >> "$GITHUB_ENV"
 
       - name: Check figure export and PDF templates
         run: pixi run test-post-pdf
