@@ -18872,6 +18872,40 @@ numbers the atoms, hence the slice. The driver reports forces on the
 two fixed copper atoms too. Comparing with forces after applying the
 constraints would give zeros in those rows.
 
+*** Is the force in the right place?
+We can make the same indexing mistake twice. I like to check the
+force against the change in energy as well. Move just one coordinate
+$R_j$ by $h$ in either direction. Subtracting the two Taylor
+expansions cancels the terms in even powers of $h$. Since
+$F_j=-\partial U/\partial R_j$, we have
+
+\[
+ -\frac{U(R+h e_j)-U(R-h e_j)}{2h} = F_j + O(h^2),
+\]
+
+where $e_j$ selects that coordinate. Each entry of ~xyz~ is one such
+coordinate. Here is the check on all twelve.
+
+#+name: cu-slope
+#+begin_src python
+for h in (1e-4, 1e-5, 1e-6):
+    estimate = np.empty_like(xyz)
+    for index in np.ndindex(xyz.shape):
+        delta = np.zeros_like(xyz)
+        delta[index] = h
+        _, plus = cuh2.evaluate(box, xyz + delta)
+        _, minus = cuh2.evaluate(box, xyz - delta)
+        estimate[index] = -(plus[0] - minus[0]) / (2 * h)
+    print(h, np.max(np.abs(estimate - forces)))
+#+end_src
+
+The largest absolute difference on my build went from
+$3.68\times10^{-8}$ to $2.54\times10^{-10}$ and back up to
+$3.65\times10^{-9}$. By the last step we are subtracting two nearly
+equal energies and dividing the rounding error by a very small
+number. This checks the derivative at one geometry. Both calls still
+use the same table of coefficients.
+
 ** ~ISO_C_BINDING~ wrappers for ~C++~ and ~C~
 The C interface can keep the flat arrays. Save this as ~eam_isoc.f90~.
 
