@@ -20000,252 +20000,161 @@ scope.
 CLOSED: [2023-11-10 Fri 18:50]
 :PROPERTIES:
 :EXPORT_FILE_NAME: writing-r-packages
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Register a C++ function with cpp11, export an R wrapper with roxygen2 and check the difference on a small matrix.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
-Some thoughts on melding ~R~ with lower level languages and package management
+I could call the C++ routine from inside the package. Why couldn't I call it after loading the package?
 #+end_quote
 ** Background
-I like plotting with ~ggplot2~. It makes more sense to me than the other
-plotting systems. These notes arose while binding [[https://github.com/HaoZeke/readCon][readCon]] and [[https://github.com/TheochemUI/potlib][potlib]] for
-[[https://github.com/HaoZeke/cuh2vizR][cuh2vizR]]. However, for best practices, my [[https://github.com/ropensci/fastMatMR][fastMatMR]] project should be consulted.
-** Idiosyncrasies
-- I find it odd that ~R~ packages commit so much generated code
-  + Can be simplified with a CI bot
-** Repo setup
-~pixi~ with ~renv~ turns out to be surprisingly reliable. I normally begin with:
-#+begin_src bash
-echo ".pixi/" > .gitignore
-gibo dump R C++ | cat >> .gitignore
-pixi init
-pixi add radian r-renv compilers
-git add .
-git commit -m "PRJ: Let there be light"
-#+end_src
-The rest of the preliminaries can take place within the context of ~renv~ and
-~pixi shell~. I tend to leave ~LICENSE~ and other templates to ~usethis~.
-*** ~renv~ package development
-This is fairly straightforward, but takes a while to run, from the ~radian~
-terminal (after ~pixi shell~).
+I like plotting with ~ggplot2~. Most of the time I'd rather get the data
+into R than work out how to make the same plot elsewhere. In
+[[https://github.com/HaoZeke/cuh2vizR][cuh2vizR]] that meant writing bindings to
+[[https://github.com/HaoZeke/readCon][readCon]] and [[https://github.com/OmniPotentRPC/rgpot][potlib]].
+
+The bit I kept getting wrong was which name belonged where. We can
+dispense with both libraries for the example. Suppose we want the trace of
+a square matrix. In R I'd write ~sum(diag(x))~. That gives us something to
+check the binding against, too.
+
+** The package
+I used ~pixi~ for the compilers and R. In the R session at the root of a
+new package called ~tracepkg~, with ~usethis~, ~cpp11~, ~devtools~ and
+their development dependencies installed, run
 
 #+begin_src R
-renv::init()
-install.packages(c("devtools")) # can take a while
-usethis::create_package(".") # from $GITROOT
-#+end_src
-Now we can start with the rest of the templates.
-#+begin_src R
-usethis::use_mit_license()
-usethis::use_readme_rmd()
-#+end_src
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-CRAN doesn't like fixed dependencies, see [[https://github.com/ropensci-review-tools/pkgcheck/issues/149][the discussion here]], and often for
-developing packages one might not need ~renv~ though it still makes sense if one
-has multiple development machines. This turned out to be something I regretted,
-though ~pixi~ is still useful.
-#+end_alert
-** Stylistic decisions
-Always a good idea to lint and style from the get-go, so:
-#+begin_src R
-install.packages(c("lintr", "styler"))
-#+end_src
-Also remember to add ~.pixi/~ to ~.Rbuildignore~ otherwise local checks will
-parse the entire contents of the rather substantial folder.
-*** Pre-commit hooks
-For my packages, I tend to use a ~pre-commit-hook~ configured with ~.pre-commit-config.yaml~:
-#+attr_html: :title .pre-commit-config.yaml
-#+begin_src yaml
-repos:
-- repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: v5.0.0
-  hooks:
-  - id: trailing-whitespace
-    exclude: ^(.lintr)
-  - id: end-of-file-fixer
-  - id: check-yaml
-  - id: check-added-large-files
-- repo: https://github.com/pre-commit/mirrors-clang-format
-  rev: v19.1.7
-  hooks:
-  - id: clang-format
+usethis::use_package_doc()
+usethis::use_cpp11()
 #+end_src
 
-Which can be used via:
-#+begin_src bash
-# Check
-pipx run pre-commit run -a
-# Install
-pipx run pre-commit install
+The order matters. With ~usethis~ 3.2.2, ~use_cpp11()~ needs the
+[[https://usethis.r-lib.org/reference/use_package_doc.html][package documentation]] in place to add the registration directive.
+Check the ~LinkingTo~ field of ~DESCRIPTION~. The compiler finds the
+headers via ~LinkingTo: cpp11~. An entry under ~Imports~ on its own won't
+do that.
+
+** The two names
+R stores a matrix column by column. Counting from zero, the element in
+row ~i~ and column ~j~ of an ~n~ by ~n~ matrix is at ~i + j*n~. On the
+diagonal that's ~i*(n+1)~. For a three by three matrix we read offsets
+0, 4 and 8.
+
+#+attr_html: :title src/trace.cpp
+#+begin_src cpp
+#include <cpp11.hpp>
+
+[[cpp11::register]]
+double diagonal_cpp(cpp11::doubles x, int n) {
+  const R_xlen_t rows = n;
+  if (rows < 0 || rows * rows != x.size()) {
+    cpp11::stop("expected a square matrix");
+  }
+  double total = 0.0;
+  for (R_xlen_t i = 0; i < rows; ++i) {
+    total += x[i * (rows + 1)];
+  }
+  return total;
+}
 #+end_src
 
-Also worth noting is the CI configuration for the same especially useful for
-contributors, ~.github/workflows/pre-commit.yml~:
-#+attr_html: :title .github/workflows/pre-commit.yml
-#+begin_src yaml
-name: pre-commit
-on:
-  pull_request:
-  push:
-    branches: [main]
-jobs:
-  pre-commit:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.12'
-    - uses: pre-commit/action@v3.0.1
-#+end_src
-However, sometimes ~pre-commit~ for ~R~ can be flaky. In such situations consider:
-#+begin_src bash
-find . \( -path "./.pixi" -o -path "./renv" \) -prune -o -type f -name "*.R" -exec Rscript -e 'library(styler); style_file("{}")' \;
-Rscript -e 'library(lintr); lintr::lint_package(".")'
-#+end_src
-In any case, always remember to run ~renv::snapshot()~ after an
-~install.packages~ call.
-*** ROpenSci package check
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-This is *really* slow locally, but required in the ~renv~ workflow. Still annoying to run locally!
-#+end_alert
-We need to install this with a non-CRAN [[https://docs.ropensci.org/pkgcheck/][source]]:
+~cpp11::cpp_register()~ finds the attribute above ~diagonal_cpp~ and
+writes ~src/cpp11.cpp~ and ~R/cpp11.R~. Have a look at the latter. There
+is now an R function called ~diagonal_cpp~. We can use it inside the
+package.
+
+I'd like the person using the package to pass a matrix, without also
+having to tell me how many rows it has. That's the job of ~trace_sum~.
+
+#+attr_html: :title R/trace.R
 #+begin_src R
-options (repos = c (
-        ropenscireviewtools = "https://ropensci-review-tools.r-universe.dev",
-        CRAN = "https://cloud.r-project.org"
-    ))
-install.packages("pkgcheck")
-#+end_src
-When it's finally done, add the CI configuration.
-#+begin_src yaml
-name: ROpenSci pkg-check
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-jobs:
-  pkgcheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: "recursive"
-          fetch-depth: 0
-      - name: pkgcheck
-        uses: ropensci-review-tools/pkgcheck-action@v1.0.0
-#+end_src
-** Using ~cpp11~
-Even after ~usethis::use_package("cpp11")~ one must link to it explicitly in the ~DESCRIPTION~:
-#+attr_html: :title DESCRIPTION
-#+begin_src diff
- SystemRequirements: C++17
- Encoding: UTF-8
- Roxygen: list(markdown = TRUE)
- RoxygenNote: 7.2.3
-+LinkingTo:
-+    cpp11
- Imports:
-     cpp11
+#' Sum the diagonal of a square matrix
+#'
+#' @param x A square numeric matrix.
+#' @return The sum of the diagonal elements.
+#' @examples
+#' trace_sum(matrix(1:9, nrow = 3))
+#' @export
+trace_sum <- function(x) {
+  stopifnot(is.matrix(x), is.numeric(x), nrow(x) == ncol(x))
+  diagonal_cpp(as.double(x), nrow(x))
+}
 #+end_src
 
-One of the other things which tripped me up is that the functions are not
-automatically exported, and so one needs to create, in ~R/$PKGNAME-package.R~:
-#+attr_html: :title R/$PKGNAME-package.R
-#+begin_src R
-## usethis namespace: start
-#' @useDynLib your-package-name, .registration = TRUE
-## usethis namespace: end
-#' @export func-name-from-cpp11.R
-NULL
-#+end_src
+The ~@export~ is on ~trace_sum~. The package also needs
+~@useDynLib tracepkg, .registration = TRUE~ in the package documentation.
+I check the resulting ~NAMESPACE~ for ~export(trace_sum)~ and
+~useDynLib(tracepkg, .registration = TRUE)~. There's no reason to export
+~diagonal_cpp~.
 
-Finally, in most cases I found ~devtools::load_all()~ to be a bit insufficient, had to use the more complete:
+** Trying it from outside
+After changing a C++ signature I regenerate the bindings before loading
+the package.
+
 #+begin_src R
-devtools::clean_dll()
 cpp11::cpp_register()
 devtools::document()
-devtools::load_all()
+devtools::load_all(export_all = FALSE)
 #+end_src
 
-I never understood why the ~R~ community commits so many generated files, personally I like to prepend my ~gitignore~ with:
-#+attr_html: :title .gitignore
-#+begin_src gitignore
-## Generated files
-R/cpp11.R
-src/cpp11.cpp
-man/
-#+end_src
+The argument to ~load_all~ matters. Its default makes internal functions
+available at the prompt. That is rather handy while debugging and a poor
+test of what an installed package exports.
 
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-Sadly the entire ~R~ ecosystem of checks will fail with this, so a first approximation committing everything might make some sense..
-#+end_alert
+Install the package, start a clean R session and try the following.
 
-Later, a bot or CI action can be used to populate a "full" branch of the
-repository without muddying my nice ~git~ history. In fact, some of these are
-actually already part of the set of [[https://github.com/r-lib/actions/tree/v2/examples][Github Actions]] supported by ~usethis::~. I
-ended up with:
 #+begin_src R
-usethis::use_github_action() ## Basic, smoke test
-usethis::use_github_action("check-standard") ## Overwrite older
+x <- matrix(1:9, nrow = 3)
+stopifnot(tracepkg::trace_sum(x) == sum(diag(x)))
+stopifnot(!("diagonal_cpp" %in% getNamespaceExports("tracepkg")))
 #+end_src
 
-I was also initially thrown by the requirement of including copies of source
-code. I suspect this might be bypassed by using ~meson~ as I have in ~cuh2vizR~,
-unless CRAN packages are built without internet access. It would make it much
-easier to handle updates if ~meson~ were to handle setting up the dependencies,
-however, it isn't exactly part of ~R-tools~[fn:yetatleast].
-** Appeasing ~pkgcheck~
-Some thoughts:
-- No ~renv~ in ~.Rprofile~
-- Use ~codemetar~ to get a ~codemeta.json~
-- Add a ~CONTRIBUTING.md~ (via ~usethis::use_tidy_contributing()~)
-  + Not strictly necessary, but I also go with a ~CODE_OF_CONDUCT.md~ (via ~usethis::use_code_of_conduct()~)
+Changing an off-diagonal entry must leave the answer alone. The
+rectangular case ought to fail before the call to C++.
 
-Personally I needed some ~tex~ updates:
-#+begin_src bash
-tlmgr install collection-latexrecommended
-tlmgr install collection-fontsrecommended
-#+end_src
-
-Always best to include a ~.covrignore~ but when in a pinch, this will work:
 #+begin_src R
-covr::package_coverage(line_exclusions = file.path(".pixi", list.files(path = ".pixi", recursive = TRUE)))
+x[2, 1] <- 1e6
+stopifnot(tracepkg::trace_sum(x) == 15)
+bad <- try(tracepkg::trace_sum(matrix(1:6, nrow = 2)), silent = TRUE)
+stopifnot(inherits(bad, "try-error"))
 #+end_src
 
-Also useful was:
+** Keeping the package installable
+My first inclination was to put the generated files in ~.gitignore~. Try
+installing from a checkout without ~src/cpp11.cpp~ and ~R/cpp11.R~ and
+the problem with that idea is apparent. I keep the bindings, ~NAMESPACE~
+and the ~man/~ pages with the sources. The check I want in CI is whether
+regenerating them leaves the checkout clean.
+
+I do keep ~.pixi/~ out of the source tarball. The entry in ~.Rbuildignore~
+is a regular expression.
+
+#+attr_html: :title .Rbuildignore
+#+begin_src text
+^\.pixi$
+#+end_src
+
+~renv~ helped me keep the development library in step across machines.
+The package declares what it needs in ~DESCRIPTION~. Its users don't
+have to reproduce my development library. For formatting and linting,
+both tools already know how to walk an R package.
+
 #+begin_src R
-usethis::use_build_ignore(c("newsfragments/", "pixi.*", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", ".covrignore"))
+styler::style_pkg(".")
+lintr::lint_package(".")
 #+end_src
 
-It is also important, for benchmarking and other long running vignettes, to have
-them cached or precomputed, as detailed in [[https://www.kloppenborg.ca/2021/06/long-running-vignettes/][this blog post]] which in turn
-references an [[https://ropensci.org/blog/2019/12/08/precompute-vignettes/][older ROpenSci post]]. Vignette images are a whole other beast,
-nicely [[https://www.jumpingrivers.com/blog/knitr-rmarkdown-image-size/][covered here]].
+For the [[https://docs.ropensci.org/pkgcheck/][rOpenSci checks]] I also needed the TeX packages for the manual.
+With a long benchmark I prefer to [[https://ropensci.org/blog/2019/12/08/precompute-vignettes/][precompute the vignette]] and keep
+the code that produced the figure alongside it.
 
-** Conclusions
-These were my rough notes while developing guidelines during the first release
-of [[https://github.com/ropensci/fastMatMR][fastMatMR]]. There were additional changes to my packages, mostly in terms of
-making them more in keeping with the ~R~ community expectations and best
-practices. I went through the ~ROpenSci~ process and eventually also released to
-~CRAN~, but will cover that in a follow-up.
-
-[fn:yetatleast] Yet.
+** Back to matrices
+The package I took through rOpenSci review was
+[[https://docs.ropensci.org/fastMatMR/][fastMatMR]], for reading and writing Matrix Market files. In that case
+there's a rather better reason to call C++ than there is for the three
+additions above. The part I like about the R interface is the same.
+I supply a file or a matrix. The binding takes care of the arguments I
+already supplied by doing so.
 * TODO Revisiting ~R~ package development :@notes:r:cpp:bindings:packaging:
 :PROPERTIES:
 :EXPORT_FILE_NAME: revisit-r-pkgdev
