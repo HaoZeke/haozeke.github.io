@@ -17377,161 +17377,111 @@ Though the conclusions above are still valid, with the XWayland fixes, this is d
 CLOSED: [2022-04-24 Sun 19:16]
 :PROPERTIES:
 :EXPORT_FILE_NAME: spack-pytorch-dev-workflow
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build a local PyTorch branch with Spack, check which copy Python imports and compare it with a release using the same CPU options.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("HPC")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
-~pytorch~ local development environments without tears, root access or ~spack dev-build~
+I wanted to change a line in PyTorch and have Spack build the tree
+I was looking at.
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*Historical Note*
+*April 2022*
 #+end_alert-heading
-This April 2022 walkthrough was written against Spack 0.17 and PyTorch 1.11.
-Since then, Spack replaced ~concretization: together~ with
-~concretizer: { unify: true }~, Spack 1.0 split built-in recipes into the
-~spack-packages~ repository, the ~+debug~ PR (#30267) was merged upstream, and
-PyTorch renamed ~master~ to ~main~ and moved from ~python setup.py develop~ to
-~pip install --no-build-isolation --no-deps -e .~.
+The two patches below are for the [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py][recipe from 17 April 2022]].
+Spack now keeps its [[https://github.com/spack/spack-packages][packages in a separate repository]]. For an
+editable install of PyTorch today, see the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][contributing guide]].
 #+end_alert
 ** Background
-Build systems are a bit of a nightmare. I spend most of my time SSH'ed into more
-powerful CPU machines, and sometimes on machines with more exotic compute
-devices. ~micromamba~ is typically my poison of choice where ~nix~ is not
-an option.
+I spend a good deal of my time logged into machines with considerably
+more cores than my laptop. Where I can't use Nix I generally reach for
+micromamba. In this case I wanted to change the sources of one of the
+packages and keep the compiler and the libraries I had built it with.
 
-However, ~micromamba~ doesn't allow a whole lot in the way of setting up
-environments which do not use packages already on ~conda-forge~. [[https://spack.readthedocs.io/en/latest/getting_started.html][Spack]] fills a
-nice niche for such situations[fn:whatelse]. Additionally, it can be coerced
-into use for local development and the same cannot easily be said of ~conda~
-based workflows.
+There are two places to look when an edit appears to have had no
+effect. Which tree did we build? Which copy did Python import?
 ** Humble Origins
-We'll start from scratch, grabbing ~spack~ and bootstrapping ~clingo~ for its
-dependency resolution as per [[https://spack.readthedocs.io/en/latest/getting_started.html][the documentation]].
+The commit matters here. The day after I wrote this post the recipe
+gained one of the options we are about to add by hand.
+
 #+begin_src bash
 git clone -c feature.manyFiles=true https://github.com/spack/spack.git
-. spack/share/spack/setup-env.sh # Assumes zsh || bash
-spack spec zlib # Or anything really
-spack --bootstrap find # Should have clingo
+git -C spack switch --detach a405a6efe3f51ba15555bbaf6d631c2c30664d6b
+. spack/share/spack/setup-env.sh
+spack spec zlib
 #+end_src
 *** Environments and Purity
-Unlike ~nix~, ~spack~ does not offer strong guarantees of purity. There are
-primarily two approaches to using environments in ~spack~, somewhat analogously
-to the ~conda~ environment logic.
-
-- *Named Environments* :: These are essentially equivalent to ~conda~ environments, and can be activated and deactivated at will. However, the folder structure in this case, along with the dependencies are localized within ~$SPACK_ROOT/var/spack/environments/$ENV_NAME~
-- *Anonymous Environments* :: These can be setup inside any directory, and can be activated and deactivated (~despacktivate~ works on both named and anonymous environments). These are useful for development environments.
-
-We will use both kinds of environments. Additionally, ~spack~ supports multiple
-~variants~ which can be queried by ~spack info $PKG_NAME~. These are used to
-support various build configurations while providing a unified interface build
-through ~spack install~.
+I used a directory for my development environment and a named
+environment for the comparison. Both have a manifest, ~spack.yaml~,
+and a lock file, ~spack.lock~, once Spack has worked out the
+dependencies. I can keep the first manifest beside my changes.
 ** Basic Anonymous Environments
-For starters we will need to setup a development environment.
+We can start with just IPython.
+
 #+begin_src bash
 mkdir spackPyTorch
 cd spackPyTorch
 spack env create -d .
-#+end_src
-To ensure that the dependencies are resolved consistently, the ~concretization~
-option needs to be set to ~together~ (on Spack 0.18+, ~concretizer: { unify: true }~). We will start by adding some packages.
-#+begin_src bash
 spack -e . add py-ipython
-spack -e . config edit # Make changes
+spack -e . config edit
 #+end_src
-For ease of manual customization, it is best to lightly edit the ~spack.yaml~
-file to have each dependency on its own line. At this point a bare-minimum
-near-empty environment is ready.
-#+attr_html: :title spack.yaml
+
+Here is my small ~spack.yaml~. I used ~together~ to ask the solver
+to consider the specs in one go. The corresponding setting in
+[[https://spack.readthedocs.io/en/latest/environments.html][recent Spack environments]] is ~concretizer: {unify: true}~.
+
 #+begin_src yaml :hl_lines 5
 spack:
   specs:
     - py-ipython
   view: true
-  concretization: together # Spack 0.18+: concretizer: { unify: true }
-#+end_src
-To ensure dependencies are resolved simultaneously, ~concretization~ is set to
-~together~.
-#+begin_src bash
-spack -e . concretize # doesn't install
-spack -e . install
-spack env activate . # or spacktivate .
-# Can also use the fully qualified path instead of .
-#+end_src
-Recall that changes are propagated via:
-#+begin_src bash
-spack -e . concretize --force
-spack -e . install
-#+end_src
-This establishes baseline environments, but precludes setting up development
-workflows. Most packages can be included as described above, with the exception
-of compiler toolchains.
-*** Compiler Setups
-Setting up compiler toolchains like a ~fortran~ compiler (perhaps for
-~openblas~) can take a bit more effort. Although this discussion will focus on
-obtaining a ~fortran~ compiler it is equally applicable to updating a version.
-For ~spack~, unlike many system package managers, ~gcc~ will install the ~C~,
-~C++~ and ~Fortran~ toolchains. Thus:
-#+begin_src bash
-# outside the spack environment
-spack install gcc@11.2.0 # will take a while
-#+end_src
-Now we need to let ~spack~ register this compiler.
-#+begin_src bash
-spack compiler find $(spack location -i gcc@11.2.0)
-spack compilers # should now list GCC 11.2.0
-#+end_src
-Finally we can edit our ~spack.yaml~ environment to reflect the new compiler toolchain.
-#+attr_html: :title spack.yaml
-#+begin_src yaml :hl_lines 2-3
-spack:
-  definitions:
-    - compilers: [gcc@11.2.0]
-  specs:
-    - py-ipython
-  view: true
   concretization: together
 #+end_src
-One of the nicer parts of ~spack~ being an HPC environment management tool is
-that there is first-class support for proprietary compiler toolchains like Intel
-and families of compilers can also be specified with the ~%intel~ syntax as
-well. Much [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_configuration.html#yaml-format][more fine-tuning]] is also possible including registering system
-compilers if required.
-** PyTorch Local Development
-One of the caveats of local development with ~spack~ is that the base URL needs
-to be updated from within the local copy of ~spack~ (on Spack 1.0+, built-in
-recipes live in the separate ~spack-packages~ repository rather than under
-~$SPACK_ROOT/var/spack/repos/builtin~). This means editing:
+
 #+begin_src bash
-vim $SPACK_ROOT/var/spack/repos/builtin/packages/py-torch/package.py # edit
+spack -e . concretize
+spack -e . install
 #+end_src
-The patch is minimally complicated, for a fork and a working branch like ~npeye~
-it would look like this diff:
+*** Compiler Setups
+Suppose I also need a Fortran compiler for OpenBLAS. With the
+compiler outside the environment I can use it again for the baseline.
+
+#+begin_src bash
+spack install gcc@11.2.0
+spack compiler find "$(spack location -i gcc@11.2.0)"
+spack compilers
+#+end_src
+
+A list of compilers under ~definitions~ does nothing until we use
+it. For a single compiler I can put the constraint on the spec
+itself, as in ~py-ipython%gcc@11.2.0~. We will do this for PyTorch.
+** PyTorch Local Development
+My branch was called ~npeye~. I originally set the recipe's ~git~
+attribute to point at my fork. That also sent Spack to the fork for
+release tags. Try looking up ~v1.11.0~ there and then [[https://github.com/pytorch/pytorch/releases/tag/v1.11.0][upstream]].
+
+There is a smaller change. The [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/fetch_strategy.py#L1609-L1623][fetcher]] lets us set a Git URL for
+one version. We also need to keep the branch name out of
+~PYTORCH_BUILD_VERSION~. Save this as ~branch.diff~.
+
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
-index 8190e01102..c276009d10 100644
 --- a/var/spack/repos/builtin/packages/py-torch/package.py
 +++ b/var/spack/repos/builtin/packages/py-torch/package.py
-@@ -14,7 +14,7 @@ class PyTorch(PythonPackage, CudaPackage):
-     with strong GPU acceleration."""
-
-     homepage = "https://pytorch.org/"
--    git      = "https://github.com/pytorch/pytorch.git"
-+    git      = "https://github.com/HaoZeke/pytorch.git"
-
-     maintainers = ['adamjstewart']
-
-@@ -22,6 +22,7 @@ class PyTorch(PythonPackage, CudaPackage):
+@@ -22,6 +22,9 @@ class PyTorch(PythonPackage, CudaPackage):
      # core libraries to ensure that the package was successfully installed.
      import_modules = ['torch', 'torch.autograd', 'torch.nn', 'torch.utils']
 
-+    version('npeye', branch='npeye', submodules=True)
++    version('npeye', git='https://github.com/HaoZeke/pytorch.git',
++            branch='npeye', submodules=True)
++
      version('master', branch='master', submodules=True)
      version('1.11.0', tag='v1.11.0', submodules=True)
      version('1.10.2', tag='v1.10.2', submodules=True)
-@@ -348,7 +349,8 @@ def enable_or_disable(variant, keyword='USE', var=None, newer=False):
+@@ -348,6 +351,7 @@ def enable_or_disable(variant, keyword='USE', var=None, newer=False):
          elif '~onnx_ml' in self.spec:
              env.set('ONNX_ML', 'OFF')
 
@@ -17541,20 +17491,12 @@ index 8190e01102..c276009d10 100644
              env.set('PYTORCH_BUILD_VERSION', self.version)
              env.set('PYTORCH_BUILD_NUMBER', 0)
 #+end_src
-Applying such a patch is straightforward.
-#+begin_src bash
-cd $SPACK_ROOT
-# Assuming it is named pytorchspack.diff
-git apply pytorchspack.diff
-#+end_src
-This modified environment can now be enabled for use with the appropriate
-variants (details found with ~spack info py-torch~).
-However, in 2022 there was one rather important variant missing for local
-development, ~DEBUG~. At the time, the patch below added it ahead of
-[[https://github.com/spack/spack/pull/30267][upstream PR #30267]] (since merged):
+
+I wanted to stop in the debugger. At the time I needed this second
+patch, ~debug.diff~. [[https://github.com/spack/spack/pull/30267][The debug variant]] went in on 25 April.
+
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
-index 8190e01102..d7b68ae4bd 100644
 --- a/var/spack/repos/builtin/packages/py-torch/package.py
 +++ b/var/spack/repos/builtin/packages/py-torch/package.py
 @@ -49,6 +49,7 @@ class PyTorch(PythonPackage, CudaPackage):
@@ -17579,110 +17521,104 @@ index 8190e01102..d7b68ae4bd 100644
              env.set('ONNX_ML', 'ON')
          elif '~onnx_ml' in self.spec:
 #+end_src
-All together now the variants can be used in conjunction with the development
-branch. To focus on the ~pytorch~ workflow, we will unpin ~python@3.10~ and add
-~ipython~ instead.
+
+We can check both patches against the pinned tree before applying
+them. Run these from ~spackPyTorch/~.
+
+#+begin_src bash
+git -C "$SPACK_ROOT" apply --check "$PWD/branch.diff" "$PWD/debug.diff"
+git -C "$SPACK_ROOT" apply "$PWD/branch.diff" "$PWD/debug.diff"
+spack info py-torch
+#+end_src
+
 *** CPU
-Normally, for a CPU build we would setup something like the following (modern
-PyTorch replaces ~python setup.py develop~ with ~pip install --no-build-isolation --no-deps -e .~):
+I used to pass a long list of ~USE_~ variables to ~setup.py~. The
+recipe has variants for many of them. For instance, ~+debug~
+selects debug mode and =~cuda= leaves out CUDA.
+
 #+begin_src bash
-DEBUG=1 USE_DISTRIBUTED=0 USE_MKLDNN=0 USE_CUDA=0 BUILD_TEST=0 USE_FBGEMM=0 USE_NNPACK=0 USE_QNNPACK=0 USE_XNNPACK=0 BUILD_CAFFE2=0 USE_KINETO=0 python setup.py develop
-#+end_src
-The rationale behind the build flags can be found in the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][upstream contributing
-guide]]. For us, this translates to
-(with the patch added for ~debug~):
-#+begin_src bash
-spacktivate .
-# CPU only, disable cuda
-# Also disable a bunch of optionals
-spack add py-torch@npeye -cuda -fbgemm -nnpack -mkldnn -test -qnnpack +debug
-spack concretize -f
-#+end_src
-However, we need to also register this package for development (with the branch
-setup previously), which is accomplished by:
-#+begin_src bash
-spack develop py-torch@npeye -cuda -fbgemm -nnpack -mkldnn -test -qnnpack +debug
-#+end_src
-This generates a sub-directory ~py-torch~ with the right branch checked out,
-along with the dependencies needed for the build. Additionally, the
-~python~ version is also localized to the ~spack~ installation spec.
-#+begin_src bash
-spack install # concretizes and installs
-#+end_src
-If additional dependencies are required for testing or other purposes, they are
-easily obtained. After making changes ~spack install~ will rebuild with the
-appropriate flags.
-*** CUDA Setup
-The good news is that updating the build system to use CUDA is very
-straightforward. While changing variants, it is occasionally necessary to
-forcibly clear out the cache.
-#+begin_src bash
-cd py-torch
-rm -rf build
-python setup.py clean
-# More extreme cases
-git submodule deinit -f .
-git clean -xdf
-python setup.py clean
-git submodule update --init --recursive --jobs 0
-# Modern PyTorch: pip install --no-build-isolation --no-deps -e .
-python setup.py develop
-#+end_src
-We will require the CUDA version to install the appropriate tool-chain.
-#+begin_src bash
-export NVCC_CUDA_VERSION=$(nvidia-smi -q | awk -F': ' '/CUDA Version/ {print $2}')
-spack add cuda@$NVCC_CUDA_VERSION
+spack env activate .
+cpu='py-torch@npeye%gcc@11.2.0+debug~cuda~fbgemm~mkldnn~nnpack~qnnpack~test'
+spack add "$cpu"
+spack develop py-torch@npeye
 spack concretize --force
 spack install
 #+end_src
-One caveat of CUDA installations (which cannot be dealt with here) is that
-~spack~ needs to have read/write access to ~/tmp/cuda-installer.log~ because of
-a [[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][ridiculous upstream bug]].
 
-Finally we update the ~spack.yaml~ to reflect our new changes:
+In this version of [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/cmd/develop.py][spack develop]], the default directory is the
+package name relative to the environment. If it doesn't exist Spack
+fetches the sources. The branch moved after April. Record the
+revision you actually have.
+
+#+begin_src bash
+git -C py-torch rev-parse HEAD
+python -c 'import torch; print(torch.__file__); print(torch.version.git_version)'
+#+end_src
+
+I run the Python command outside ~py-torch/~. Otherwise the source
+directory itself is on the import path. After editing the code in
+~py-torch/~ I run ~spack install~ again.
+*** CUDA Setup
+The example uses CUDA 11.3. The version in the header of [[https://docs.nvidia.com/deploy/nvidia-smi/index.html][nvidia-smi]] tells us
+what the driver supports. To identify the compiler on the path I use
+~nvcc --version~. To see which toolkit Spack chose I look in the
+concretized spec.
+
+The 2022 recipe also [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py#L86-L88][requires a compute capability]]. Here is a
+separate manifest for a device with compute capability 8.0. I would
+start in another directory for this build. There is no reason to
+clean out a tree containing local edits to change the build options.
+
 #+attr_html: :title spack.yaml
 #+begin_src yaml
 spack:
-  definitions:
-  - compilers: [gcc@11.2.0]
-    # add package specs to the `specs` list
   specs:
-  - py-ipython
-  - cuda@11.3
-  - py-torch@npeye+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test
+    - py-ipython
+    - cuda@11.3
+    - py-torch@npeye%gcc@11.2.0+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test cuda_arch=80
   view: true
   concretization: together
   develop:
     py-torch:
-      spec: py-torch@npeye+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test
+      spec: py-torch@npeye
+      path: py-torch
 #+end_src
-Which now works smoothly with ~spack install~.
-** Baseline Environment
-Finally, to test changes against the main branch upstream (~py-torch@main~ now
-that PyTorch renamed ~master~), it is useful to define a named environment:
+
+From the directory containing this second ~spack.yaml~ we can
+populate ~py-torch/~ and inspect the dependencies before building.
+
 #+begin_src bash
+spack env deactivate
+spack env activate .
+spack develop
+spack concretize
+spack find -c
+#+end_src
+
+One detail on a shared machine was the toolkit installer writing to
+[[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][/tmp/cuda-installer.log]]. A log left by another user could prevent
+the installation.
+** Baseline Environment
+For a comparison on the CPU I can now ask the same recipe for the
+release tag. I'll keep the switches and change the version.
+
+#+begin_src bash
+spack env deactivate
 spack env create pytorchBaseline
-spack -e pytorchBaseline add py-torch@main -cuda -fbgemm -nnpack -mkldnn -test -qnnpack
-spack -e pytorchBaseline add py-ipython
-spack -e pytorchBaseline config edit
-# Add compilers, concretization
-spacktivate pytorchBaseline
-spack concretize --force
+spack env activate pytorchBaseline
+spack add 'py-torch@1.11.0%gcc@11.2.0+debug~cuda~fbgemm~mkldnn~nnpack~qnnpack~test'
+spack add py-ipython
+spack concretize
 spack install
-# Do tests, compare
-# ...
-# Wrap up and deactivate
-despacktivate
+python -c 'import torch; print(torch.__file__); print(torch.version.git_version)'
+spack env deactivate
 #+end_src
 ** Conclusions
-Dependency management is always painful. CUDA management doubly so. Better
-workflows with [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_developer_workflows.html][spack dev-build]] are available for some packages, [[https://github.com/kokkos/kokkos/blob/master/Spack.md][like KOKKOS]], but
-~spack dev-build~ doesn't work yet for ~pytorch~, and also appears to be removed
-from the present set of tutorials. Personally, I'd still prefer ~nix~, but where
-~micromamba~ falls short in terms of source builds, ~spack~ is a good
-alternative, if one has the resources to rebuild everything needed.
-
-[fn:whatelse] It also integrates nicely with typical HPC modular workflows like LMod and has reasonable support for Windows
+The last two lines of Python output are the ones I want beside a
+bug report. They tell me which installation I imported and which
+revision it came from. A release and a moving branch can differ by
+many commits. To attribute a change to one patch I would run the
+same test on either side of that commit and compare the lock files.
 * DONE Supplements for SciPy 2022 :@conferences:@research:presentations:ramblings:fortran:python:posters:
 CLOSED: [2022-11-15 Tue 23:28]
 :PROPERTIES:
