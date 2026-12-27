@@ -311,161 +311,154 @@ that ~gmi~ use that interpreter.
 This particular example is a little unfair to [[/posts/mach-nix-niv-python/][mach-nix]]. When I
 wrote the snippet I was using ~mkPython~ from 3.0.2 to obtain all
 three from a requirements string. The [[https://github.com/DavHau/mach-nix][project]] is no longer maintained.
-** DONE Auto-discovering ~meson~ tests :meson:cpp:build:testing:
+** DONE Registering test programs with Meson :meson:cpp:build:testing:
 CLOSED: [2023-03-22 Wed 13:59]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: auto-disc-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A table of test executables and working directories, plus a way to feed a BLAS test from a file without building a shell command.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-One of the things I missed when I migrated from ~cmake~ to ~meson~ was the ease
-at which ~cmake~ discovers tests.
+When I moved a project from CMake to Meson I missed
+[[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]]. I also gave the first version of this note a
+rather misleading title. There are two different things we might
+want to list.
 
-#+begin_src cmake
-# Tests
-option(PACKAGE_TESTS "Build the tests" OFF)
-if(PACKAGE_TESTS)
-  find_package(GTest REQUIRED)
-  enable_testing()
-  include(GoogleTest)
-  add_subdirectory(gtests)
-endif()
-#+end_src
+- CMake can ask a GoogleTest binary for the names of the cases inside it.
+- In my ~meson.build~ I wanted a list of the binaries and a directory
+  in which to run each one.
 
-Thankfully, ~meson~ can kind of emulate this behavior, even in its restricted
-syntax. The key concept is *arrays* and their iterators.
+Suppose ~ImpDimerTest.cpp~ defines eight cases. With the following
+arrangement ~meson test --list~ still gives me one entry for the
+dimer. GoogleTest runs all eight cases when Meson starts that
+program.
 
+#+name: table-programs
 #+begin_src meson
-test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp']
-  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp'],
-  ['Improved Dimer', 'impldim_run', 'ImpDimerTest.cpp'],
-]
-foreach test : test_array
-  test(test.get(0),
-       executable(test.get(1),
-          sources : ['gtests/'+test.get(2)],
-          dependencies : [ prog_deps, gtest_dep, gmock_dep ],
-          link_with : proglib,
-          cpp_args : prog_extra_args
-                 ),
-      )
-endforeach
-#+end_src
+project('examples', 'cpp', default_options: ['cpp_std=c++17'])
+gtest = dependency('gtest', main: true)
 
-Now this is pretty neat already, but we can go a step further and augment this
-with a working directory concept.
-
-#+begin_src meson
-test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp', 'working_dir']
+# Label, target, source, working directory relative to the project.
+programs = [
   ['Improved Dimer', 'impldim_run', 'ImpDimerTest.cpp', 'gtests/data'],
   ['Matter converter', 'matter_run', 'MatterTest.cpp', 'gtests/data/systems/sulfolene'],
-  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp', ''],
+  ['String parser helpers', 'strparse_run', 'StringHelpersTest.cpp', '.'],
 ]
-foreach t : test_array
-  test(t.get(0),
-       executable(t.get(1),
-          sources : ['gtests/' + t.get(2)],
-          dependencies : [ prog_deps, gtest_dep, gmock_dep ],
-          link_with : proglib,
-          cpp_args : prog_extra_args
-                 ),
-        workdir : t.get(3) == '' ? meson.project_source_root() : meson.project_source_root() / t.get(3)
-      )
+foreach row : programs
+  exe = executable(row[1], 'gtests' / row[2], dependencies: gtest)
+  test(row[0], exe, workdir: meson.project_source_root() / row[3])
 endforeach
 #+end_src
 
-This is rather satisfying. Combined with some ~wraps~, it is also pretty
-portable.
+The filenames come from my project. I've left out the project library
+and its dependencies here. The last field is the useful bit. A dimer
+test that opens a file by name can keep doing so if we give
+[[https://mesonbuild.com/Reference-manual_functions.html#test][test]] the absolute path of the directory holding that file.
 
 *** Addendum: Tests with arguments
 
-Recently, some ~openblas~ work made me rethink how ~meson~ handles tests and arguments. It turns out something relatively simple in ~make~:
+Some work on OpenBLAS turned up a different problem. Here is the
+line I wanted to translate from a Makefile.
+
 #+begin_src makefile
-xblat2s: sblat2.o $(BLASLIB)
-	$(FC) $(FFLAGS) $(LDFLAGS) -o $@ $^
-run: all
+run: xblat2s
 	./xblat2s < sblat2.in
 #+end_src
 
-Is rather complicated to emulate directly within ~meson~. A wrapper is required, first in ~C~:
+The executable receives *no* arguments. The shell opens the input
+file and connects it to standard input before starting ~xblat2s~.
+Writing ~args: ['<', 'sblat2.in']~ gives the program two arguments
+and leaves it waiting for input.
 
-#+begin_src C
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+I used to assemble a shell command in C for this. A space in the
+path was enough to spoil that approach. Here is ~feed.py~.
 
-int main(int argc, char *argv[]) {
-    if (argc != 3) {
-        fprintf(stderr, "Usage: %s <executable> <input_file>\n", argv[0]);
-        return EXIT_FAILURE;
-    }
+#+name: table-stdin
+#+begin_src python
+from pathlib import Path
+import subprocess
+import sys
 
-    char command[1024];
-    snprintf(command, sizeof(command), "%s < %s", argv[1], argv[2]);
-
-    int result = system(command);
-    if (result != 0) {
-        fprintf(stderr, "Error: Command '%s' failed with return code %d.\n", command, result);
-        return EXIT_FAILURE;
-    }
-
-    return EXIT_SUCCESS;
-}
+program, data = sys.argv[1:]
+with Path(data).open("rb") as stream:
+    result = subprocess.run([Path(program).resolve()], stdin=stream)
+sys.exit(result.returncode)
 #+end_src
 
-Which can then be used within ~meson~:
+For a separate little project put ~feed.py~, ~sblat2.f~ and
+~sblat2.in~ from [[https://github.com/Reference-LAPACK/lapack/tree/v3.12.1/BLAS/TESTING][BLAS/TESTING]] beside this ~meson.build~. We need a
+Fortran compiler and a BLAS library.
 
+#+name: table-blas
 #+begin_src meson
-_blas_input_test_array = [#
-  # ['Pretty name', 'binary_name', 'BlahTest.cpp', 'inputfile.in']
-  ['Test REAL Level 2 BLAS', 'xblat2s', 'sblat2.f', 'sblat2.in'],
-]
-test_runner = executable('run_test',
-                         sources: ['run_test.c'],
-                         install: false)
-foreach _test : _blas_input_test_array
-  test_exe = executable(_test.get(1),
-                        sources : _test.get(2),
-                        link_with : netlib_blas,
-                       )
-  input_file = meson.project_source_root() / 'lapack-netlib/BLAS/TESTING' / _test.get(3)
-  test(_test.get(0), test_runner,
-       args: [test_exe, input_file],
-       workdir: meson.current_build_dir())
-endforeach
+project('blas-input', 'fortran')
+fc = meson.get_compiler('fortran')
+blas = fc.find_library('blas')
+runner = import('python').find_installation()
+exe = executable('xblat2s', 'sblat2.f', dependencies: blas)
+test('REAL Level 2 BLAS', runner,
+     args: [files('feed.py'), exe, files('sblat2.in')])
 #+end_src
 
-Passing the ~test_exe~ target object directly in ~args:~ tells Meson that the test depends on that executable, so ~meson test~ builds it automatically without compiling the whole tree first.
+#+name: table-run
+#+begin_src bash
+meson setup build
+meson test -C build --verbose
+cat build/sblat2.out
+#+end_src
+
+By passing ~exe~ in ~args~ we tell Meson to build ~xblat2s~ before
+running the test. But what did the test actually check? Meson saw the
+program exit with status zero. The first line of ~sblat2.in~ names
+the file where the Fortran driver writes its results, and Meson runs
+it in ~build/~. Here are two lines from my ~sblat2.out~.
+
+#+begin_example
+ SGEMV  PASSED THE TESTS OF ERROR-EXITS
+ SGEMV  PASSED THE COMPUTATIONAL TESTS (  3461 CALLS)
+#+end_example
+
+The first line tells me that ~SGEMV~ rejected bad arguments. The
+second is the one I was looking for when I sat down to test a BLAS
+implementation.
 
 ** DONE Catch2 and ~meson~ :meson:cpp:build:testing:
 CLOSED: [2025-07-26 Sat 19:58]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: catch2-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Catch2 test program needs one main. Here is how I pick the right Catch2 v3 dependency in Meson with pkg-config or CMake.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-With Catch2 v3, pkg-config ships lowercase ~catch2~ (custom ~main~) and ~catch2-with-main~ (bundled ~main~), using ~<catch2/catch_test_macros.hpp>~:
+The part I keep having to look up is which of the two Catch2 libraries
+supplies ~main~. For Catch2 v3 I include
+~<catch2/catch_test_macros.hpp>~ in my test files. If I have written
+my own ~main~, I use the following with ~pkg-config~. Here ~_deps~
+holds the dependencies of the code under test.
 #+begin_src meson
-test_deps = _deps + [dependency('catch2')]
+test_deps = _deps + [dependency('catch2', method: 'pkg-config', version: '>=3')]
 #+end_src
-To link the bundled ~main~ via pkg-config:
+More often I want Catch2 to supply ~main~, in which case I use this instead.
 #+begin_src meson
-test_deps = _deps + [dependency('catch2-with-main')]
+test_deps = _deps + [dependency('catch2-with-main', method: 'pkg-config', version: '>=3')]
 #+end_src
-When pkg-config files are absent (or on systems that only ship CMake configs), use the CMake method instead:
+On a machine with only the [[https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html][CMake configuration]], the equivalent of
+the second example is
 #+begin_src meson
-test_deps += [dependency(
+test_deps = _deps + [dependency(
   'Catch2',
   method: 'cmake',
+  version: '>=3',
   modules: ['Catch2::Catch2WithMain'],
 )]
 #+end_src
-The rest of the tests can be set up via auto-discovery [[https://rgoswami.me/snippets/auto-disc-meson-tests/][as discussed before]].
+For a custom ~main~ the CMake target is ~Catch2::Catch2~. Pick one
+of these definitions of ~test_deps~ and pass it to ~executable~ via
+~dependencies~. I use the same list for each test binary in the
+[[https://rgoswami.me/snippets/auto-disc-meson-tests/][test discovery example]].
 ** DONE Zotero Connector and Blog Posts :zotero:references:
 CLOSED: [2023-08-23 Wed 00:17]
 :PROPERTIES:
@@ -660,17 +653,22 @@ CLOSED: [2023-11-15 Wed 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: oshelf-ocr-dl
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I used one program to recover a TeX equation from an image and another to extract the text of a scanned PDF. Here is the short Python script I used in 2023.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-In general, ~detexify~ ([[https://detexify.kirelabs.org/][here]]) and [[https://rgoswami.me/posts/managing-scanned-books/][my ScanTools workflow]] are great. However,
-sometimes more can be done.
+I use [[https://detexify.kirelabs.org/][Detexify]] when I can draw a symbol and want its TeX name.
+For a whole equation on a page from [[https://rgoswami.me/posts/managing-scanned-books/][my scanner]], I wanted to try
+recognising the expression in one go.
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-The original 2023 setup below used the now-retired ~-c pytorch~ conda channel; today install PyTorch via ~conda-forge~ (or ~pip~ wheels from ~pytorch.org~), ensure ~pypdfium2 >= 4.25.0~ when rendering PDFs with ~doctr~, or look at newer full-document OCR tools such as ~marker~ or ~docling~ (or ~mathpix~ for commercial LaTeX OCR).
+These are notes from November 2023. The package commands below give
+the environment I was trying to put together. They don't pin its
+dependencies. I would check the recognised equations against the
+scan, particularly subscripts and minus signs.
 #+end_alert
 #+begin_src bash
 micromamba create -n textocr -c conda-forge python=3.11 torchvision
@@ -680,8 +678,10 @@ pip install python-doctr
 pip install nougat-ocr
 #+end_src
 
-The ~TeX~ tool ([[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]]) works great even via the terminal. The ~doctr~
-library is a bit more finicky, but can be a decent way to extract plain text when regular OCR tools fail (e.g. ~ocrmypdf~).
+For a single equation I used [[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]] from the terminal. For a
+PDF I wanted plain text that I could search. Here is my ~doctr~
+script. It writes a text file next to the input, so check that the
+name is free first.
 #+begin_src python
 import argparse
 from pathlib import Path
@@ -714,25 +714,36 @@ def main():
 if __name__ == "__main__":
     main()
 #+end_src
-Which is alright, called via ~python doctr_runner.py blah.pdf~.
+With ~python doctr_runner.py blah.pdf~ I get ~blah.txt~. This leaves
+the PDF alone. It doesn't add a searchable layer to the scanned pages.
 
-Or [[https://github.com/facebookresearch/nougat][Meta's nougat]], which is slower but generally better formatted:
+I also tried the following command. It was slower on my documents,
+though I preferred the formatting of the output.
 #+begin_src bash
 nougat blah.pdf -o output_dir
 #+end_src
 
-As of ~15-11-2023~, both these options had [[https://github.com/facebookresearch/nougat/issues/162][a known warning]] about a memory leak (addressed by upgrading ~pypdfium2 >= 4.25.0~).
+In November 2023 I saw [[https://github.com/facebookresearch/nougat/issues/162][this warning]] when rendering the pages. I keep
+the original PDF alongside the text. Searching the text gets me to a
+page, and the page is still where I read the equation.
 ** DONE Faster manual tests with ~cd -~ and ~spin~ :devenv:cmdline:
 CLOSED: [2023-11-19 Sun 23:34]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: manual-tests-popd-spin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Subshells from spin shell drop the directory stack but keep OLDPWD, so cd - jumps straight to a NumPy or SciPy reproducer directory.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: In Bash I can run spin shell in a NumPy checkout and use cd - to get back to the reproducer. I check which build Python imports before retesting.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Both NumPy and SciPy use ~spin~ as a frontend to call ~meson~ and set up an interactive subshell (~spin shell~, or ~spin run "$SHELL"~).
-Because a subshell does not inherit the parent shell's directory stack (~DIRSTACK~), ~popd~ inside ~spin shell~ is empty unless you pushed inside that subshell -- whereas ~OLDPWD~ *is* exported, so ~cd -~ jumps straight back to your reproducer directory and ~exit~ returns you to the NumPy/SciPy checkout:
+I tend to keep a small reproducer outside the NumPy checkout. I
+change into the checkout to build, then want to go straight back to
+the reproducer with the new build on ~PYTHONPATH~.
+
+The trick in Bash is to make that trip in one ~cd~. The new Bash
+process that ~spin shell~ starts has its own directory stack, so
+~popd~ has nothing to pop. It inherits the exported ~OLDPWD~.
+Provided my shell startup hasn't changed directories, ~cd -~ takes
+me back to the reproducer.
 #+begin_src bash
 # Generate reprex for bug
 cd ~/Git/Github/BuggyNP/gh2322/
@@ -743,7 +754,8 @@ cd ~/Git/Github/NumPy
 # Make changes, rebuild, and drop into a subshell with the built tree on PYTHONPATH
 spin shell
 cd -
-# Back in the gh2322 folder, test
+# Check what the new shell imports before trying the reproducer
+python -c 'import numpy; print(numpy.__file__)'
 python whatever.py
 exit
 # Back in NumPy root
@@ -752,7 +764,10 @@ spin shell
 cd -
 # and so on...
 #+end_src
-For one-off commands without opening a subshell, ~spin run -- python ~/Git/Github/BuggyNP/gh2322/whatever.py~ avoids switching shells altogether.
+When I only need to run the script once, I can use
+~spin run python ~/Git/Github/BuggyNP/gh2322/whatever.py~ from the
+checkout. I still use the interactive version for a script that opens
+a data file relative to the current directory.
 ** DONE Jupyter ~data~ helpers :devenv:jupyter:python:
 CLOSED: [2024-04-15 Mon 00:44]
 :PROPERTIES:
@@ -802,19 +817,19 @@ CLOSED: [2024-06-15 Sat 20:55]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rm2-ss
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Mirroring the tablet live on a Linux desktop over SSH with reStream, copying the static ARM binary over and keeping the IP in pass
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: My 2024 reMarkable 2 setup used reStream to mirror the tablet on Linux. The tablet ran the ARM binary and the desktop ran the shell script.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/snippets/rm2-ss/images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png")
 :END:
-Basically followed along the directions for [[https://github.com/rien/reStream][reStream]] [fn:notoltec].
+I used [[https://github.com/rien/reStream][reStream]] to show my reMarkable 2 screen on Linux in June 2024.[fn:notoltec] These notes describe the software on my tablet at the time. Check the project's supported devices and firmware before using them.
 - Got the SSH root password and IP from ~Settings > Help > Copyrights and licenses > General information (scroll to the bottom)~
 - Added the IP to the pass store via ~pass insert REMARKABLE_IP~
   + Queried via ~pass REMARKABLE_IP~
 - Added an ~ecdsa~ key, ~ssh-keygen -t ecdsa -C "MYMAIL" -f ~/.ssh/remarkable~
   + ~ssh-copy-id -i ~/.ssh/remarkable.pub root@"$(pass REMARKABLE_IP)"~
 
-The only slight point of deviation was using ~chezmoi~ to grab the local script [fn:alldots]:
+I kept the desktop script in my ~chezmoi~ setup.[fn:alldots]
 #+begin_src sh
 {{ if ne .chezmoi.os "windows" -}}
 zinit ice from"gh-r" as"program" bpick"*.sh" mv"restream.sh -> reStream"
@@ -822,41 +837,38 @@ zinit light rien/reStream
 {{ end -}}
 #+end_src
 
-Setting the actual binary on the reMarkable was also by the book (very thorough
-instructions):
+The ARM binary went on the tablet. I followed the project's instructions for that part.
 #+begin_src sh
 scp restream.arm.static root@"$(pass REMARKABLE_IP)":/home/root/restream
 ssh root@"$(pass REMARKABLE_IP)" 'chmod +x /home/root/restream'
 #+end_src
 
-With this, finally getting the shared window is a snap, as seen in Figure [[fig:remarkSSHView]]:
+This is the command I ran on the desktop to get the window in Figure [[fig:remarkSSHView]].
 #+begin_src sh
 REMARKABLE_IP=$(pass REMARKABLE_IP) reStream -p
 #+end_src
 
 #+DOWNLOADED: screenshot @ 2024-06-15 21:00:21
 #+NAME: fig:remarkSSHView
-#+CAPTION: Success!!! No clue what I was scribbling though..
+#+CAPTION: The tablet mirrored on my desktop. I have no idea what I was scribbling.
 #+ATTR_HTML: :alt Screenshot of a reMarkable tablet screen mirrored live on a Linux desktop via reStream over SSH.
 [[file:images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png]]
 
 
 [fn:alldots] All my dotfiles [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][are here]]
-[fn:notoltec] Unfortunately, ~toltec~ doesn't support OS versions 3.x and up... [[https://github.com/toltec-dev/toltec/discussions/673][yet]]
-** DONE Dual-boot Bitlocker Drives :config:archlinux:encryption:dualboot:windows:
+[fn:notoltec] I was using the 3.x firmware. At the time [[https://github.com/toltec-dev/toltec/discussions/673][support in Toltec was still under discussion]].
+** DONE Dual-boot BitLocker drives :config:archlinux:encryption:dualboot:windows:
 CLOSED: [2024-07-28 Sun 14:33]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: db-btl-drives
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Where cryptsetup fails on partially encrypted BitLocker drives, dislocker prompts for the key so ntfs-3g can mount the decrypted volume read-only.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: cryptsetup 2.7.3 reported a partially decrypted BitLocker volume on my dual-boot machine. These are my notes on mounting the Windows filesystem read-only.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-~cryptsetup~ has partial support for ~bitlocker~ encrypted drives, but
-~dislocker~ works better with dual-booted machines.
-
-Crucially ~cryptsetup~
-doesn't work with partially encrypted drives.
+I needed a file on the Windows partition of my dual-boot machine. The
+useful bit of the error from ~cryptsetup~ was /partially decrypted/. This
+was the version and the partition I had at the time.
 
 #+begin_src bash
 cryptsetup --version
@@ -865,82 +877,87 @@ sudo cryptsetup --type bitlk open /dev/nvme0n1p3 windows
 # Activation of partially decrypted BITLK device is not supported.
 #+end_src
 
-Usage of ~dislocker~ is rather straightforward[fn:1].
-Default to read-only (~-r~ and ~-o loop,ro~) unless Windows Fast Startup / hibernation is disabled -- mounting a hibernated NTFS partition read-write risks corrupting the filesystem.
-Pass ~-p~ (recovery password) or ~-u~ (user password) with no argument so ~dislocker~ prompts interactively instead of leaking secrets into shell history.
+I used ~dislocker~ and mounted the NTFS filesystem inside it. Both mounts
+are read-only. The second one needs the file provided by the first.
+
+Check the volume against the device list on your own machine. The example
+uses the partition above. With no value after ~-p~, ~dislocker~ asks for
+the recovery password at the prompt.
 
 #+begin_src bash
 sudo mkdir -p /media/{bitlocker,Windows}
-# Find the BitLocker partition (verify if you have more than one)
-BTLDRIVE=$(sudo blkid -t TYPE=BitLocker -o device | head -n 1)
-# Use -p for interactive recovery-key prompt (or -u for user password); drop -r and ro only if Windows was fully shut down
-sudo dislocker -r -v -V "$BTLDRIVE" -p -- /media/bitlocker
-# Type might also be exfat depending on the configuration
+sudo blkid -t TYPE=BitLocker -o device
+BTLDRIVE=/dev/nvme0n1p3  # replace with your Windows partition
+sudo dislocker -r -V "$BTLDRIVE" -p -- /media/bitlocker
 sudo mount -t ntfs-3g -o loop,ro /media/bitlocker/dislocker-file /media/Windows/
 #+end_src
 
-Cleanup is equally straightforward: unmount the inner filesystem before the outer FUSE mount.
+I unmount them in reverse order so NTFS is finished with ~dislocker-file~ first.
 
 #+begin_src bash
 sudo umount /media/Windows && sudo umount /media/bitlocker
 #+end_src
 
 [fn:1] From this [[https://www.baeldung.com/linux/bitlocker-encrypted-device][reference article]] and the Kali Linux [[https://www.kali.org/tools/dislocker/][page]].
-** DONE Sharing Bluetooth Keys :dualboot:config:windows:
+** DONE Pairing a Bluetooth mouse on a dual-boot machine :dualboot:config:windows:
 CLOSED: [2024-07-28 Sun 14:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: share-db-bluetooth-keys
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Avoiding re-pairing between Windows and Linux by exporting keys from the Windows registry hive with regipy into /var/lib/bluetooth
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A Bluetooth mouse paired in Windows can stop reconnecting in Linux. On a mouse with several slots we can keep one pairing for each system.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Re-pairing bluetooth devices in Windows and Linux is annoying. [fn:1]
-The ArchWiki article on [[https://wiki.archlinux.org/title/Bluetooth_mouse][bluetooth mouse management]] links to a [[https://gist.github.com/5shekel/8b4998a69903438a6aac2f01a44463d3][helpful gist]] (which requires ~regipy~).
-Combined with the BitLocker [[Dual-boot Bitlocker Drives][setup described earlier]], back up ~/var/lib/bluetooth~, inspect both the downloaded script and its generated ~./bluetooth~ output before copying anything as root, and keep ownership/permissions tight (~root:root~, ~0700~ dirs, ~0600~ key files):
-#+begin_src bash
-wget "https://gist.githubusercontent.com/5shekel/8b4998a69903438a6aac2f01a44463d3/raw/622a55c3a5bc1929369047c831a3f10e6988a195/export-ble-infos.py"
-# Inspect export-ble-infos.py; if it fails on CSRK, comment out:
-# config['LocalSignatureKey']['Key'] = read_reg('CSRK', 'hex16')
-python export-ble-infos.py -s "/media/Windows/Windows/System32/config/SYSTEM"
-sudo cp -a /var/lib/bluetooth "/var/lib/bluetooth.bak.$(date +%F)"
-sudo cp -r ./bluetooth/. /var/lib/bluetooth/
-sudo chown -R root:root /var/lib/bluetooth
-sudo find /var/lib/bluetooth -type d -exec chmod 0700 {} +
-sudo find /var/lib/bluetooth -type f -exec chmod 0600 {} +
-sudo systemctl restart bluetooth.service
-rm -rf ./bluetooth
-#+end_src
-[fn:1] Often pairing devices is easier in Windows anyway
+What I found tedious about dual booting was having to pair my
+Bluetooth devices again.
+
+On a mouse with a selector for several computers, we can give Windows one
+slot and Linux another. Pick the slot before pairing in
+[[https://support.microsoft.com/en-us/windows/hardware/bluetooth/pair-a-bluetooth-device-in-windows][Windows]] or
+[[https://help.gnome.org/gnome-help/bluetooth-connect-device.html][GNOME]]. Changing slots on the mouse then takes care of the
+switch after a reboot.
+
+For a single-slot device the pairing may need to be repeated. I have
+withdrawn the registry export from this note. It copied pairing secrets
+and could overwrite the settings for every other device on the machine.
 ** DONE Extending ~sway~ monitors :sway:config:wayland:archlinux:
 CLOSED: [2024-08-13 Tue 07:25]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: sway-mon-ext
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: To place a screen on the left in Sway I need its own logical width. To place it on the right I need the width of the laptop panel.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-For a laptop, assuming the primary screen is always the one it comes with, an
-easy approach to position screens left or right of the built-in panel is:
+I take the top left corner of the laptop panel as the origin.
+The panel on this machine is ~eDP-1~ and the external monitor
+is ~DP-1~. To get the names and set the origin I use
 #+begin_src bash
 # Get display names, -p for plain text
 swaymsg -t get_outputs -p | grep Output
-Output eDP-1 'Chimei Innolux Corporation 0x1417 Unknown' (focused)
-Output DP-1 'Lenovo Group Limited M14 V904H2WF'
+# Output eDP-1 ... (focused)
+# Output DP-1 ...
 # Anchor the primary display at the origin
 swaymsg 'output eDP-1 position 0 0'
 #+end_src
-Query logical layout widths via ~.rect.width~ (not ~.current_mode.width~, which ignores HiDPI scaling and would create gaps or overlaps), and use the external monitor's own width when placing it to the left:
+Suppose the external display has 3840 pixels across and a scale
+of two. Its left edge belongs at ~-1920~ in logical coordinates.
+The [[https://man.archlinux.org/man/sway-ipc.7.en][IPC reply]] already gives us that width in ~rect.width~.
 #+begin_src bash
-# -r for json format
-PRIMARY_WIDTH=$(swaymsg -t get_outputs -r | jq -r '.[] | select(.name == "eDP-1") | .rect.width')
-EXT_WIDTH=$(swaymsg -t get_outputs -r | jq -r '.[] | select(.name == "DP-1") | .rect.width')
-# Left of primary (shifted left by the external monitor's logical width)
-swaymsg "output DP-1 position -${EXT_WIDTH} 0"
-# Right of primary (starts at the right edge of the primary monitor)
-swaymsg "output DP-1 position ${PRIMARY_WIDTH} 0"
+outputs=$(swaymsg -t get_outputs -r)
+panel=$(jq -er '.[] | select(.active and .name == "eDP-1") | .rect.width' <<< "$outputs")
+external=$(jq -er '.[] | select(.active and .name == "DP-1") | .rect.width' <<< "$outputs")
 #+end_src
-This can be wrapped into a small helper script; for interactive layout or automatic per-profile switching, ~wdisplays~ and ~kanshi~ handle the same job cleanly.
+
+I use one of the following, depending on where I've put the monitor.
+
+#+begin_src bash
+# On the left, the external monitor ends at zero
+swaymsg "output DP-1 position -${external:?} 0"
+
+# On the right, it starts where the laptop panel ends
+swaymsg "output DP-1 position ${panel:?} 0"
+#+end_src
 ** TODO Using ~pixi~ with ~R~ packages
 The ~conda~ compilers cause some oddities during ~check~ even if ~.pixi~ is
 ignored via ~use_build_ignore~. However it is sufficient to simply ~touch~ the
@@ -1181,78 +1198,54 @@ CLOSED: [2024-07-26 Fri 19:56]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mamba-colab-usage
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Installing conda-forge packages in Google Colab with standalone micromamba and Python environment patches so the kernel never has to restart
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I wanted LFortran in a Colab notebook. Running it with micromamba in a Bash cell lets me keep the notebook's Python kernel as it is.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I am not particularly fond of web-based programming workflows.
-They feel ephemeral to my dated sensibilities.
-However, Google Colaboratory is often the only source I have access to in order to use GPU resources at a reasonable cost without long wait times on an HPC cluster.
-Many packages in computational physics and chemistry rely on ~conda-forge~, which Colab does not ship out of the box.
-If a kernel restart is fine, [[https://github.com/conda-incubator/condacolab][condacolab]] (v0.2+ uses ~pixi~ rather than legacy Mambaforge installers) is the shortest route, but when I want a standalone ~micromamba~ binary in shell cells without restarting the kernel, the snippet below still works.
-
-I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
-For manual setups I prefer ~micromamba~.
+I wanted to try ~lfortran~ on Colab. I had a snippet for
+Miniconda which assumed that activating an environment in one cell
+would carry over to the next one. This is rather easy to check.
 
 #+begin_src bash
 %%bash
-wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
+export COMPILER=lfortran
+echo "$COMPILER"
 #+end_src
 
-Note the use of the cell level ~%%bash~ magic, instead of using the single line ~!~ escape, it is not a great idea to mix languages in one cell for posterity.
+In a second cell try
 
-Problematically, though we can set environment variables through the ~%env~ magic, there is no way to set them programmatically, and importantly, shell scripts which set paths do not persist between cells.
-
-Thankfully we can solve this with a little monkey patching and some base ~python~ libraries.
-
-#+begin_src python
-import os # For environment manipulation
-import sys # For path manipulation
-#+end_src
-
-Colab notebooks run relative to ~/content~ rather than ~$HOME~ (which is actually ~root~).
-
-Normally the workflow with ~micromamba~, say on a CI runner, looks like:
-#+begin_src bash
-eval "$(./bin/micromamba shell hook -s posix)"
-# Use it
-micromamba activate
-#+end_src
-
-A little bit of staring at the ~activate~ function shows that this dispatches a call to ~micromamba shell --shell bash~ which in turn sets the following (recast into ~python~):
-
-#+begin_src python
-%env MAMBA_ROOT_PREFIX=/content/mmb
-os.environ['PATH'] = "/content/mmb/bin:/content/mmb/condabin:/content/bin:" + os.environ['PATH']
-os.environ['CONDA_PREFIX'] = "/content/mmb"
-os.environ['CONDA_SHLVL'] = '1'
-os.environ['CONDA_DEFAULT_ENV'] = 'base'
-os.environ['CONDA_PROMPT_MODIFIER'] = 'base'
-#+end_src
-
-Since ~micromamba~ interacts with the Anaconda registry, needing to set ~CONDA_*~ variables should not come as a surprise. ~PS1~ is also modified, but this would be pointless on Colab.
-
-Before continuing, check which Python version Colab currently runs (~!python --version~) and pass that version to ~micromamba~ instead of the historical ~python=3.7~ from the original runtime (current Colab runtimes use Python 3.12 or 3.13).
-
-For my example, I wanted to try out ~lfortran~:
 #+begin_src bash
 %%bash
-PYVER=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-micromamba install -p /content/mmb -c conda-forge -y "python=${PYVER}" lfortran numpy scipy numba cytoolz tqdm psutil opt_einsum autoray matplotlib networkx slepc slepc4py
-micromamba install -p /content/mmb -c conda-forge -y ipython pip # For Jupyter stuff
+echo "${COMPILER-unset}"
 #+end_src
 
-For an interactive shell session, I used ~gsocket~ (inspect remote scripts before piping to ~bash~, and check Colab's current terms on remote shells):
+We get ~unset~. Each [[https://ipython.readthedocs.io/en/stable/interactive/magics.html#cellmagic-bash][Bash cell]] runs in its own process.
+Files, on the other hand, are still there. That is enough if what
+I need is a compiler.
+
+I use the [[https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html][standalone micromamba binary]] in ~bin/~ under the notebook's
+working directory. Here is the setup cell for a Linux x86-64 runtime.
+
 #+begin_src bash
-bash -c "$(curl -fsSL https://gsocket.io/x)"
+%%bash
+set -euo pipefail
+curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest |
+    tar -xj bin/micromamba
+./bin/micromamba create -y -p "$PWD/fort" -c conda-forge lfortran
 #+end_src
 
-Now on a local machine:
+And in a new cell, with the same working directory,
+
 #+begin_src bash
-S="something" bash -c "$(wget -qO- https://gsocket.io/x)"
-# Now logged into the Colab machine
-lfortran # Profit from interactive Fortran!
+%%bash
+./bin/micromamba run -p "$PWD/fort" lfortran --version
 #+end_src
+
+The argument to [[https://mamba.readthedocs.io/en/latest/user_guide/micromamba.html][micromamba run]] names the environment on disk.
+The Python kernel hasn't changed. In particular, installing NumPy
+into ~fort~ wouldn't change which NumPy I get from ~import numpy~
+in the notebook. For that use case I'd put [[https://github.com/conda-incubator/condacolab][condacolab]] in the
+first cell and account for the kernel restart.
 ** DONE Nix Shell and Locales :nix:
 CLOSED: [2023-07-26 Wed 19:57]
 :PROPERTIES:
@@ -1303,30 +1296,35 @@ For getting started with Zotero (including WebDAV sync and migrating from Mendel
 - zotext
 - Zotero LibreOffice Integration
 - [[https://github.com/northword/zotero-format-metadata][Zotero Linter]] for adding italics and other HTML tags to titles and more easily
-** DONE Hyread Color E-Ink ~adb~ rules :adb:ereaders:
+** DONE HyRead Color E-Ink ~adb~ rules :adb:ereaders:
 CLOSED: [2024-08-26 Mon 19:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: hyread-adb-rules
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Finding the e-reader USB IDs with lsusb, writing a local udev rule for user access, and reloading with udevadm so it shows up in adb
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I compare lsusb before and after plugging in my HyRead reader, then use the two IDs in a udev rule for the logged-in user.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Plug in the reader with USB debugging enabled and run ~lsusb~ to find its ~<vendor_id>:<product_id>~ pair (e.g. comparing ~lsusb~ output before and after connecting so you do not match another USB device such as a built-in webcam):
+I run ~lsusb~ twice, once with the HyRead unplugged and once with
+it connected. The line I want is the one that appears the second
+time. The bus and device numbers can change when I reconnect it.
 #+begin_src bash
 lsusb
 # Bus 003 Device 005: ID <vendor_id>:<product_id> ...
 #+end_src
 
-Place a local udev rule using those IDs (with ~TAG+="uaccess"~ so the active console user gets access, plus ~GROUP="adbusers"~ and ~MODE="0660"~):
+The two hexadecimal numbers on either side of the colon go into
+the rule below, without the angle brackets. On a desktop using
+~systemd-logind~, ~uaccess~ gives the active local user access.
 #+attr_html: :title /etc/udev/rules.d/52-hyread-adb.rules
 #+begin_src bash
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", MODE="0660", GROUP="adbusers", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_adb"
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_fastboot"
+SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", TAG+="uaccess"
 #+end_src
 
-Reload and re-trigger USB rules via ~sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb~, then reconnect the device so it shows up in ~adb devices~.
+I reload the rules with ~sudo udevadm control --reload-rules~ and
+reconnect the reader. With USB debugging enabled, [[https://developer.android.com/tools/adb][adb devices]]
+should list it. The first connection also needs confirmation on
+the reader.
 ** TODO Overrides and Nix
 I recently had to extend my ~nix~ installed ~git~ version to get ~git-svn~ and to upgrade to the latest version. This was fairly straightforward.
 #+begin_src nix
@@ -1363,7 +1361,8 @@ CLOSED: [2025-07-26 Sat 19:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-unmerged-cycle
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: During a rebase I open the first unmerged file in Emacs, stage it and repeat. Here are the Bash and Nushell versions, including filenames with a newline.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 During a rebase I often only want the first of the unmerged files.
@@ -1396,8 +1395,9 @@ fi
 same thing again to get the next one. With no conflicts there is nothing
 to open.
 
-The slightly long winded business with ~-z~ is for filenames containing
-spaces [fn:: Or, for that matter, a newline.].
+Git can quote a filename containing a tab or a newline. With ~-z~ we
+get the name as it stands, followed by a NUL. A newline is then part of
+the name.
 ** DONE Search and merge with ~git~ filtered repositories :git:cmdline:
 CLOSED: [2025-09-04 Thu 02:10]
 :PROPERTIES:
@@ -1513,26 +1513,36 @@ CLOSED: [2025-07-26 Sat 19:43]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: cold-storage-compression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Archiving local copies of published data with tar and maximum-level lrzip, removing the tarball only on success, and unpacking with lrunzip
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: For a local copy of a simulation archive I use tar and lrzip. Here is how I check the compressed file and list its contents before unpacking it.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Recently some of my older publications were accepted and naturally were archived
-on the Materials Archive. That being said, local copies are also nice to have.
-The best compression I know of is via [[https://wiki.archlinux.org/title/Lrzip][Lzma RZIP]] (note that ~-U -L 9~ uses maximum RAM and CPU for cold archival; drop ~-U~ or lower ~-L~ on memory-constrained machines, and chain with ~&&~ so the source tarball is removed only if compression succeeds):
+I like to keep a local copy of the data I deposit with a paper.
+With a directory of related calculations there are often long
+stretches of text in common, several files apart. This is the sort of
+thing [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][lrzip]] is meant for. I give it one tarball to work on.
+
 #+begin_src bash
 lrzdir=gprd_sella_bench
-tar cvf "${lrzdir}.tar" "$lrzdir" && \
-    lrzip -Uvvp "$(nproc)" -S .lrz -L 9 "${lrzdir}.tar" && \
-    rm -fv "${lrzdir}.tar"
-unset lrzdir
-#+end_src
-Which should be decompressed with:
-#+begin_src bash
-lrunzip -o - gprd_sella_bench.tar.lrz | tar xvf -
+tar -cf "${lrzdir}.tar" "$lrzdir" &&
+    lrzip -L 9 "${lrzdir}.tar" &&
+    lrzip -t "${lrzdir}.tar.lrz"
 #+end_src
 
-Though I do hear good things about ~7z~ [[https://softwarerecs.stackexchange.com/questions/49019/which-compression-utility-should-i-use-for-an-extremely-large-plain-text-file][too]].
+The last command tests the compressed file. To see what I put in
+it, I can also ask ~tar~ for a listing without writing out the
+intermediate tarball.
+
+#+begin_src bash
+lrunzip -o - gprd_sella_bench.tar.lrz | tar -tf -
+#+end_src
+
+To unpack my copy I run the same pipeline with ~tar -xf -~ in an
+empty directory. I keep the original until I've compared the files.
+
+A small correction to the flags I used here. ~-L 9~ sets the
+compression level. ~-U~ lets the compression window grow beyond the
+available RAM. I've left the latter out.
 ** TODO Local TeX Configurations :@personal:workflow:tools:tex:
 Although ~tectonic~ has gotten better at compiling arbitrary ~TeX~ snippets, for
 my local Linux machines I still prefer to keep the possibility of getting full
@@ -1545,26 +1555,31 @@ CLOSED: [2025-07-19 Sat 19:54]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: gui-tmux-desktop
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A detached tmux login shell launches OVITO from a desktop entry and exits when it closes, though a fixed session name allows only one instance.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: OVITO ran from a login shell but failed from the launcher. My desktop entry gives Bash one command and lets tmux own the session until OVITO exits.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I was having trouble launching ~ovito~ from a desktop file without a login shell environment.
-Running it inside a detached ~tmux~ session (which exits automatically once ~ovito~ closes) does the trick cleanly:
+OVITO ran from a terminal but failed when I clicked its icon. I
+wanted my login shell to set up the environment in both cases.
+The desktop launcher parses the
+[[https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html][Exec line]] before Bash sees any of it.
 #+begin_src desktop
 [Desktop Entry]
 Name=OVITO
 Type=Application
-Exec=/usr/bin/tmux new-session -d -s ovito 'bash -lc "$HOME/.local/bin/ovito"'
+Exec=/usr/bin/tmux new-session -d -s ovito bash -lc "exec ~/.local/bin/ovito"
 Icon=ovito
 Terminal=false
 StartupNotify=false
-Categories=Education;Science;Mathematics;
+Categories=Science;
 Comment=Open Visualization Tool
 #+end_src
-Because ~tmux~ tears down the session as soon as the command exits, there is no need for process substitution or an explicit ~tmux kill-session~.
+The double quotes keep the last argument together. [[https://man.openbsd.org/tmux.1][tmux]] passes
+that argument to ~bash -lc~, which expands the tilde. I use ~exec~
+so that closing OVITO also closes the only pane in the session.
 
-One caveat is that the fixed session name (~-s ovito~) only allows a single instance at a time.
+I've named the session ~ovito~. To allow a second instance, drop
+~-s ovito~ and let ~tmux~ choose a name.
 ** TODO ~noweb~ idiosyncrasies :@programming:tools:emacs:workflow:orgmode:
 
 ~noweb~ allows for the expansion of snippets in place, so something like this
@@ -1630,17 +1645,24 @@ CLOSED: [2025-01-26 Thu 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mesa-sway-bugs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Software rendering with WLR_RENDERER=pixman works around an Intel EGL crash, alongside fixing VirtualGL group permissions on /dev/dri/renderD128.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: After a Mesa upgrade Sway stopped at EGL initialization on my Intel laptop. Trying pixman helped separate the renderer problem from access to the render node.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments false
 :END:
-Recently upgraded my system only to have ~sway~ crash with an ~egl~ error, which
-was odd, given that I'm on an Intel GPU. At first it seemed to be a ~glvnd~ bug,
-as noted from the ~sway~ issue tracker, but it turned out to be a ~mesa~ bug.
-Can be worked around with ~WLR_RENDERER=pixman sway~ which uses software only
-rendering.
+I upgraded the laptop and ~sway~ stopped with an EGL
+error. Going through the Sway issue tracker I first suspected
+~glvnd~. The problem on this Intel machine turned out to be in
+Mesa.
 
-Another issue was group permissions on ~/dev/dri/renderD128~: because VirtualGL was installed on that machine, it had switched the render node's group to ~vglusers~, requiring ~sudo usermod -a -G vglusers "$USER"~ (on standard systems without VirtualGL, ~/dev/dri/renderD128~ uses the ~render~ / ~video~ groups alongside ~systemd-logind~ seat ACLs).
+#+begin_src bash
+WLR_RENDERER=pixman sway
+#+end_src
+
+That gave me a desktop with software rendering while I looked
+into it. There was a second complication on this machine.
+~ls -l /dev/dri/renderD128~ showed ~vglusers~ as the group.
+I'd installed VirtualGL. That explains the rather odd group name
+for anyone comparing notes with a stock installation.
 ** DONE Replacing ~git-subrepo~ with ~josh-filter~ :workflow:tools:git:
 CLOSED: [2025-08-12 Tue 03:28]
 :PROPERTIES:
@@ -1697,40 +1719,51 @@ CLOSED: [2025-08-06 Wed 16:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: caching-accel-meson
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Passing two Meson native files to meson setup: mold links C, C++, and Fortran, and ccache wraps gcc and g++ while gfortran stays unwrapped
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I keep the choice of linker and compiler cache in separate Meson native files. This lets me try mold with or without ccache in a mixed C, C++ and Fortran build.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-~mold~ is an easy win, with the following native file (~c_ld = 'mold'~ already makes Meson pass ~-fuse-ld=mold~, so only extra linker flags need to go in ~*_link_args~):
+After changing one C++ file in a Python extension, I have to recompile
+that file and relink the extension. A compiler cache can help with the
+former if I've built the same file before. I still have to wait for the
+linker.
+
+For the linker I have the following in ~nativeFiles/mold.ini~. With GCC,
+Meson supplies ~-fuse-ld=mold~ from the entries under ~[binaries]~.
 #+begin_src conf
 [binaries]
 c_ld = 'mold'
 cpp_ld = 'mold'
 fortran_ld = 'mold'
-[built-in options]
-# mold 1.11.0 or later needed due to https://github.com/rui314/mold/issues/1017
-# --no-as-needed temporarily necessary due to the seeming return of https://github.com/rui314/mold/issues/1017
-c_link_args = ['-Wl,--no-as-needed']
-cpp_link_args = ['-Wl,--no-as-needed']
-fortran_link_args = ['-Wl,--no-as-needed']
 #+end_src
-~ccache~ can be used to cache and rebuild C/C++ quicker as well (Meson auto-detects ~ccache~ when installed, and ~ccache~ does not cache Fortran ~gfortran~ compilations, so keep ~FC~ unwrapped):
+
+I had a ~-Wl,--no-as-needed~ in each of the ~*_link_args~ as well,
+on account of [[https://github.com/rui314/mold/issues/1017][this problem with GSL]]. That changes which shared
+libraries the executable keeps. I'd leave it out unless the problem
+actually turns up.
+
+For a single build I can tell Meson exactly which commands to use.
+I put ~ccache~ in front of the two C family compilers and leave
+~gfortran~ alone.
 #+begin_src bash
 CC="ccache gcc" CXX="ccache g++" FC="gfortran" meson setup b2dir --native-file nativeFiles/mold.ini
 #+end_src
-Or in another native file:
+For repeated use this becomes ~nativeFiles/ccache_gnu.ini~.
 #+begin_src conf
 [binaries]
 c = ['ccache', 'gcc']
 cpp = ['ccache', 'g++']
 fortran = 'gfortran'
 #+end_src
-This can be called in a cascade:
+I can then pass both files to ~meson setup~ in a fresh directory.
 #+begin_src bash
-meson setup b2dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
+meson setup b3dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
 #+end_src
-Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
-single binary extension, [[https://github.com/mozilla/sccache][sccache]].
+
+~meson compile -C b3dir -v~ shows the actual commands. Look for
+~ccache~ on the compilation lines and ~-fuse-ld=mold~ on the link
+line. ~ccache -s~ tells us whether any of those compilations were
+cache hits.
 ** DONE Skipping sccache under ~act~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
@@ -1763,39 +1796,39 @@ CLOSED: [2025-07-19 Sat 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: environments-cibuildwheel
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A before-build hook can tell me which Python will build a wheel. To set an environment variable for the build itself, I put it in pyproject.toml.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-As kanged from NumPy (pinned to the commit where this helper lived).
+I came across this while reading [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy's wheel build script]]. At that
+revision they needed to distinguish free-threaded builds. Here's the
+bit I tend to reuse, cut down to printing what we found.
+
+#+attr_html: :title tools/wheels/cibw_before_build.sh
 #+begin_src bash
-set -xe
-# Kanged from NumPy:
-# https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh
+set -eu
+python - <<'PY'
+import sysconfig
 
-# remove any cruft from a previous run
-rm -rf build
-
-# TODO: delete along with enabling build isolation by unsetting
-# CIBW_BUILD_FRONTEND when numpy is buildable under free-threaded
-# python with a released version of cython
-FREE_THREADED_BUILD="$(python -c"import sysconfig; print(bool(sysconfig.get_config_var('Py_GIL_DISABLED')))")"
-if [[ $FREE_THREADED_BUILD == "True" ]]; then
-    python -m pip install setuptools
-    python -m pip install -i https://pypi.anaconda.org/scientific-python-nightly-wheels/simple cython numpy
-fi
+print("Free-threaded build", bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
+PY
 #+end_src
-Which works quite nicely, just from within ~pyproject.toml~:
+
+I run this once per wheel with [[https://cibuildwheel.pypa.io/en/stable/options/#before-build][before-build]].
+
 #+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.cibuildwheel]
-before-build = "bash {project}/tools/wheels/cibw_before_build.sh {project}"
+before-build = "bash {project}/tools/wheels/cibw_before_build.sh"
 
-# Note: exports inside before-build run in a subshell and do not persist to the wheel build;
-# declare OS-specific environment variables in pyproject.toml instead:
 [tool.cibuildwheel.linux]
 environment = { OPENBLAS_VERBOSE = "0" }
 #+end_src
-Because ~before-build~ executes in its own shell process, use it for filesystem prep or pre-installing build dependencies, and use per-OS ~[tool.cibuildwheel.<os>]~ ~environment = { ... }~ tables when you need environment variables propagated into the build step.
+
+There's a small trap here. If I ~export OPENBLAS_VERBOSE=0~ in the
+script, the setting disappears along with the shell that ran it.
+Putting it under ~tool.cibuildwheel.linux~ makes it available to the
+wheel build as well.
 ** DRAFT Handling ~gh~ auth
 #+begin_src bash
 BROWSER=false gh auth login
@@ -1805,23 +1838,21 @@ CLOSED: [2025-07-26 Sat 19:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: terminal-slack-pidgin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Joining browser Local Storage and cookie tokens as a slack-libpurple password for Pidgin, and closing the browser tab instead of signing out
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A correction to my note on Pidgin and Finch, and how to sign out of a Slack session you no longer control.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Slack is unusable. Pidgin and Finch are marginally better. [[https://github.com/dylex/slack-libpurple][slack-libpurple]] works with a password generated from the Local Storage and Cookies of a browser session as follows [fn:: First described [[https://github.com/dylex/slack-libpurple/pull/162#issue-1311170227][here]]]:
-- Get the main token (~$MAIN~) via devtools->Application->Storage->Local Storage (search for ~xoxc-~)
-  + Search for ~xoxc~ then find it under ~localConfig_v2/teams/token~
-- Get the Cookies ~d~ token (~$COOKIE~) from:
-  + devtools->Application->Storage->Cookies-> ~d~ (keep the ~xoxd-~ value URL-encoded if your browser displays it decoded)
-Join them together with a space so it is ~$MAIN $COOKIE~ and use that as the password for Pidgin.
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-Signing out of that browser session revokes the token pair (simply close the tab instead), and because Slack deprecated legacy RTM endpoints, workspace compatibility depends on current ~slack-libpurple~ support.
-#+end_alert
+I wanted Slack in a terminal.
+Pidgin and Finch were the clients I tried.
+
+I've withdrawn the recipe I had here.
+It depended on handing a second program access to a signed-in browser
+session.
+That access can outlive the window in which you signed in.
+
+If you used the recipe, remove the saved account from the client.
+Slack documents how to [[https://slack.com/help/articles/214613347-Sign-out-of-Slack][sign out of the other sessions]] from your account
+settings.
 # TODO(rg) :: Later, setup ~gntrc~ from ~man finch~ to use ~nchat~ like bindings.
 ** TODO Audio wrangling
 #+begin_src bash
@@ -1832,38 +1863,52 @@ mp3splt -S 49 output.mp3
 # or, native but might cut frames
 split -b 49M output.mp3 49mb_part_ --additional-suffix=.mp3
 #+end_src
-** DONE Remote ~lldb~ on MacOS :debugging:macos:
+** DONE Debugging from a remote shell on macOS :debugging:macos:
 CLOSED: [2025-07-25 Fri 19:51]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: lldb-macos-remote
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Launching a program under LLDB and attaching to one already running are separate checks. I had conflated the two in my notes on macOS.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Didn't look into why too much, but:
+I had bundled two quite different problems together here.
+One was running ~lldb~ on a Mac over SSH.
+The other was whether the debugger could attach to my program.
+
+I would first check that I can launch my own debug build from a
+terminal on the Mac.
+
 #+begin_src bash
-sudo DevToolsSecurity -enable
-spctl developer-mode enable-terminal
-sudo security authorizationdb write system.privilege.taskport.debug allow
+lldb ./my_program
 #+end_src
-does the trick.
-** DONE Refactoring an ~ox-hugo~ site for newer ~orgmode~ :orgmode:hugo:emacs:
+
+At the prompt, ~run~ starts the executable under the debugger.
+[[https://lldb.llvm.org/use/map.html][Attaching to an existing process]] is a separate operation.
+Apple describes the [[https://support.apple.com/en-gb/guide/mac-help/mchlc5fb7f9c/mac][Developer Tools setting]] for individual applications.
+
+I've taken out the machine-wide authorisation change I had here.
+I hadn't established that my example needed it.
+** DONE Links between ~ox-hugo~ posts in the same Org file :orgmode:hugo:emacs:
 CLOSED: [2025-08-29 Fri 00:01]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: refactoring-ox-hugo-orgmode
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Hugo relref macro and Python script for broken Org mode 9.7+ subtree links, with a later update reverting to Org links after an exporter fix
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: What broke when I exported two posts from the same Org file, the relref macro I used, and why I went back to ordinary Org links.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-On newer versions of ~orgmode~ (i.e. anything ~9.7~ or newer) something upstream
-breaks the manner in which ~ox-hugo~ handles links for sub-tree exports[fn::
-xref [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][this comment]]]. The most robust workaround is to stop using native Org links
-and switch to a manual Hugo short-code via an Org macro.
+Most of the posts here are subtrees of the same Org file.
+With Org 9.7 I could follow a link from one heading to another in
+Emacs and still get a broken link between the two exported posts
+[fn:: See [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][the discussion on the exporter]].].
+I have since gone back to ordinary Org links.
+Here is what I did in the interim.
 
 The process has two parts. First, we need the ~relref~ macro in the Org file with ~#+macro: relref @@hugo:[$1]({< relref "$2" >})@@~ [fn:: Wrap the single braces in a second pair of braces so Hugo sees the standard double-brace shortcode syntax (shown with single braces here so Hugo does not expand it inside this snippet)].
 
-Then every internal link needs to be refactored using the target file slug, optionally appending the anchor if required.
+For each link I needed the slug of the post and, on occasion,
+the anchor of a heading within it.
 #+begin_quote
 Before:
 #+begin_example
@@ -1876,49 +1921,48 @@ As I mentioned in my {{{relref(last post,scp-onboarding)}}}, I'm leading a secti
 #+end_example
 #+end_quote
 
-I ended up starting with a manual conversion, which was very tedious, but does
-result in a more stable site with links that are properly managed by Hugo's
-content engine, insulating the site from future Org mode changes.
-
-Eventually I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] to generate most of the ~relref~ changes, with the
-exception of titles with code snippets:
+Typing the slugs out by hand got old fairly quickly.
+I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] for most of the conversion.
+Titles with inline code still needed a look.
 #+begin_src bash
 pixi s
 python ./scripts/convert_links.py content-org/all-posts.org all-posts-converted.org
 #+end_src
 
 *** Update [2026-07-10]
-The ~ox-hugo~ same-file cross-post failure under Org 9.7+ is fixed in the
-exporter (path/search-option split + restoring ~file:~ after interpret). This
-site loads that fix from ~setup/vendor/ox-hugo.el~. Internal post links in
-~content-org/all-posts.org~ were converted back to normal Org links
-(~[[Post title][description]]~); reverse of the ~relref~ macro conversion above
-via ~scripts/convert_relref_to_org_links.py~. The historical workaround text in
-this snippet is unchanged.
+The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/setup/vendor/ox-hugo.el][exporter I use here]] separates the file name from the search
+option and puts the ~file:~ prefix back when it reconstructs the link.
+That distinction matters when both headings belong to the same file.
+I ran [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_relref_to_org_links.py][the conversion in reverse]] on ~all-posts.org~.
+I can once again follow the first of the two examples above in Emacs.
 
-** DONE ~pixi~ global environments consistent formatting :tools:R:pixi:
+** DONE One R formatter for Doom Emacs with ~pixi~ :tools:R:pixi:
 CLOSED: [2025-09-25 Thu 15:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-global-consistent
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I keep one copy of styler for Doom Emacs. A Pixi environment exposes R as pixiR, leaving each project's R installation alone.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Formatting ~R~ code managed in per-project environments can be annoying [fn:: since I do not keep ~R~ installed system-wide].
-Defining a dedicated global environment with ~pixi~ isolates the formatter cleanly:
+I don't keep a system-wide installation of R.
+I do, however, like to have ~apheleia~ format an R buffer even when
+the project doesn't use ~styler~.
+I give the formatter its own R.
 #+begin_src bash :eval never
 pixi global install --environment r_env r-styler --expose pixiR=R
 #+end_src
-Use ~pixi global install~ to create ~r_env~ (~pixi global add --environment r_env <pkg>~ adds further packages once the environment exists).
-The declaration lands in ~~/.pixi/manifests/pixi-global.toml~ so another machine can reproduce it with ~pixi global sync~.
-This globally managed renamed ~R~ executable can then be used for ~apheleia~ in ~doom~ or in scripts:
+The part I tend to forget is ~--expose pixiR=R~.
+The name on my ~PATH~ is ~pixiR~ and the executable in ~r_env~ is ~R~.
+This is what I have in Doom Emacs.
 #+begin_src emacs-lisp :eval never
 (set-formatter!
   'rstyler
   '("pixiR" "-s" "--no-save" "--no-restore" "-e" "styler::style_text(readLines(file('stdin')))")
   :modes '(ess-r-mode))
 #+end_src
-Which works well, isolating the formatting logic from transient per-project states and fragile global state.
+On another machine I can take the same ~pixi-global.toml~ along with
+my dotfiles and run ~pixi global sync~.
 ** DONE Co-authoring GitHub commits with ~pixi~ :git:pixi:workflow:
 CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
@@ -1966,41 +2010,46 @@ make for a rather unhelpful co-author.
 
 Check the [[https://docs.github.com/en/account-and-profile/reference/email-addresses-reference][address]] with the co-author. Some of the older accounts have
 ~USERNAME@users.noreply.github.com~ without the numeric prefix.
-** DONE Notify on ~pdf~ compilation :tex:orgmode:cmdline:
+** DONE A notification when the PDF compiles :tex:orgmode:cmdline:
 CLOSED: [2025-10-04 Sat 01:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: notify-pdf-compilation
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I let watchexec watch the TeX and BibTeX files and have Tectonic tell me when to look at the PDF or the compiler log.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Watching a ~pdf~ render from ~org-mode~ generated ~tex~ files is an exercise in futility. A simple ~watchexec~ command with a notifier is much nicer.
+I edit the Org file.
+Once I've exported it, the files I want ~watchexec~ to watch are
+the ~.tex~ and ~.bib~ files.
+Watching the PDF itself would be a little optimistic on a failed build.
 #+begin_src bash
 watchexec \
-  -e tex -e bib \
+  --exts tex,bib \
   -- \
   sh -c '
     # Main source file - change this if you compile a different document.
     src="rgDraft_I.tex"
     pdf="${src%.tex}.pdf"
 
-    # Run Tectonic with shell-escape enabled.
-    if tectonic -X compile -Z shell-escape "$src"; then
+    if tectonic -X compile "$src"; then
       notify-send \
         -u normal \
         -i document-save \
-        "✅  TeX compiled" \
+        "TeX compiled" \
         "$pdf ready"
     else
       notify-send \
         -u critical \
         -i document-save-as \
-        "❌  TeX compilation failed" \
+        "TeX compilation failed" \
         "Check terminal for error messages"
     fi
   '
 #+end_src
-Could become a more full-fledged script later.
+The PDF from a successful run can still be open in the viewer after
+the next run fails.
+Hence the second notification.
 ** DONE Three lines in ~compile_flags.txt~ for clangd :cpp:config:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
@@ -2117,14 +2166,15 @@ CLOSED: [2025-11-22 Sat 19:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: trivial-llms-old-hardware
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Ollama listens on remote loopback and an SSH tunnel over Tailscale brings its port to local aider, and llama-server works over the same tunnel.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: The editor runs on my laptop and the calculation on an older machine. I forward one port over SSH to keep the server on loopback.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Apropos nothing. R1 represents the remote machine. L1 denotes the local machine.
-Tailscale connects the two.
+Apropos nothing, the GPU I want to use is in another machine.
+I'll call that machine R1 and my laptop L1.
+The two are on the same Tailscale network.
 
-Keep Ollama bound to loopback on R1 (~127.0.0.1:11434~) since we forward it over SSH rather than exposing it on every network interface:
+On R1 I have the server listen on ~127.0.0.1:11434~.
 #+attr_shortcode: :group gpu :label Install Ollama on R1
 #+begin_code-tabs
 #+attr_shortcode: :label CPU :key cpu
@@ -2151,7 +2201,8 @@ ollama run MODEL_NAME
 gpustat -i 1
 #+end_src
 
-On the local machine (L1), open the SSH tunnel first, verify the forwarded API, and point your client at it:
+On L1, ~$R1_HOST~ is the name I use to log in to R1.
+I leave the first command running in its own terminal.
 #+begin_src bash
 # L1: forward local 11434 -> R1 loopback 11434
 ssh -N -L 11434:127.0.0.1:11434 "$R1_HOST"
@@ -2162,8 +2213,11 @@ pixi global install --environment llmlocal aider-chat
 aider --model ollama_chat/MODEL_NAME blah.py
 #+end_src
 
-Tunneling the API port over SSH via Tailscale keeps the connection private without exposing the Ollama instance on LAN or public interfaces.
-This workflow makes it easy to offload local models onto older GPU boxes; when you want direct control over GGUF quantization, context length, or KV-cache offloading without Ollama's wrapper, [[https://github.com/ggml-org/llama.cpp][llama.cpp]]'s ~llama-server~ works over the exact same SSH port forward.
+The two instances of ~11434~ either side of ~127.0.0.1~ in the
+~ssh~ command needn't be the same.
+If the port is in use on L1, change the first one and the port in
+the client on L1.
+The server on R1 can stay as it is.
 ** DONE Writing a Carpentries Workbench lesson in Org :workflow:orgmode:emacs:
 CLOSED: [2026-02-10 Tue 16:50]
 :PROPERTIES:
