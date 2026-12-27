@@ -22860,7 +22860,8 @@ local mail.
 CLOSED: [2026-01-10 Sat 02:18]
 :PROPERTIES:
 :EXPORT_FILE_NAME: eon-acad-foss
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Which source does the eOn feedstock build? I went back through the SVN import, the release notes and my correspondence with the other maintainers.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("eOn")
 :END:
@@ -22868,34 +22869,34 @@ CLOSED: [2026-01-10 Sat 02:18]
 Or when eOn is not EON...
 #+end_quote
 ** Background
-Open source in academia remains fraught by existing "structures of power", as a
-case-study, let's consider a code I worked on and maintain called ~EON~ (or
-~eOn~, now). The exact details of the methods within are not primarily of
-importance, but its history and license are. Historically under the GPL v3
-around 2001 and 2003 by an older student (Prof. Graeme Henkelman) of my PhD
-advisor (Prof. Hannes Jonsson). The code then got a facelift a few times, by Dr.
-Andreas Pedersen and contributors, along with a refreshed publication in 2013,
-primarily driven by Graeme. Around 2018, there was a decision to shift the
-project to BSD-3, so the Amsterdam Modeling Suite could "fold" the code,
-developed at the University of Iceland and UT Austin into [[https://www.scm.com/doc/AMS/Tasks/PES_Exploration.html][their software]] [fn::
-The integration of eOn with AMS (not the other way around) was done by me
-after reaching Iceland].
+When I type ~conda install eon~, whose code do I get? I maintain the
+[[https://github.com/conda-forge/eon-feedstock][feedstock]] as well as [[https://github.com/TheochemUI/eOn][eOn]]. This January I found myself having to explain
+how the two came to be connected.
 
-In 2019, after joining the doctoral program with an Icelandic Research Fund
-doctoral grant, I had taken on the task with some folks at SurfSARA, to
-implement a Gaussian Process Regression dimer methodology for saddle point
-searches. The code was rather unmaintained, with no real publications from 2015
-or so, no users of the SVN as far as I could tell. Since the code was hosted on
-SVN, I started with a private Github instance, ~TheochemUI/EONgit~. Being a
-fledgling NumPy developer and with a decade of FOSS under my belt, I began
-modernizing the code alongside my scientific work.
+Graeme Henkelman, a former student of my PhD advisor Hannes Jonsson, had
+worked on the original ~EON~ in the early 2000s. Andreas Pedersen and
+others subsequently worked on it. The [[https://doi.org/10.1088/0965-0393/22/5/055002][paper by Chill et al.]] appeared in 2014.
 
-This post records the history leading to the [[https://matsci.org/t/eon-is-not-eon/66730][Materials Science Community
-Discourse post]] on "eOn is not EON", along with some thoughts about moving
-forward.
+It is rather easy to get the dates wrong here. The [[https://github.com/TheochemUI/eOn/commit/38fdfbc0c103ff78f0840ee101f288fee320412c][GPLv3 headers]] in
+the SVN history date to November 2010. In April 2017 Graeme [[https://github.com/TheochemUI/eOn/commit/8de120855870ec966525532a63a1ccbab096d3eb][changed the licence to GPLv2]].
+The decision to switch to BSD for the Amsterdam Modeling Suite
+[[https://www.scm.com/doc/AMS/Tasks/PES_Exploration.html][integration]] dates to about 2018 [fn:: I did the integration of eOn with AMS
+after reaching Iceland.]. The [[https://github.com/TheochemUI/eOn/commit/30d87721f484fd9496b9e03d99e151dad9398908][download instructions]] specify BSD-3-Clause
+in December 2019. I was still [[https://github.com/TheochemUI/eOn/commit/9ca3e054ef0b294cb1359638132931a4da596df8][updating headers]] in July 2024.
+
+I went to Iceland in 2019 on an Icelandic Research Fund doctoral grant.
+One of my jobs, with colleagues at SURFsara, was to implement a Gaussian
+process regression dimer method for saddle point searches. I could see
+very little activity on SVN, so I started with a private GitHub repository,
+~TheochemUI/EONgit~. I was a fledgling NumPy developer at the time, albeit
+with a decade of FOSS behind me. Much of the work on the build and the
+tests went hand in hand with getting my calculations to run.
+
+That repository is the one I was referring to on the [[https://matsci.org/t/eon-is-not-eon/66730][Materials Science
+Community Discourse]] when I wrote "eOn is not EON".
 ** Collaborating
 *** 2022
-Sometime in 2022, Graeme reached out, on his way in to Iceland for a visit,
+Graeme wrote on his way to Iceland in 2022.
 #+begin_quote
 #+begin_verse
 .... (private) 
@@ -22904,9 +22905,9 @@ Graeme
 #+end_verse
 #+end_quote
 *** 2024
-In 2024, Dr. Miha Gunde reached out to me for presenting eOn at a CECAM workshop
-on Long Timescale events, at which point I requested that we go public with the
-Github variant due to the many changes.
+In 2024, Miha Gunde invited me to present eOn at a CECAM workshop on
+long timescale events. By then we were using the Git version in our
+tutorials. I asked if I could make the repository public.
 #+begin_quote
 #+begin_verse
 Hi Rohit,
@@ -22921,11 +22922,10 @@ Graeme
 > --- Rohit
 #+end_verse
 #+end_quote
-This triggered a series of mails as I prepared the SVN migration, including
-mapping every username therein to appropriate Github handles by mailing all
-possible prior contributors. The end result correctly records history ([[https://github.com/TheochemUI/eOn/graphs/contributors][eOn
-contributors]]) since 2010, at which point Graeme had shifted from CVS to SVN
-without correctly tracking provenance unfortunately.
+I spent some time writing to contributors to match SVN usernames to
+GitHub accounts. The [[https://github.com/TheochemUI/eOn/graphs/contributors][history we could recover]] goes back to the import
+from CVS in June 2010. For work predating that import, ~git log~ is of
+rather limited use.
 *** 2025
 **** Cookbook recipes
 Around when I wrapped up my doctoral work, I joined the active group led by
@@ -22937,17 +22937,16 @@ in UT Austin, on *July 26 2025*, that
 #+begin_quote
 hullo, so FYI there's going to be a conda release of eon today. Mostly because I need it for my cookbook recipe demonstrating the ew-NEB-CI. Might be helpful to y'all too
 #+end_quote
-Even though the actual cookbook didn't make it through until *December 2025* due
-to ~conda-forge~ review timelines. Some of the graduate students in July reacted
-positively to the ~prefix~ forge example I demonstrated at the time, i.e.
+The recipe appeared in *December 2025*, after the ~conda-forge~ review.
+A few graduate students liked the ~prefix~ forge example I showed in July.
 #+begin_src bash
 # July
 micromamba install -c "https://repo.prefix.dev/rg-forge" eon
 # For the cookbook, December
 conda install eon
 #+end_src
-but otherwise no response was provided.
-**** Github releases
+I heard little else about the package at the time.
+**** GitHub releases
 In the interim, I published a few papers, and on *September 4, 2025* as part of
 the ~conda-forge~ process, I announced release notes, which Graeme acknowledged
 #+begin_quote
@@ -22966,9 +22965,9 @@ Graeme Henkelman
 if there are any git enthusiast here, I can help with providing the document numbers.  I’m not going to do the git request
 #+end_verse
 #+end_quote
-The resulting release notes and website have since been the stable home for the code, both on Github and ~conda-forge~, i.e.:
+These are the links I give people.
 - Homepage :: https://eondocs.org, a domain I purchased
-- Github :: https://github.com/TheochemUI/eOn
+- GitHub :: https://github.com/TheochemUI/eOn
 - Release notes :: https://eondocs.org/releases/
 **** Community building
 Over the course of the degree, I had given several talks referencing both
@@ -22980,8 +22979,8 @@ since I believed the package was about to be used widely, given its primacy in
 my dissertation on efficient exploration of chemical kinetics ([[https://arxiv.org/abs/2510.21368][arXiv]], [[https://opinvisindi.is/items/046d506d-bb62-4354-82aa-f55032207f6d][Opin
 Vísindi]]).
 
-Things were looking up for the code, I thought, moving upwards to [[https://anaconda.org/channels/conda-forge/packages/eon/overview][3.6k downloads
-to date]] of the package on ~conda-forge~.
+By the time I wrote this in January, the [[https://anaconda.org/channels/conda-forge/packages/eon/overview][package on conda-forge]] had
+some 3,600 downloads.
 ** Graeme and the sock-puppets
 In 2026, Graeme reached out to chat about "merging" codes, with three students
 in tow. Slightly bemused, since there had been no issues opened nor pull
@@ -23077,7 +23076,7 @@ H. Vetinari:
 Yeah, that's a hard no. The name eon in conda-forge belongs to your version of the package. We have some procedure being discussed for allowing the reuse of abandoned names (essentially mirroring the same process that can lead to a name transfer on PyPI), but this clearly only works if it's consensual. So if you don't like what they're doing with the package, you have absolutely no obligation to give up the feedstock or the package name.
 #+end_verse
 #+end_quote
-Which should have been, and is in my opinion the end of the discussion, nevertheless Graeme continued to push forward
+I took that to settle the question of the feedstock. Graeme wrote back.
 #+begin_quote
 #+begin_verse
 Calling your recent developments as unauthorized it not right.  You are free to fork the code and make changes.  The name eon, however, should reside with the original code.  You can simply pick a new name, such as neon, or eon-gpr, and shift over to that.  Jan has explained to us that there is no problem with this.  It only requires that you realize that you have made a modification to a code that has been developed over many years by many people, and so your code is a modification and should be named as such - it is not the original as defined by the primary developers.  If what you have done is of value to the community, great, they will adopt it.  But you can’t claim that the code is ‘eon’ as originally described in the literature and defined by the primary developer.
@@ -23115,10 +23114,11 @@ Rohit
 #+end_verse
 #+end_quote
 
-It remains to be seen how this plays out, but academic rigor and FOSS principles
-dictate that there shall continue to be one source for the ~conda-forge~
-package, and nothing shall break the existing provenance[fn:: though there
-remains the possibility of a publication, if "eOn really is not EON"].
+The distinction between ~EON~ and ~eOn~ looks rather silly until one has
+to rerun a calculation. I want somebody following a paper of mine to be
+able to find the sources for the version I used. That is why I intend to
+keep the history of the ~conda-forge~ package intact [fn:: There remains
+the possibility of a publication, if "eOn really is not EON".].
 * DONE Back to ~bash~ :@personal:tools:workflow:dots:shell:
 CLOSED: [2025-11-12 Wed 19:28]
 :PROPERTIES:
@@ -23175,7 +23175,8 @@ languages instead of shells[fn:: At any rate, I do relish not having to transfor
 CLOSED: [2026-02-16 Sun 11:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: windows-compat-sci-cpp
-:EXPORT_HUGO_LASTMOD: 2026-12-25
+:EXPORT_DESCRIPTION: What broke on Windows when I tried to install asv_runner, compile a Fortran potential and link the eOn client against libraries built with MinGW.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true
@@ -23192,8 +23193,7 @@ I haven't had a Windows machine in over a decade and a half. This
 is rather inconvenient when somebody tries to install a package I
 maintain on one. Most of the computational chemistry I come across
 is done on Linux. I run into macOS at workshops and both turn up in CI.
-It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows
-[fn:: Which makes stuff like [[https://metatensor.org][metatensor]] pretty impressive.].
+It has generally taken me a [[https://github.com/conda-forge/eon-feedstock][feedstock]] to get round to Windows.
 
 I have been maintaining [[https://eondocs.org][eOn]] [fn:whatiseon] for a while now, through a GPR-dimer
 implementation [@goswamiEfficientImplementationGaussian2025b], an on-the-go
@@ -23228,12 +23228,11 @@ trying to install outside the target directory
 The wheel could not even be /installed/, let alone the repository
 cloned [fn:auxclone]. Since ~asv~ is used by NumPy, SciPy, and friends for
 performance tracking, this surfaced quickly. The [[https://github.com/airspeed-velocity/asv_runner/issues/3][fix]] was to rename the file.
-The same issue appeared in [[https://github.com/TheochemUI/pypotlib/issues/1][pypotlib]] shortly after, because apparently one lesson
-is never enough.
+I had to make the same change in [[https://github.com/TheochemUI/pypotlib/issues/1][pypotlib]].
 *** ~CON.cpp~ in ~chemfiles~ (2026)
 Three years later, while adding ~.con~ file support to [[https://github.com/chemfiles/chemfiles/pull/527][chemfiles]], I named the
 implementation files ~CON.hpp~ and ~CON.cpp~ after the format they
-implement [fn:confmt]. ~CON~ is of course also a reserved device name.
+implement [fn:confmt]. ~CON~ is on the same list.
 
 I renamed the files to ~_CON.hpp~ and ~_CON.cpp~. Apparently three
 years is quite enough time for me to forget the list in
