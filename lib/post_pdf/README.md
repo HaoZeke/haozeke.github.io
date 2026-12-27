@@ -21,7 +21,7 @@ Incremental rebuild restores the previous tip first:
 ```
 rake postPdfRestore   # fetch post-pdfs → static/pdf
 rake postPdf          # depends on restore; only re-renders changed digests
-rake postPdfMintLinks # mint Antics native links (needs ANTICS_API_KEY)
+rake postPdfMintLinks # reuse saved links or mint with ANTICS_API_KEY
 rake postPdfPublish   # orphan commit + force-push
 ```
 
@@ -45,11 +45,18 @@ Env knobs:
 | `POST_PDF_REMOTE_URL` | `git remote get-url origin` | Override remote (tests/CI token URL) |
 | `POST_PDF_FORCE` | unset | Rebuild all |
 | `POST_PDF_SKIP` | unset | No-op all PDF tasks |
-| `ANTICS_API_KEY` | unset | Account key for `rake postPdfMintLinks`. Unset skips mint; buttons stay same-origin. |
+| `ANTICS_API_KEY` | unset | With a key, request a short link for each PDF. Without one, reuse the links in the index. |
 | `POST_PDF_LINKS` | `data/pdf_links.json` | Written table of `slug -> {light,dark}` short URLs. |
 
-If the link service is down or its quota is used up, the build goes on with the
-links it knows. A page without a short link offers the PDF itself.
+Each page has separate light and dark links. A build without a key reads
+`short_link.urls` from the restored PDF index. It checks the file name,
+theme and short URL before merging each link into `data/pdf_links.json`.
+It makes no Antics requests. `POST_PDF_SKIP=1` leaves the table alone.
+
+Keep the title and year of the first request in `short_link` when you
+rename a post. Antics uses them to recognise the request. If the service
+is down or its quota runs out, the build keeps the links it knows.
+A page without a short link offers the PDF itself.
 
 ## Page kinds
 

@@ -41,6 +41,7 @@ module PostPdf
     SOURCE_PREFIX = "rgoswami-me-pdf"
     FOLDER_PREFIX = "Blog/pdf"
     SLUG_RE = /\A[A-Za-z0-9_-]+\z/
+    PUBLIC_URL_RE = %r{\Ahttps://sh\.turtletech\.us/[A-Za-z0-9_-]+\z}
     OPEN_TIMEOUT_S = 10
     READ_TIMEOUT_S = 30
     WRITE_TIMEOUT_S = 30
@@ -278,6 +279,30 @@ module PostPdf
       link.is_a?(Hash) ? link : {}
     end
 
+    # A restored PDF index can contain links minted since the last source commit.
+    # Use a link only for the file that the builder writes for this page and theme.
+    def self.restore_known!(path, entries)
+      existing = load_json(path)
+      known = {}
+      entries.each do |slug, meta|
+        next unless valid_slug?(slug) && meta.is_a?(Hash)
+
+        urls = short_link(meta)["urls"]
+        files = meta["files"]
+        next unless urls.is_a?(Hash) && files.is_a?(Hash)
+
+        THEMES.each do |theme|
+          next unless files[theme] == "#{slug}-#{theme}.pdf"
+          next unless urls[theme].is_a?(String) && urls[theme].match?(PUBLIC_URL_RE)
+
+          (known[slug] ||= {})[theme] = urls[theme]
+        end
+      end
+      table = merge_tables(existing, known)
+      write_json!(path, table) unless known.empty? || table == existing
+      known.sum { |_, row| row.size }
+    end
+
     # +entries+ is { slug => { "title" => ..., "year" => "2024", "files" => { ... } } }
     def mint(entries)
       table = {}
@@ -331,6 +356,10 @@ module PostPdf
     end
 
     def write_json!(path, table)
+      self.class.write_json!(path, table)
+    end
+
+    def self.write_json!(path, table)
       dir = File.dirname(path)
       FileUtils.mkdir_p(dir)
       tmp = File.join(dir, ".#{File.basename(path)}.tmp.#{Process.pid}.#{SecureRandom.hex(6)}")
@@ -371,7 +400,7 @@ module PostPdf
 
       url = payload.is_a?(Hash) ? payload["public_url"].to_s.strip : ""
       raise Error.new("missing public_url in #{truncate_text(payload)}", status: status) if url.empty?
-      unless url.start_with?("https://sh.turtletech.us/")
+      unless url.match?(PUBLIC_URL_RE)
         raise Error.new("unexpected public_url #{url}", status: status)
       end
 
