@@ -17,6 +17,7 @@ const names = [
   "ookcite-bibliography.html",
   "ookcite-bib-index.html",
   "ookcite-bib-omit.html",
+  "ookcite-reading-copy.html",
 ];
 // The site retired its copies of the theme partials, so the fixture
 // takes every theme partial, and the site partials then replace their names.
@@ -37,6 +38,7 @@ function render(t) {
   const run = spawnSync("hugo", ["--source", site, "--destination", join(site, "out"), "--quiet"], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
   render.token = readFileSync(join(site, "out", "posts", "token", "index.html"), "utf8");
+  render.reading = readFileSync(join(site, "out", "posts", "reading", "index.html"), "utf8");
   return readFileSync(join(site, "out", "posts", "p", "index.html"), "utf8");
 }
 
@@ -91,4 +93,26 @@ test("a page that already has an OokCite token leaves the Copy BibTeX script to 
   render(t);
   assert.equal((render.token.match(/class="ook-copy/g) || []).length, 6);
   assert.equal((render.token.match(/ookcite-embed\./g) || []).length, 0);
+});
+
+test("both routes link to the matching public version without a script", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
+  const html = render(t);
+  for (const page of [html, render.token]) {
+    const links = [...page.matchAll(/<a class="ook-read" href="https:\/\/read\.turtletech\.us\/read\/([a-f0-9]{16})" [^>]+>([^<]+)<\/a>/g)];
+    assert.deepEqual(links.map(m => m.slice(1)), [
+      ["1122334455667788", "Read"],
+      ["11223344556677aa", "Read (accepted manuscript)"],
+      ["11223344556677bb", "Read (preprint)"],
+      ["11223344556677bb", "Read (preprint)"],
+    ]);
+    assert.equal((page.match(/class="ook-read"/g) || []).length, 4);
+    assert.doesNotMatch(page, /\/read\/\.\.\//);
+  }
+});
+
+test("one DOI suffices, inconsistent records and unknown versions get no reading link", { skip: hugo.status !== 0 && "hugo is not installed" }, t => {
+  render(t);
+  const entries = render.reading.split(/<div id="ref-/).slice(1);
+  assert.deepEqual(entries.filter(s => s.includes('class="ook-read"')).map(s => s.split('"')[0]), ["keyA", "other"]);
+  assert.equal((render.reading.match(/\/read\/1122334455667788/g) || []).length, 2);
 });
