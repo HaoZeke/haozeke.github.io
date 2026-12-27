@@ -34,7 +34,15 @@ module PostPdf
       !@binary.nil? && File.file?(@binary) && File.executable?(@binary)
     end
 
-    def self.find_binary
+    def self.find_binary(browser: ENV["POST_PDF_BROWSER"])
+      if browser
+        unless browser.start_with?("/") && File.file?(browser) && File.executable?(browser)
+          raise Error, "POST_PDF_BROWSER must be the absolute path to an executable file"
+        end
+
+        return browser
+      end
+
       CANDIDATES.each do |name|
         path = capture_which(name)
         return path if path && !path.empty? && File.file?(path) && File.executable?(path)
@@ -114,7 +122,9 @@ module PostPdf
           raise Error, "chromium failed (#{format_status(status)}): #{truncate_stderr(stderr)}"
         end
         unless valid_pdf?(tmp_pdf)
-          raise Error, "PDF not written or invalid header: #{abs_pdf}"
+          detail = truncate_stderr(stderr)
+          message = "PDF not written or invalid header: #{abs_pdf}"
+          raise Error, detail.empty? ? message : "#{message} (#{detail})"
         end
 
         File.rename(tmp_pdf, abs_pdf)

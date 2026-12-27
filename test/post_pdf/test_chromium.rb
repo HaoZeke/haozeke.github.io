@@ -20,6 +20,14 @@ class TestChromium < Minitest::Test
     path
   end
 
+  def test_explicit_browser_takes_precedence_and_must_exist
+    path = write_stub("test browser", "#!/bin/sh\nexit 0\n")
+    assert_equal path, PostPdf::Chromium.find_binary(browser: path)
+    [@dir, @html, "missing", File.join(@dir, "missing")].each do |invalid|
+      assert_raises(PostPdf::Chromium::Error) { PostPdf::Chromium.find_binary(browser: invalid) }
+    end
+  end
+
   def test_available_requires_executable_regular_file
     refute PostPdf::Chromium.new(binary: @dir).available?
 
@@ -87,6 +95,15 @@ class TestChromium < Minitest::Test
     assert_match(/invalid header/, err.message)
     refute File.exist?(pdf)
     assert_empty Dir.glob(File.join(@dir, "out/.*.tmp.*"))
+  end
+
+  def test_missing_pdf_reports_the_browser_diagnostic_even_on_exit_zero
+    stub = write_stub("no-output.sh", "#!/bin/sh\necho 'cannot write file' >&2\nexit 0\n")
+    printer = PostPdf::Chromium.new(binary: stub, timeout: 5)
+    pdf = File.join(@dir, "out/missing.pdf")
+    err = assert_raises(PostPdf::Chromium::Error) { printer.print(@html, pdf) }
+    assert_includes err.message, "cannot write file"
+    refute File.exist?(pdf)
   end
 
   def test_print_truncates_large_stderr_on_failure
