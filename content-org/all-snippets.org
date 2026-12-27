@@ -1847,23 +1847,26 @@ spctl developer-mode enable-terminal
 sudo security authorizationdb write system.privilege.taskport.debug allow
 #+end_src
 does the trick.
-** DONE Refactoring an ~ox-hugo~ site for newer ~orgmode~ :orgmode:hugo:emacs:
+** DONE Links between ~ox-hugo~ posts in the same Org file :orgmode:hugo:emacs:
 CLOSED: [2025-08-29 Fri 00:01]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: refactoring-ox-hugo-orgmode
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Hugo relref macro and Python script for broken Org mode 9.7+ subtree links, with a later update reverting to Org links after an exporter fix
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: What broke when I exported two posts from the same Org file, the relref macro I used, and why I went back to ordinary Org links.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-On newer versions of ~orgmode~ (i.e. anything ~9.7~ or newer) something upstream
-breaks the manner in which ~ox-hugo~ handles links for sub-tree exports[fn::
-xref [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][this comment]]]. The most robust workaround is to stop using native Org links
-and switch to a manual Hugo short-code via an Org macro.
+Most of the posts here are subtrees of the same Org file.
+With Org 9.7 I could follow a link from one heading to another in
+Emacs and still get a broken link between the two exported posts
+[fn:: See [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][the discussion on the exporter]].].
+I have since gone back to ordinary Org links.
+Here is what I did in the interim.
 
 The process has two parts. First, we need the ~relref~ macro in the Org file with ~#+macro: relref @@hugo:[$1]({< relref "$2" >})@@~ [fn:: Wrap the single braces in a second pair of braces so Hugo sees the standard double-brace shortcode syntax (shown with single braces here so Hugo does not expand it inside this snippet)].
 
-Then every internal link needs to be refactored using the target file slug, optionally appending the anchor if required.
+For each link I needed the slug of the post and, on occasion,
+the anchor of a heading within it.
 #+begin_quote
 Before:
 #+begin_example
@@ -1876,49 +1879,48 @@ As I mentioned in my {{{relref(last post,scp-onboarding)}}}, I'm leading a secti
 #+end_example
 #+end_quote
 
-I ended up starting with a manual conversion, which was very tedious, but does
-result in a more stable site with links that are properly managed by Hugo's
-content engine, insulating the site from future Org mode changes.
-
-Eventually I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] to generate most of the ~relref~ changes, with the
-exception of titles with code snippets:
+Typing the slugs out by hand got old fairly quickly.
+I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] for most of the conversion.
+Titles with inline code still needed a look.
 #+begin_src bash
 pixi s
 python ./scripts/convert_links.py content-org/all-posts.org all-posts-converted.org
 #+end_src
 
 *** Update [2026-07-10]
-The ~ox-hugo~ same-file cross-post failure under Org 9.7+ is fixed in the
-exporter (path/search-option split + restoring ~file:~ after interpret). This
-site loads that fix from ~setup/vendor/ox-hugo.el~. Internal post links in
-~content-org/all-posts.org~ were converted back to normal Org links
-(~[[Post title][description]]~); reverse of the ~relref~ macro conversion above
-via ~scripts/convert_relref_to_org_links.py~. The historical workaround text in
-this snippet is unchanged.
+The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/setup/vendor/ox-hugo.el][exporter I use here]] separates the file name from the search
+option and puts the ~file:~ prefix back when it reconstructs the link.
+That distinction matters when both headings belong to the same file.
+I ran [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_relref_to_org_links.py][the conversion in reverse]] on ~all-posts.org~.
+I can once again follow the first of the two examples above in Emacs.
 
-** DONE ~pixi~ global environments consistent formatting :tools:R:pixi:
+** DONE One R formatter for Doom Emacs with ~pixi~ :tools:R:pixi:
 CLOSED: [2025-09-25 Thu 15:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-global-consistent
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I keep one copy of styler for Doom Emacs. A Pixi environment exposes R as pixiR, leaving each project's R installation alone.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Formatting ~R~ code managed in per-project environments can be annoying [fn:: since I do not keep ~R~ installed system-wide].
-Defining a dedicated global environment with ~pixi~ isolates the formatter cleanly:
+I don't keep a system-wide installation of R.
+I do, however, like to have ~apheleia~ format an R buffer even when
+the project doesn't use ~styler~.
+I give the formatter its own R.
 #+begin_src bash :eval never
 pixi global install --environment r_env r-styler --expose pixiR=R
 #+end_src
-Use ~pixi global install~ to create ~r_env~ (~pixi global add --environment r_env <pkg>~ adds further packages once the environment exists).
-The declaration lands in ~~/.pixi/manifests/pixi-global.toml~ so another machine can reproduce it with ~pixi global sync~.
-This globally managed renamed ~R~ executable can then be used for ~apheleia~ in ~doom~ or in scripts:
+The part I tend to forget is ~--expose pixiR=R~.
+The name on my ~PATH~ is ~pixiR~ and the executable in ~r_env~ is ~R~.
+This is what I have in Doom Emacs.
 #+begin_src emacs-lisp :eval never
 (set-formatter!
   'rstyler
   '("pixiR" "-s" "--no-save" "--no-restore" "-e" "styler::style_text(readLines(file('stdin')))")
   :modes '(ess-r-mode))
 #+end_src
-Which works well, isolating the formatting logic from transient per-project states and fragile global state.
+On another machine I can take the same ~pixi-global.toml~ along with
+my dotfiles and run ~pixi global sync~.
 ** DONE Co-authoring GitHub commits with ~pixi~ :git:pixi:workflow:
 CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
@@ -1966,41 +1968,46 @@ make for a rather unhelpful co-author.
 
 Check the [[https://docs.github.com/en/account-and-profile/reference/email-addresses-reference][address]] with the co-author. Some of the older accounts have
 ~USERNAME@users.noreply.github.com~ without the numeric prefix.
-** DONE Notify on ~pdf~ compilation :tex:orgmode:cmdline:
+** DONE A notification when the PDF compiles :tex:orgmode:cmdline:
 CLOSED: [2025-10-04 Sat 01:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: notify-pdf-compilation
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I let watchexec watch the TeX and BibTeX files and have Tectonic tell me when to look at the PDF or the compiler log.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Watching a ~pdf~ render from ~org-mode~ generated ~tex~ files is an exercise in futility. A simple ~watchexec~ command with a notifier is much nicer.
+I edit the Org file.
+Once I've exported it, the files I want ~watchexec~ to watch are
+the ~.tex~ and ~.bib~ files.
+Watching the PDF itself would be a little optimistic on a failed build.
 #+begin_src bash
 watchexec \
-  -e tex -e bib \
+  --exts tex,bib \
   -- \
   sh -c '
     # Main source file - change this if you compile a different document.
     src="rgDraft_I.tex"
     pdf="${src%.tex}.pdf"
 
-    # Run Tectonic with shell-escape enabled.
-    if tectonic -X compile -Z shell-escape "$src"; then
+    if tectonic -X compile "$src"; then
       notify-send \
         -u normal \
         -i document-save \
-        "✅  TeX compiled" \
+        "TeX compiled" \
         "$pdf ready"
     else
       notify-send \
         -u critical \
         -i document-save-as \
-        "❌  TeX compilation failed" \
+        "TeX compilation failed" \
         "Check terminal for error messages"
     fi
   '
 #+end_src
-Could become a more full-fledged script later.
+The PDF from a successful run can still be open in the viewer after
+the next run fails.
+Hence the second notification.
 ** DONE Three lines in ~compile_flags.txt~ for clangd :cpp:config:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
@@ -2117,14 +2124,15 @@ CLOSED: [2025-11-22 Sat 19:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: trivial-llms-old-hardware
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Ollama listens on remote loopback and an SSH tunnel over Tailscale brings its port to local aider, and llama-server works over the same tunnel.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: The editor runs on my laptop and the calculation on an older machine. I forward one port over SSH to keep the server on loopback.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Apropos nothing. R1 represents the remote machine. L1 denotes the local machine.
-Tailscale connects the two.
+Apropos nothing, the GPU I want to use is in another machine.
+I'll call that machine R1 and my laptop L1.
+The two are on the same Tailscale network.
 
-Keep Ollama bound to loopback on R1 (~127.0.0.1:11434~) since we forward it over SSH rather than exposing it on every network interface:
+On R1 I have the server listen on ~127.0.0.1:11434~.
 #+attr_shortcode: :group gpu :label Install Ollama on R1
 #+begin_code-tabs
 #+attr_shortcode: :label CPU :key cpu
@@ -2151,7 +2159,8 @@ ollama run MODEL_NAME
 gpustat -i 1
 #+end_src
 
-On the local machine (L1), open the SSH tunnel first, verify the forwarded API, and point your client at it:
+On L1, ~$R1_HOST~ is the name I use to log in to R1.
+I leave the first command running in its own terminal.
 #+begin_src bash
 # L1: forward local 11434 -> R1 loopback 11434
 ssh -N -L 11434:127.0.0.1:11434 "$R1_HOST"
@@ -2162,8 +2171,11 @@ pixi global install --environment llmlocal aider-chat
 aider --model ollama_chat/MODEL_NAME blah.py
 #+end_src
 
-Tunneling the API port over SSH via Tailscale keeps the connection private without exposing the Ollama instance on LAN or public interfaces.
-This workflow makes it easy to offload local models onto older GPU boxes; when you want direct control over GGUF quantization, context length, or KV-cache offloading without Ollama's wrapper, [[https://github.com/ggml-org/llama.cpp][llama.cpp]]'s ~llama-server~ works over the exact same SSH port forward.
+The two instances of ~11434~ either side of ~127.0.0.1~ in the
+~ssh~ command needn't be the same.
+If the port is in use on L1, change the first one and the port in
+the client on L1.
+The server on R1 can stay as it is.
 ** DONE Writing a Carpentries Workbench lesson in Org :workflow:orgmode:emacs:
 CLOSED: [2026-02-10 Tue 16:50]
 :PROPERTIES:

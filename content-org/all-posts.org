@@ -23122,6 +23122,8 @@ the possibility of a publication, if "eOn really is not EON".].
 CLOSED: [2025-11-12 Wed 19:28]
 :PROPERTIES:
 :EXPORT_FILE_NAME: back-to-bash
+:EXPORT_DESCRIPTION: I spent a decade using zsh. On a cluster the more useful question was how much of my setup I could do without.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("$HOME...")
 :END:
@@ -23129,31 +23131,34 @@ CLOSED: [2025-11-12 Wed 19:28]
 Falling backwards into POSIX.
 #+end_quote
 ** Background
-I have been using ~zsh~ for over a decade now. For the most part, this has been
-across machines I largely have administrative control over. HPC systems are
-always a notable exception. Over the past half year, I've found myself working
-on dozens of machines where even ~chezmoi~ and ~pixi~ or ~micromamba~ workflows
-cannot comfortably bring ~$HOME~ ergonomics [fn:: Also my ~zsh~ startup times
-hovered an intolerable 50ms, which I later found out was mostly due to ~spack~].
+For over a decade I used ~zsh~ on machines on which I could, for the
+most part, install what I liked.
+The exceptions were the HPC systems.
+Over the past six months the exceptions have run into the dozens.
+Getting my usual ~$HOME~ on all of them was a nuisance, even with
+~chezmoi~ and ~pixi~ or ~micromamba~ [fn:: My intolerable 50 ms
+~zsh~ startup time turned out to be mostly ~spack~.].
 *** The road to ~bash~ is paved with ~$SHELL~ s
-There are far too many today to bother enumerating, but in short order [fn:: Discounting many more ephemeral tests]:
+Discounting a number of rather short experiments, I tried
 
-- ~nushell~ :: Pleasant for many use-cases, the process of converting my
-  dotfiles was [[https://github.com/HaoZeke/Dotfiles/compare/chezmoi...toNu][fairly repetitive]], and its incompatibility with ~spack~ made it a
-  non-starter [fn:: Fun for data pipelines and nicer multi-line commands].
-- ~fish~ :: Adopted to resolve the ~spack~ issue. However, I found I was the
-  wrong audience for it; features like global, browser-based customization are
-  not useful for my terminal-centric, ~chezmoi~ focused workflow [fn:: Plus breaking POSIX for the features offered seemed like a bad trade-off].
-- ~xonsh~ :: [[https://rgoswami.me/posts/xonsh-excursion/][Ergonomic]], and better than ~subprocess~ for scripts, but a
-  non-starter in terms of being a good ~$SHELL~ [fn:: i.e. barely any community support]
+- ~nushell~ :: I liked the pipelines and the multiline commands.
+  [[https://github.com/HaoZeke/Dotfiles/pull/2][Converting my dotfiles]] was fairly repetitive.
+  I couldn't get along without ~spack~.
+- ~fish~ :: This sorted out the ~spack~ problem.
+  The browser interface for customising the shell was rather lost on
+  someone keeping the configuration in ~chezmoi~.
+- ~xonsh~ :: I [[https://rgoswami.me/posts/xonsh-excursion/][quite liked it]] for scripts where I'd otherwise have to
+  use ~subprocess~.
+  I had considerably less luck finding help with it as my login shell.
 
-For the most part I had resigned myself to ~fish~. It was fast, needed very few
-plugins [fn:: So fewer failure modes than my favorite ~zsh~].
+I had more or less settled on ~fish~.
+It was fast and I needed very few plugins.
+Then I read [[https://www.codyhiar.com/blog/switching-back-to-bash-from-zsh/][Cody Hiar's post]] on ~ble.sh~.
 
-Eventually I came across [[https://www.codyhiar.com/blog/switching-back-to-bash-from-zsh/][this post by Cody Hiar]] on ~ble.sh~, and decided to take
-the plunge and shift back. A driving force for this is also that most of my
-~dotfiles~ focus on using ~rust~ equivalents of what used to purely ~SHELL~
-specific themes / tools; e.g. ~starship~ over ~powerline10k~.
+By then quite a bit of what I'd taken to be my ~zsh~ setup had very
+little to do with ~zsh~.
+My prompt, for instance, had moved from ~powerlevel10k~ to ~starship~.
+I could take it straight back to ~bash~.
 # ** Designing literate ~bash~ snippets
 # Having decided to return to ~bash~, I was nevertheless not eager to return to
 # handling my entire configuration in a series of snippets, despite the
@@ -23161,15 +23166,14 @@ specific themes / tools; e.g. ~starship~ over ~powerline10k~.
 # ~doom~, I ended up with a literate configuration with the
 # TODO(rg): finish this!!
 ** Caveats
-~ble.sh~ is great but it isn't a catch-all solution. In particular, there are
-still inherent issues with using ~bash~ as a customized shell, due to concerns
-about clobbering settings from existing machines, e.g. ~lua~ module
-settings.
-** Conclusions
-POSIX compatibility is here to stay on most machines. It is unlikely that this
-will change in the near future.  To that end, it makes more sense to adaptively
-stick to ~bash~ and save my "[[https://steveklabnik.com/writing/the-language-strangeness-budget/][strangeness budget]]" [fn:: A concern I was recently re-sensitized to by [[https://github.com/Luthaf/][Luthaf]]] for new-fangled programming
-languages instead of shells[fn:: At any rate, I do relish not having to transform one-liners from ~nushell~ and friends back to ~bash~ to pass to co-workers.].
+I still have to take care with what I put in ~.bashrc~.
+On a cluster I would quite like the site's module setup to survive
+the arrival of my dotfiles.
+
+There is also the small matter of passing a one-liner to a colleague.
+I had got into the habit of translating mine back into ~bash~ first.
+I think I'll save my [[https://steveklabnik.com/writing/the-language-strangeness-budget/][strangeness budget]] [fn:: Thanks to [[https://github.com/Luthaf/][Luthaf]] for
+reminding me of this.] for programming languages.
 * DONE Windows Compatibility and Scientific Computing :@programming:@research:fortran:windows:build:science:cpp:
 CLOSED: [2026-02-16 Sun 11:00]
 :PROPERTIES:
