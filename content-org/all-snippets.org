@@ -406,12 +406,23 @@ test('REAL Level 2 BLAS', runner,
 #+begin_src bash
 meson setup build
 meson test -C build --verbose
+cat build/sblat2.out
 #+end_src
 
-Pass ~exe~ itself in ~args~. Meson then knows it has to build
-~xblat2s~ before it runs the test. The exit status tells us whether
-the program reported failure to the operating system. I still read
-the BLAS report for the numerical results.
+By passing ~exe~ in ~args~ we tell Meson to build ~xblat2s~ before
+running the test. But what did the test actually check? Meson saw the
+program exit with status zero. The first line of ~sblat2.in~ names
+the file where the Fortran driver writes its results, and Meson runs
+it in ~build/~. Here are two lines from my ~sblat2.out~.
+
+#+begin_example
+ SGEMV  PASSED THE TESTS OF ERROR-EXITS
+ SGEMV  PASSED THE COMPUTATIONAL TESTS (  3461 CALLS)
+#+end_example
+
+The first line tells me that ~SGEMV~ rejected bad arguments. The
+second is the one I was looking for when I sat down to test a BLAS
+implementation.
 
 ** DONE Catch2 and ~meson~ :meson:cpp:build:testing:
 CLOSED: [2025-07-26 Sat 19:58]
