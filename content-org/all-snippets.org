@@ -1805,23 +1805,21 @@ CLOSED: [2025-07-26 Sat 19:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: terminal-slack-pidgin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Joining browser Local Storage and cookie tokens as a slack-libpurple password for Pidgin, and closing the browser tab instead of signing out
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A correction to my note on Pidgin and Finch, and how to sign out of a Slack session you no longer control.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Slack is unusable. Pidgin and Finch are marginally better. [[https://github.com/dylex/slack-libpurple][slack-libpurple]] works with a password generated from the Local Storage and Cookies of a browser session as follows [fn:: First described [[https://github.com/dylex/slack-libpurple/pull/162#issue-1311170227][here]]]:
-- Get the main token (~$MAIN~) via devtools->Application->Storage->Local Storage (search for ~xoxc-~)
-  + Search for ~xoxc~ then find it under ~localConfig_v2/teams/token~
-- Get the Cookies ~d~ token (~$COOKIE~) from:
-  + devtools->Application->Storage->Cookies-> ~d~ (keep the ~xoxd-~ value URL-encoded if your browser displays it decoded)
-Join them together with a space so it is ~$MAIN $COOKIE~ and use that as the password for Pidgin.
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-Signing out of that browser session revokes the token pair (simply close the tab instead), and because Slack deprecated legacy RTM endpoints, workspace compatibility depends on current ~slack-libpurple~ support.
-#+end_alert
+I wanted Slack in a terminal.
+Pidgin and Finch were the clients I tried.
+
+I've withdrawn the recipe I had here.
+It depended on handing a second program access to a signed-in browser
+session.
+That access can outlive the window in which you signed in.
+
+If you used the recipe, remove the saved account from the client.
+Slack documents how to [[https://slack.com/help/articles/214613347-Sign-out-of-Slack][sign out of the other sessions]] from your account
+settings.
 # TODO(rg) :: Later, setup ~gntrc~ from ~man finch~ to use ~nchat~ like bindings.
 ** TODO Audio wrangling
 #+begin_src bash
@@ -1832,21 +1830,32 @@ mp3splt -S 49 output.mp3
 # or, native but might cut frames
 split -b 49M output.mp3 49mb_part_ --additional-suffix=.mp3
 #+end_src
-** DONE Remote ~lldb~ on MacOS :debugging:macos:
+** DONE Debugging from a remote shell on macOS :debugging:macos:
 CLOSED: [2025-07-25 Fri 19:51]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: lldb-macos-remote
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Launching a program under LLDB and attaching to one already running are separate checks. I had conflated the two in my notes on macOS.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Didn't look into why too much, but:
+I had bundled two quite different problems together here.
+One was running ~lldb~ on a Mac over SSH.
+The other was whether the debugger could attach to my program.
+
+I would first check that I can launch my own debug build from a
+terminal on the Mac.
+
 #+begin_src bash
-sudo DevToolsSecurity -enable
-spctl developer-mode enable-terminal
-sudo security authorizationdb write system.privilege.taskport.debug allow
+lldb ./my_program
 #+end_src
-does the trick.
+
+At the prompt, ~run~ starts the executable under the debugger.
+[[https://lldb.llvm.org/use/map.html][Attaching to an existing process]] is a separate operation.
+Apple describes the [[https://support.apple.com/en-gb/guide/mac-help/mchlc5fb7f9c/mac][Developer Tools setting]] for individual applications.
+
+I've taken out the machine-wide authorisation change I had here.
+I hadn't established that my example needed it.
 ** DONE Links between ~ox-hugo~ posts in the same Org file :orgmode:hugo:emacs:
 CLOSED: [2025-08-29 Fri 00:01]
 :PROPERTIES:
