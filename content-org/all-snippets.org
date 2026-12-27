@@ -927,30 +927,39 @@ CLOSED: [2024-08-13 Tue 07:25]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: sway-mon-ext
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: To place a screen on the left in Sway I need its own logical width. To place it on the right I need the width of the laptop panel.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-For a laptop, assuming the primary screen is always the one it comes with, an
-easy approach to position screens left or right of the built-in panel is:
+I take the top left corner of the laptop panel as the origin.
+The panel on this machine is ~eDP-1~ and the external monitor
+is ~DP-1~. To get the names and set the origin I use
 #+begin_src bash
 # Get display names, -p for plain text
 swaymsg -t get_outputs -p | grep Output
-Output eDP-1 'Chimei Innolux Corporation 0x1417 Unknown' (focused)
-Output DP-1 'Lenovo Group Limited M14 V904H2WF'
+# Output eDP-1 ... (focused)
+# Output DP-1 ...
 # Anchor the primary display at the origin
 swaymsg 'output eDP-1 position 0 0'
 #+end_src
-Query logical layout widths via ~.rect.width~ (not ~.current_mode.width~, which ignores HiDPI scaling and would create gaps or overlaps), and use the external monitor's own width when placing it to the left:
+Suppose the external display has 3840 pixels across and a scale
+of two. Its left edge belongs at ~-1920~ in logical coordinates.
+The [[https://man.archlinux.org/man/sway-ipc.7.en][IPC reply]] already gives us that width in ~rect.width~.
 #+begin_src bash
-# -r for json format
-PRIMARY_WIDTH=$(swaymsg -t get_outputs -r | jq -r '.[] | select(.name == "eDP-1") | .rect.width')
-EXT_WIDTH=$(swaymsg -t get_outputs -r | jq -r '.[] | select(.name == "DP-1") | .rect.width')
-# Left of primary (shifted left by the external monitor's logical width)
-swaymsg "output DP-1 position -${EXT_WIDTH} 0"
-# Right of primary (starts at the right edge of the primary monitor)
-swaymsg "output DP-1 position ${PRIMARY_WIDTH} 0"
+outputs=$(swaymsg -t get_outputs -r)
+panel=$(jq -er '.[] | select(.active and .name == "eDP-1") | .rect.width' <<< "$outputs")
+external=$(jq -er '.[] | select(.active and .name == "DP-1") | .rect.width' <<< "$outputs")
 #+end_src
-This can be wrapped into a small helper script; for interactive layout or automatic per-profile switching, ~wdisplays~ and ~kanshi~ handle the same job cleanly.
+
+I use one of the following, depending on where I've put the monitor.
+
+#+begin_src bash
+# On the left, the external monitor ends at zero
+swaymsg "output DP-1 position -${external:?} 0"
+
+# On the right, it starts where the laptop panel ends
+swaymsg "output DP-1 position ${panel:?} 0"
+#+end_src
 ** TODO Using ~pixi~ with ~R~ packages
 The ~conda~ compilers cause some oddities during ~check~ even if ~.pixi~ is
 ignored via ~use_build_ignore~. However it is sufficient to simply ~touch~ the
@@ -1191,78 +1200,54 @@ CLOSED: [2024-07-26 Fri 19:56]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mamba-colab-usage
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Installing conda-forge packages in Google Colab with standalone micromamba and Python environment patches so the kernel never has to restart
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I wanted LFortran in a Colab notebook. Running it with micromamba in a Bash cell lets me keep the notebook's Python kernel as it is.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I am not particularly fond of web-based programming workflows.
-They feel ephemeral to my dated sensibilities.
-However, Google Colaboratory is often the only source I have access to in order to use GPU resources at a reasonable cost without long wait times on an HPC cluster.
-Many packages in computational physics and chemistry rely on ~conda-forge~, which Colab does not ship out of the box.
-If a kernel restart is fine, [[https://github.com/conda-incubator/condacolab][condacolab]] (v0.2+ uses ~pixi~ rather than legacy Mambaforge installers) is the shortest route, but when I want a standalone ~micromamba~ binary in shell cells without restarting the kernel, the snippet below still works.
-
-I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
-For manual setups I prefer ~micromamba~.
+I wanted to try ~lfortran~ on Colab. I had a snippet for
+Miniconda which assumed that activating an environment in one cell
+would carry over to the next one. This is rather easy to check.
 
 #+begin_src bash
 %%bash
-wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
+export COMPILER=lfortran
+echo "$COMPILER"
 #+end_src
 
-Note the use of the cell level ~%%bash~ magic, instead of using the single line ~!~ escape, it is not a great idea to mix languages in one cell for posterity.
+In a second cell try
 
-Problematically, though we can set environment variables through the ~%env~ magic, there is no way to set them programmatically, and importantly, shell scripts which set paths do not persist between cells.
-
-Thankfully we can solve this with a little monkey patching and some base ~python~ libraries.
-
-#+begin_src python
-import os # For environment manipulation
-import sys # For path manipulation
-#+end_src
-
-Colab notebooks run relative to ~/content~ rather than ~$HOME~ (which is actually ~root~).
-
-Normally the workflow with ~micromamba~, say on a CI runner, looks like:
-#+begin_src bash
-eval "$(./bin/micromamba shell hook -s posix)"
-# Use it
-micromamba activate
-#+end_src
-
-A little bit of staring at the ~activate~ function shows that this dispatches a call to ~micromamba shell --shell bash~ which in turn sets the following (recast into ~python~):
-
-#+begin_src python
-%env MAMBA_ROOT_PREFIX=/content/mmb
-os.environ['PATH'] = "/content/mmb/bin:/content/mmb/condabin:/content/bin:" + os.environ['PATH']
-os.environ['CONDA_PREFIX'] = "/content/mmb"
-os.environ['CONDA_SHLVL'] = '1'
-os.environ['CONDA_DEFAULT_ENV'] = 'base'
-os.environ['CONDA_PROMPT_MODIFIER'] = 'base'
-#+end_src
-
-Since ~micromamba~ interacts with the Anaconda registry, needing to set ~CONDA_*~ variables should not come as a surprise. ~PS1~ is also modified, but this would be pointless on Colab.
-
-Before continuing, check which Python version Colab currently runs (~!python --version~) and pass that version to ~micromamba~ instead of the historical ~python=3.7~ from the original runtime (current Colab runtimes use Python 3.12 or 3.13).
-
-For my example, I wanted to try out ~lfortran~:
 #+begin_src bash
 %%bash
-PYVER=$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
-micromamba install -p /content/mmb -c conda-forge -y "python=${PYVER}" lfortran numpy scipy numba cytoolz tqdm psutil opt_einsum autoray matplotlib networkx slepc slepc4py
-micromamba install -p /content/mmb -c conda-forge -y ipython pip # For Jupyter stuff
+echo "${COMPILER-unset}"
 #+end_src
 
-For an interactive shell session, I used ~gsocket~ (inspect remote scripts before piping to ~bash~, and check Colab's current terms on remote shells):
+We get ~unset~. Each [[https://ipython.readthedocs.io/en/stable/interactive/magics.html#cellmagic-bash][Bash cell]] runs in its own process.
+Files, on the other hand, are still there. That is enough if what
+I need is a compiler.
+
+I use the [[https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html][standalone micromamba binary]] in ~bin/~ under the notebook's
+working directory. Here is the setup cell for a Linux x86-64 runtime.
+
 #+begin_src bash
-bash -c "$(curl -fsSL https://gsocket.io/x)"
+%%bash
+set -euo pipefail
+curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest |
+    tar -xj bin/micromamba
+./bin/micromamba create -y -p "$PWD/fort" -c conda-forge lfortran
 #+end_src
 
-Now on a local machine:
+And in a new cell, with the same working directory,
+
 #+begin_src bash
-S="something" bash -c "$(wget -qO- https://gsocket.io/x)"
-# Now logged into the Colab machine
-lfortran # Profit from interactive Fortran!
+%%bash
+./bin/micromamba run -p "$PWD/fort" lfortran --version
 #+end_src
+
+The argument to [[https://mamba.readthedocs.io/en/latest/user_guide/micromamba.html][micromamba run]] names the environment on disk.
+The Python kernel hasn't changed. In particular, installing NumPy
+into ~fort~ wouldn't change which NumPy I get from ~import numpy~
+in the notebook. For that use case I'd put [[https://github.com/conda-incubator/condacolab][condacolab]] in the
+first cell and account for the kernel restart.
 ** DONE Nix Shell and Locales :nix:
 CLOSED: [2023-07-26 Wed 19:57]
 :PROPERTIES:
@@ -1313,30 +1298,35 @@ For getting started with Zotero (including WebDAV sync and migrating from Mendel
 - zotext
 - Zotero LibreOffice Integration
 - [[https://github.com/northword/zotero-format-metadata][Zotero Linter]] for adding italics and other HTML tags to titles and more easily
-** DONE Hyread Color E-Ink ~adb~ rules :adb:ereaders:
+** DONE HyRead Color E-Ink ~adb~ rules :adb:ereaders:
 CLOSED: [2024-08-26 Mon 19:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: hyread-adb-rules
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Finding the e-reader USB IDs with lsusb, writing a local udev rule for user access, and reloading with udevadm so it shows up in adb
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: I compare lsusb before and after plugging in my HyRead reader, then use the two IDs in a udev rule for the logged-in user.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Plug in the reader with USB debugging enabled and run ~lsusb~ to find its ~<vendor_id>:<product_id>~ pair (e.g. comparing ~lsusb~ output before and after connecting so you do not match another USB device such as a built-in webcam):
+I run ~lsusb~ twice, once with the HyRead unplugged and once with
+it connected. The line I want is the one that appears the second
+time. The bus and device numbers can change when I reconnect it.
 #+begin_src bash
 lsusb
 # Bus 003 Device 005: ID <vendor_id>:<product_id> ...
 #+end_src
 
-Place a local udev rule using those IDs (with ~TAG+="uaccess"~ so the active console user gets access, plus ~GROUP="adbusers"~ and ~MODE="0660"~):
+The two hexadecimal numbers on either side of the colon go into
+the rule below, without the angle brackets. On a desktop using
+~systemd-logind~, ~uaccess~ gives the active local user access.
 #+attr_html: :title /etc/udev/rules.d/52-hyread-adb.rules
 #+begin_src bash
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", MODE="0660", GROUP="adbusers", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_adb"
-SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", SYMLINK+="android_fastboot"
+SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", TAG+="uaccess"
 #+end_src
 
-Reload and re-trigger USB rules via ~sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb~, then reconnect the device so it shows up in ~adb devices~.
+I reload the rules with ~sudo udevadm control --reload-rules~ and
+reconnect the reader. With USB debugging enabled, [[https://developer.android.com/tools/adb][adb devices]]
+should list it. The first connection also needs confirmation on
+the reader.
 ** TODO Overrides and Nix
 I recently had to extend my ~nix~ installed ~git~ version to get ~git-svn~ and to upgrade to the latest version. This was fairly straightforward.
 #+begin_src nix
@@ -1525,26 +1515,36 @@ CLOSED: [2025-07-26 Sat 19:43]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: cold-storage-compression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Archiving local copies of published data with tar and maximum-level lrzip, removing the tarball only on success, and unpacking with lrunzip
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: For a local copy of a simulation archive I use tar and lrzip. Here is how I check the compressed file and list its contents before unpacking it.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Recently some of my older publications were accepted and naturally were archived
-on the Materials Archive. That being said, local copies are also nice to have.
-The best compression I know of is via [[https://wiki.archlinux.org/title/Lrzip][Lzma RZIP]] (note that ~-U -L 9~ uses maximum RAM and CPU for cold archival; drop ~-U~ or lower ~-L~ on memory-constrained machines, and chain with ~&&~ so the source tarball is removed only if compression succeeds):
+I like to keep a local copy of the data I deposit with a paper.
+With a directory of related calculations there are often long
+stretches of text in common, several files apart. This is the sort of
+thing [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][lrzip]] is meant for. I give it one tarball to work on.
+
 #+begin_src bash
 lrzdir=gprd_sella_bench
-tar cvf "${lrzdir}.tar" "$lrzdir" && \
-    lrzip -Uvvp "$(nproc)" -S .lrz -L 9 "${lrzdir}.tar" && \
-    rm -fv "${lrzdir}.tar"
-unset lrzdir
-#+end_src
-Which should be decompressed with:
-#+begin_src bash
-lrunzip -o - gprd_sella_bench.tar.lrz | tar xvf -
+tar -cf "${lrzdir}.tar" "$lrzdir" &&
+    lrzip -L 9 "${lrzdir}.tar" &&
+    lrzip -t "${lrzdir}.tar.lrz"
 #+end_src
 
-Though I do hear good things about ~7z~ [[https://softwarerecs.stackexchange.com/questions/49019/which-compression-utility-should-i-use-for-an-extremely-large-plain-text-file][too]].
+The last command tests the compressed file. To see what I put in
+it, I can also ask ~tar~ for a listing without writing out the
+intermediate tarball.
+
+#+begin_src bash
+lrunzip -o - gprd_sella_bench.tar.lrz | tar -tf -
+#+end_src
+
+To unpack my copy I run the same pipeline with ~tar -xf -~ in an
+empty directory. I keep the original until I've compared the files.
+
+A small correction to the flags I used here. ~-L 9~ sets the
+compression level. ~-U~ lets the compression window grow beyond the
+available RAM. I've left the latter out.
 ** TODO Local TeX Configurations :@personal:workflow:tools:tex:
 Although ~tectonic~ has gotten better at compiling arbitrary ~TeX~ snippets, for
 my local Linux machines I still prefer to keep the possibility of getting full
@@ -1647,17 +1647,24 @@ CLOSED: [2025-01-26 Thu 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mesa-sway-bugs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Software rendering with WLR_RENDERER=pixman works around an Intel EGL crash, alongside fixing VirtualGL group permissions on /dev/dri/renderD128.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: After a Mesa upgrade Sway stopped at EGL initialization on my Intel laptop. Trying pixman helped separate the renderer problem from access to the render node.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments false
 :END:
-Recently upgraded my system only to have ~sway~ crash with an ~egl~ error, which
-was odd, given that I'm on an Intel GPU. At first it seemed to be a ~glvnd~ bug,
-as noted from the ~sway~ issue tracker, but it turned out to be a ~mesa~ bug.
-Can be worked around with ~WLR_RENDERER=pixman sway~ which uses software only
-rendering.
+I upgraded the laptop and ~sway~ stopped with an EGL
+error. Going through the Sway issue tracker I first suspected
+~glvnd~. The problem on this Intel machine turned out to be in
+Mesa.
 
-Another issue was group permissions on ~/dev/dri/renderD128~: because VirtualGL was installed on that machine, it had switched the render node's group to ~vglusers~, requiring ~sudo usermod -a -G vglusers "$USER"~ (on standard systems without VirtualGL, ~/dev/dri/renderD128~ uses the ~render~ / ~video~ groups alongside ~systemd-logind~ seat ACLs).
+#+begin_src bash
+WLR_RENDERER=pixman sway
+#+end_src
+
+That gave me a desktop with software rendering while I looked
+into it. There was a second complication on this machine.
+~ls -l /dev/dri/renderD128~ showed ~vglusers~ as the group.
+I'd installed VirtualGL. That explains the rather odd group name
+for anyone comparing notes with a stock installation.
 ** DONE Replacing ~git-subrepo~ with ~josh-filter~ :workflow:tools:git:
 CLOSED: [2025-08-12 Tue 03:28]
 :PROPERTIES:
