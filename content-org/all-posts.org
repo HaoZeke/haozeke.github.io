@@ -19003,43 +19003,39 @@ C-Matlab is a lot more pleasant to work with
 Where we lay out design guidelines and build practicalities for C++
 libraries which may have embedded Fortran code
 #+end_quote
-* DONE CPP Library Blueprints for Python Bindings :@programming:@research:design:bindings:python:cpp:
+* DONE A C++ library and its Python bindings :@programming:@research:design:bindings:python:cpp:
 CLOSED: [2023-06-28 Wed 11:27]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cpp-library-blueprints-pybind
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build a small C++ library and a Python extension with Meson and pybind11. A spring illustrates why the order of the bindings matters.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :END:
 #+begin_quote
-Design guidelines for thin Python wrappers to C++ libraries
+Which revision of the C++ library did I build this Python module with?
 #+end_quote
-** Background
-I recently ended up writing and rewriting a series of libraries to essentially
-get them to a point where I could write bindings to them. In doing so, some
-thoughts on design have evolved into this post.
-*** False starts
-Originally, I had the library and bindings in one repository, which was easier
-to hack on, and had fewer moving parts. I rashly assumed that using branches
-would provide a modicum of reproducibility. As I quickly found though, this got
-out of hand when the code needed to be refactored to suit the bindings and
-wasn't always backported to ~main~ in a timely fashion.
-** Setup Preliminaries
-We will be as general in our suggestions as is humanly possible, but when we
-need to reach for specific examples, they will be in context of the ~potlib~
-project ([[https://github.com/TheochemUI/potlib][library]], [[https://github.com/TheochemUI/pypotlib][bindings]]), which is small and innocuous enough to grok
-hopefully.
-*** Tools
-For most new projects, I use ~pybind11~ [fn:nanobind] with ~meson~.
-- ~pdm~ is used for dependencies / scripting / environments
-- ~mesonpy~ is the backend
-- ~cibuildwheel~ is used for actually getting the wheels for ~pypi~
-  + This is a bit of a nightmare, need to use [[https://repology.org/project/eigen/versions][repology]] and fiddle around with
-    figuring out which version of each OS is used by each specification
-  + Any kind of system based package management was exceedingly slow, so
-    sticking to ~pip~ and ~meson~ managed dependencies is the safest bet
-** Library Layout
-Taking ~potlib~ as a concrete example, my current favored layout looks like this:
-#+begin_src bash
+
+** Two repositories
+
+I ran into this with ~potlib~. For a while the library and the Python
+bindings lived in the same repository. I could change both while I worked
+on a binding, which was convenient. A change to the C++ interface could
+then sit on the binding branch long after I had forgotten about it.
+
+The first thing I want to know when someone sends me a Python traceback
+is which C++ code we are looking at. I kept the two builds separate and
+put the revision of the library in the binding repository.
+
+In 2023 I was using PDM, ~meson-python~ and ~cibuildwheel~ to get the
+wheels out. We can leave the packaging out of this example. We need a
+C++17 compiler, Meson, Ninja, ~pkg-config~, the Python headers and
+~pybind11~[fn:nanobind].
+
+** The library
+
+Here is the part of the old [[https://github.com/OmniPotentRPC/rgpot/tree/5d029b9cbf161686ee609173e496ce9f374c9b97/CppCore][potlib tree]] I had to deal with.
+
+#+begin_src text
 CppCore
 ├── examples
 │   ├── calling_cuh2.cc
@@ -19058,187 +19054,185 @@ CppCore
     ├── Potential.hpp
     └── pot_types.hpp
 #+end_src
-*** Linking to the library
-[[https://git-scm.com/book/en/v2/Git-Tools-Submodules][Git submodules]] are generally the first thing to reach for when working with
-repositories which depend on each other, but I found ~meson~ [[https://mesonbuild.com/Subprojects.html][subprojects]] to be
-less finicky if the library and bindings are all compatible with ~meson~. The
-documentation omits setting up a ~.wrap~ file for a project, so consider the
-following (from ~pypotlib~):
+
+Working on ~potlib~ and eOn, I wanted to be able to add a potential
+without reading through the bindings for all the others.
+
+Both projects used Meson, so I could put the following [[https://mesonbuild.com/Wrap-dependency-system-manual.html][wrap file]] in the
+Python repository. This is the revision used in the original post.
+
 #+attr_html: :title subprojects/potlib.wrap
 #+begin_src ini
 [wrap-git]
 directory = potlib
-url = https://github.com/TheochemUI/potlib.git
-revision = 5d029b9
-
-[provide]
-# Matches meson.override_dependency('potlib', potlib_dep) or a potlib_dep variable in potlib's meson.build
-dependency_names = potlib
-#+end_src
-Which can be placed in ~subprojects/potlib.wrap~ of the bindings repo and should be committed.
-**** Miscellaneous ~meson~ points
-Personally I gravitate towards having a few standard default variables defined at the top level:
-#+begin_src meson
-_args = [] # Extra arguments
-_deps = [] # Dependencies
-_linkto = [] # All the sub-libraries
-_incdirs = [] # All the includes
-#+end_src
-Along with the ~clang~ and ~gcc~ on Unix related dependencies:
-#+begin_src meson
-cppc = meson.get_compiler('cpp')
-# Dependencies
-# libm for Unix systems
-m_dep = cppc.find_library('m', required: false)
-_deps += m_dep
-# Guard -lstdc++ so MSVC and macOS libc++ builds do not fail
-if cppc.get_id() == 'clang' and host_machine.system() == 'linux'
-  _deps += [declare_dependency(link_args: '-lstdc++')]
-endif
-#+end_src
-This makes it easier to pull variables from subprojects in a transparent manner:
-Linking to the library itself is best done by declaring a dependency [fn:whatifnot]:
-#+begin_src meson
-# ---------------------- Library Dependencies
-potlib_proj = subproject('potlib', version: '0.1')
-# optionally use:
-                        # default_options: ['default_library=static'])
-potlib_dep = declare_dependency(link_with: potlib_proj.get_variable('_linkto'),
-                               dependencies: potlib_proj.get_variable('_deps'))
-_deps += [ potlib_dep ]
-#+end_src
-Setting up targets is then also pretty straightforward:
-#+begin_src meson
-blahlib = library('blah',
-                 src_files,
-                 dependencies: _deps,
-                 cpp_args: _args,
-                 link_with: _linkto,
-                 install: true)
+url = https://github.com/OmniPotentRPC/rgpot.git
+revision = 5d029b9cbf161686ee609173e496ce9f374c9b97
 #+end_src
 
-** Binding Conventions
-- Always use ~clang-format~.
-- All strings must be explicitly identified ~""s~
-  + *not for doc-strings* in ~pybind11~
-*** General
-- Always use ~namespace py = pybind11;~
-- For ~Blah.cpp~ the binding will be ~pybinds/py_blah.cc~
-- Most header content must be in ~pybinds/py_wrapper.hpp~
-  + The exceptions are base classes like ~py_potential.hpp~ since these need to be imported by child files like ~potentials/py_morse.cc~
-  + If a header is supplied, then the corresponding ~.cc~ should *only* reference the header, which in turn should declare other dependencies.
-    - This only applies to files at the same tree/folder level
-- Every method must have:
-  + arguments defined
-  + documentation string
-Example:
-#+begin_src c++
-.def("setCell", &Matter::setCell, "Sets the cell dimensions", py::arg("AtomMatrix_newCell"))
-#+end_src
-*** Naming
-Naming is hard. To simplify long filenames and deep hierarchies, the following conventions are established:
-- Within ~objectivefunctions~, ~ObjectiveFunction~ can be replaced by ~objfunc~
-  + So ~MatterObjectiveFunction~ is bound in ~py_matterobjfunc.cc~
-*** Class boilerplate
+There was a catch. Look at the [[https://github.com/TheochemUI/pypotlib/blob/99b944cf41544e87e2e2170a25eff5e2860b20b7/meson.build][binding build]] and the [[https://github.com/OmniPotentRPC/rgpot/blob/5d029b9cbf161686ee609173e496ce9f374c9b97/meson.build][library build]].
+I was reaching into the subproject for two lists called ~_deps~ and
+~_linkto~. Renaming either one breaks the Python build. I'd much rather
+have the library tell me what it takes to use it in one
+~declare_dependency~ call.
 
-#+begin_src c++
-void py_objectName(py::module_ &m) {
-    py::class_<ObjectName>(m, "ObjectName", py::dynamic_attr()) // dynamic incurs a penalty
-    /*
-    ,** Constructors
-    ,*/
+** A potential with one coordinate
 
-    /*
-    ,** Operators
-    ,*/
+Let's work through the whole thing with a spring. If we displace it by
+$x$ from equilibrium, its energy is $V(x) = k x^2 / 2$. We will give the
+base class one virtual function, ~energy~, and put the spring constant
+in the derived class. The files below go in an empty directory. We
+don't need the wrap file for this example.
 
-    /*
-    ,** Methods
-    ,*/
-
-    /*
-    ,** Parameters
-    ,*/
-
-    /*
-    ,** Python helpers
-    ,*/
-
-    .def("__repr__", [](const ObjectName &a) { return "<ObjectName object>"; });
-}
-#+end_src
-
-*** Function arguments
-- First one must be ~py::arg()~
-- Subsequent arguments may be ~""_a~
-- When there is a non-obvious type used in the arguments, document it
-  - e.g. ~AtomMatrix~ and ~VectorXd~
-  - Use ~_~ for spaces, e.g. ~AtomMatrix_pos~ for arguments ~(AtomMatrix pos)~
-- When using overloads, always note the actual arguments as comments
+#+name: spring-header
+#+attr_html: :title potential.hpp
 #+begin_src cpp
-             py::overload_cast<long /*nAtoms*/,
-                               AtomMatrix /*positions*/,
-                               VectorXi /*atomicNrs*/,
-                               double * /*energy*/,
-                               Matrix3d /*box*/,
-                               int /*nImages*/
-                               >(&Potential::force),
+#pragma once
+
+struct Potential {
+    virtual ~Potential() = default;
+    virtual double energy(double x) const = 0;
+};
+
+class Harmonic final : public Potential {
+  public:
+    explicit Harmonic(double k) : k_(k) {}
+    double energy(double x) const override;
+
+  private:
+    double k_;
+};
 #+end_src
-** Structuring Bindings
-Although a single file can be used for the ~pybind11~ bindings, I prefer a more
-structured approach, consider the layout below:
-#+begin_src bash
-├── pyb11_srcs
-│   ├── CuH2
-│   │   ├── py_cuh2pot.cc
-│   │   └── py_cuh2pot.hpp
-│   ├── LennardJones
-│   │   ├── py_ljpot.cc
-│   │   └── py_ljpot.hpp
-│   ├── py_potential.cc
-│   ├── py_potential.hpp
-│   ├── py_pottypes.cc
-│   ├── py_wrapper.cc
-│   └── py_wrapper.hpp
-#+end_src
-Which mirrors the library design.
-- Declare ~void py_newthing(py::module_ &m);~ in ~py_wrapper.hpp~, and register it in ~py_wrapper.cc~:
-#+attr_html: :title py_wrapper.cc
-#+begin_src c++
-PYBIND11_MODULE(eonclient, m) {
-    ...
-    py_newthing(m);
+
+#+name: spring-source
+#+attr_html: :title potential.cc
+#+begin_src cpp
+#include "potential.hpp"
+
+double Harmonic::energy(double x) const {
+    return 0.5 * k_ * x * x;
 }
 #+end_src
-- Make ~py_newthing.cc~
-#+attr_html: :title py_newthing.cc
-#+begin_src c++
-// clang-format off
-#include "py_wrapper.hpp"
-// Binding code (unless in py_wrapper)
-#include "../newthing.h"
-// clang-format on
 
-void py_newthing(py::module_ &m) {
-    /* Wrapping details here */
-    }
+I tend to keep one binding file per potential. The file that defines
+the module then doubles as a list of the bindings. Here is the entire
+list for our example.
+
+#+name: spring-module
+#+attr_html: :title py_wrapper.cc
+#+begin_src cpp
+#include <pybind11/pybind11.h>
+#include "potential.hpp"
+
+namespace py = pybind11;
+void py_harmonic(py::module_ &m);
+
+PYBIND11_MODULE(springs, m) {
+    py::class_<Potential>(m, "Potential")
+        .def("energy", &Potential::energy, py::arg("x"),
+             "Return the energy at displacement x.");
+    py_harmonic(m);
+}
 #+end_src
-For a concrete example consider this [[https://github.com/TheochemUI/pypotlib/commit/99b944cf41544e87e2e2170a25eff5e2860b20b7][pypotlib commit]].
-** Conclusions
-So far this covered creating a single compiled extension for thin bindings to an
-existing ~c++~ library. Using PRs and submodules turned out to be insufficient
-to maintain code quality and I ended up shifting to a subproject based workflow.
-Most of these evolved during my work on [[https://pypi.org/project/pypotlib/][pypotlib]], and a newer version of ~eOn~,
-the long timescale dynamics code, which isn't (as of April 2024) public
-yet[fn:academicFOSS]. A follow up post will cover adding pure python code which
-can be used for generating a more pythonic interface and also the requirements
-for distribution via PyPI.
 
-[fn:likewhen] Most recently when working on [[https://github.com/ERGO-Code/HiGHS][HiGHs bindings]] to eventually simplify its integration with SciPy
-[fn:nanobind] When this was written in 2023, ~nanobind~ lacked ~Eigen~ support (and most of the codes I interface to / from use ~Eigen~ arrays); ~nanobind~ now ships [[https://nanobind.readthedocs.io/en/latest/eigen.html][built-in Eigen support]]
-[fn:academicFOSS] Academia is rather odd about open source development before publication, reviewers almost never bother to even run software, let alone check authorship / provenance
+#+name: spring-binding
+#+attr_html: :title py_harmonic.cc
+#+begin_src cpp
+#include <pybind11/pybind11.h>
+#include "potential.hpp"
+
+namespace py = pybind11;
+
+void py_harmonic(py::module_ &m) {
+    py::class_<Harmonic, Potential>(m, "Harmonic")
+        .def(py::init<double>(), py::arg("k"),
+             "Construct a spring with force constant k.");
+}
+#+end_src
+
+Where did ~Harmonic.energy~ go? We bound ~energy~ once, on ~Potential~.
+The second template argument in ~py::class_<Harmonic, Potential>~ tells
+~pybind11~ about the inheritance. Python can find the method on the
+base class. The virtual call in C++ then takes us to ~Harmonic::energy~.
+
+That also explains the order of the two statements in the module.
+Try moving ~py_harmonic(m)~ above the base class registration. The C++
+compiler knows about ~Potential~ from the header. At import time,
+~pybind11~ has yet to see its Python type.
+
+** Building the extension
+
+Here is the boundary I wish I'd drawn in ~potlib~. Everything the
+extension needs from the C++ library comes through ~potential_dep~,
+including the directory containing the header.
+
+#+name: spring-meson
+#+attr_html: :title meson.build
+#+begin_src meson
+project('springs', 'cpp', default_options: ['cpp_std=c++17'])
+
+core = static_library('potential', 'potential.cc', pic: true)
+potential_dep = declare_dependency(
+  link_with: core,
+  include_directories: include_directories('.'),
+)
+
+py = import('python').find_installation(pure: false)
+py.extension_module('springs', 'py_wrapper.cc', 'py_harmonic.cc',
+  dependencies: [potential_dep, dependency('pybind11'), py.dependency()],
+)
+#+end_src
+
+If the C++ library lives in a [[https://mesonbuild.com/Subprojects.html][subproject]], its public dependency
+replaces the two definitions above. The start of ~meson.build~ becomes
+
+#+begin_src meson
+project('springs', 'cpp', default_options: ['cpp_std=c++17'])
+part = subproject('potential')
+potential_dep = part.get_variable('potential_dep')
+#+end_src
+
+In that case the subproject defines ~core~ and ~potential_dep~. For
+the example here I'll keep all the files together and use the first
+~meson.build~.
+
+** Calling the C++ method from Python
+
+#+name: spring-test
+#+attr_html: :title check.py
+#+begin_src python
+from springs import Harmonic, Potential
+
+v = Harmonic(k=2.0)
+assert isinstance(v, Potential)
+assert v.energy(x=3.0) == 9.0
+assert v.energy(x=-3.0) == v.energy(x=3.0)
+assert Potential.energy(v, x=0.0) == 0.0
+#+end_src
+
+I have ~pybind11~ in the same environment as Python, so I can ask it
+where it put its ~pkg-config~ file. From the directory with ~check.py~
+I run the following commands.
+
+#+name: spring-build
+#+begin_src bash
+export PKG_CONFIG_PATH="$(python -m pybind11 --pkgconfigdir)${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+meson setup build
+meson compile -C build
+PYTHONPATH=build python check.py
+#+end_src
+
+The last call in ~check.py~ looks a little odd. We have gone out of our way to
+pick the method on ~Potential~, and we still get the energy of the
+spring. Try the same call at $x=3$.
+
+I find it easier to see what a binding is doing if I can put the
+Python call next to the C++ declaration. In [[https://github.com/TheochemUI/pypotlib/commit/99b944cf41544e87e2e2170a25eff5e2860b20b7][the patch adding the Lennard-Jones potential]] the function registering ~LJPot~ fits in a
+few lines. I can read the definition of ~LJPot~ on its own. To see what
+I can call from Python, I also need to look at ~Potential~.
+
+[fn:nanobind] A number of the interfaces I use take Eigen arrays.
+[[https://nanobind.readthedocs.io/en/latest/eigen.html][nanobind also has Eigen support]].
 [fn:whatpy] This IMO is a myth, and ~python~ scripts are way more convoluted to share than most things, but they certainly feel like they should be easy to share
-[fn:whatifnot] This was a bit of a gotcha, since adding variables to the project's ~_deps~ and ~_linkto~ didn't work
 * TODO Packages with Python and Compiled Extensions with ~meson~
 ** Background
 The title is a work in progress. After finally getting the build-bot setup
