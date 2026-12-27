@@ -14374,57 +14374,53 @@ I'm not jumping on the ~julia~ bandwagon. I still reach for ~C++~ or ~Fortran~ o
 CLOSED: [2023-08-30 Tue 21:37]
 :PROPERTIES:
 :EXPORT_FILE_NAME: mig-dots-chezmoi
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Why I changed the way I keep my dotfiles, and what I wanted on a login node at the University of Iceland.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("$HOME...")
 :END:
 #+begin_quote
-Yet another post on provisioning machines with ~dotfiles~...
-now with ~chezmoi~
+Most of the machines on which I want my dotfiles don't have a screen
+attached to them.
 #+end_quote
 ** Background
-+Barely two months ago+ A few years ago, [[Dotfiles from dotgit to bombadil][I wrote about]] moving away from the
-+(now)+ ~python~ based [[https://github.com/kobus-v-schoor/dotgit][dotgit]] to the ~rust~ based [[https://github.com/oknozor/toml-bombadil][toml-bombadil]]. Unfortunately, the
-structure I backed myself into there was needlessly complicated, and involved
-manually making entries in the ~bombadil.toml~ file for each sub file. This was a
-good workflow in principle, since it enforces separation of concerns, but it was
-rather annoying in practice [fn:maybenomore].
+When I [[Dotfiles from dotgit to bombadil][moved from dotgit to toml-bombadil]], I quite liked having to
+spell out where each file went. I liked it rather less by the time I
+had an entry in ~bombadil.toml~ for every little file in a directory.
+That was a consequence of how I'd laid out my configuration for [[https://github.com/oknozor/toml-bombadil][toml-bombadil]].
 
-This post got sidelined a bunch of times over the years, as did a bunch of my
-work in progress posts, mostly because there were always some warts to be ironed
-out.
 *** HPC Configurations
-Around the same time as this post, I was [[HPC Configuration 2021][writing up my trials]] and tribulations
-as a lowly user without admin access of the (then) new ~elja~ HPC cluster at the
-University of Iceland. Anyway, since HPC work (user / admin / whatever) is one
-of my main use-cases, this post could also be seen as a sequel of sorts to that
-one.
+One of the machines in question was [[HPC Configuration 2021][Elja at the University of Iceland]].
+I had an ordinary account there. I wanted the same shell bindings as I'd
+have on my laptop. Most of what I used to set up the laptop was of no
+interest to a login shell on Elja.
 ** Dotfile management with ~chezmoi~
-[[https://github.com/twpayne/chezmoi/][chezmoi]] is almost an institution in and of itself, with [[https://www.chezmoi.io/][detailed documentation]]
-and a plethora of users. Rather than write out a full walkthrough here, the
-components for provisioning a remote headless machine [fn:whatwhere] live
-directly on the [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][~chezmoi~ branch of my Dotfiles repository]].
+What I liked here was the correspondence between a path in the source
+tree and one in my home directory. For instance,
+~dot_config/foot/foot.ini~ in the former gives me
+~.config/foot/foot.ini~ in the latter. Adding a file alongside it takes
+one change. I don't have a second list of paths to update.
+
+The files for a headless machine live in
+[[https://github.com/HaoZeke/Dotfiles][my dotfiles repository]]. I find the diff against the home directory
+of a particular machine rather more instructive than a list of all
+the files in the repository.
 
 ** Conclusions
-There's not a whole lot to say about the configuration. My setup has been fairly
-stable across a few systems with ~chezmoi~ but I haven't also really shifted
-machines very much. There are a few moving parts I wish were simpler, like
-setting up encryption, but ~chezmoi~ is the sort of fully loaded footgun one
-needs while adrift on a sea of random impersonal ~/bin/bash~ terminals.
+I haven't moved between enough machines to have a great deal to say
+about the less common cases. Encryption is still more fiddly than I'd
+like. For the ordinary case of sitting down at yet another ~/bin/bash~
+prompt, I'm quite happy with it.
 
 #+attr_html: :class info-alert
 #+begin_alert
 #+begin_alert-heading
 Info
 #+end_alert-heading
-As an aside, there are *a lot* of backlogged posts I meant to get around to
-writing but no longer feel all that strongly about. Most of these are written up
-in the [[Site Rationale][original spirit of this blog]] (TL;DR: just write stuff down).
+I have a backlog of posts about things I've long since stopped
+tinkering with. This one is mostly in the [[Site Rationale][original spirit of the blog]].
+Write it down while I still remember why.
 #+end_alert
-
-
-[fn:maybenomore] I haven't used ~bombadil~ in a few years now, it might have changed
-[fn:whatwhere] An HPC (~elja~, which I used to work more with).
 * DONE Regarding Quansight Labs :@personal:history:ramblings:fortran:
 CLOSED: [2021-08-29 Sun 02:05]
 :PROPERTIES:
@@ -20816,228 +20812,119 @@ my own needs, it is nicer to have separate posts for separate languages.
 CLOSED: [2023-08-19 Sat 13:33]
 :PROPERTIES:
 :EXPORT_FILE_NAME: managing-cloud-based-calibre
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: How I copy a closed calibre library to a dated directory, check the copy and read it on another machine without overwriting my books.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Modern reading")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2024-07-06_12-46-20_screenshot.png")
 :END:
 #+begin_quote
-Ruminations on cross-cloud library management
+There are several copies of my books. Which one gets to change the catalogue?
 #+end_quote
 ** Background
-I have a set of different devices across which I need to sync my library
-(described in [[https://rgoswami.me/posts/my-life-in-eink/][an earlier post]]). Ideally this should be a lazy synchronization
-mechanism and be as general as possible.
-** Constraints
-~calibre~ should never be modifying the files while they are being synced, not
-only because it creates and removes a lot of temporary files and folders which
-will cause churn, but also because it actually locks files during modification
-and this leads to permission issues.
-** Approximations to solutions
-*** 0th: Cloud native synchronization tools
-I use [[https://www.pcloud.com/][pCloud]], which has a nifty GUI client (and CLI) across my operating systems
-which essentially provides a mounted drive.
-- Store directly on the drive
-  + Very slow, since many directories and temporaries are created
-*** 1st: GUI based synchronization
-Next we can consider using ~sync~ via the GUI. This essentially binds two
-folders together and continuously ensures they are up to date.
-- This syncs continuously and so ended up with permission errors
-*** 2nd: ~rsync~ to mounted drive
-As a slightly more complicated workflow we can use a local synchronization tool
-on a ~cron~ schedule to sync to the drive mount.
-#+begin_src bash
-rsync -avP /path/to/source/directory/ /path/to/destination/directory
-#+end_src
-**** Pros
-- ~cron~ job can be linked to triggers like:
-  + Checking if ~calibre~ is running
-  + Checking for network / power requirements
-**** Cons
-- This doesn't really sync immediately, and the delay might be pretty
-  significant if earlier jobs are skipped
-*** 3rd: Use ~rclone~ manually
-~rsync~ is really meant for SSH connections, while [[https://rclone.org][Rclone]] is fantastic for
-working with cloud providers. Setting this up is a breeze.
-#+begin_src bash
-rclone config
-# Best to encrypt it
-rclone sync -P /path/to/calibre/library remote-name:/path/in/pcloud
-#+end_src
-**** Pros
+I [[My Life in E-ink][read on a few different devices]]. I wanted to add a book on my laptop
+and have it available on the others. The awkward file turned out to be
+~metadata.db~.
+
+In calibre, changing an author's name can change the directory in which
+the book lives. Copy the database at one end of that operation and the
+directory at the other and the catalogue can point to a file that isn't
+there. A successful transfer of each file tells us very little about
+the pair.
+
+** One machine edits the library
+I tried running calibre on a [[https://www.pcloud.com/][pCloud]] mount. That was slow. Keeping a
+continuously synchronised local directory gave me permission errors
+instead. The [[https://manual.calibre-ebook.com/faq.html][calibre FAQ]] goes into the problems with a library on a network
+drive.
+
+I keep the working directory on a local disk. One machine edits it.
+Close calibre completely, including the tray icon, and stop any other
+program that can change the library before making the copy.
+
+*** A dated copy with ~rclone~
 :PROPERTIES:
 :CUSTOM_ID: rclone-pros
 :END:
-- Simple setup
-**** Cons
+I called the remote ~pCloud~ in ~rclone config~. Change the name and the
+local path to suit. This is a separate command I run when I'm through
+editing. The example assumes Bash.
+
+#+name: calibre-publish
+#+begin_src bash
+set -euo pipefail
+library="$HOME/CalibreLibs/Synced"
+test -s "$library/metadata.db"
+snapshot="pCloud:Calibre/$(date -u +%Y%m%dT%H%M%SZ)"
+rclone copy --immutable --progress "$library" "$snapshot"
+rclone check --download "$library" "$snapshot"
+printf 'Checked %s\n' "$snapshot"
+#+end_src
+
+Use the name on the last line. If the transfer stopped halfway through,
+there may be a newer directory on the remote which has never passed
+the check. The [[https://rclone.org/commands/rclone_check/][download check]] reads the files back, so allow for that
+traffic.
+
+*** What this costs
 :PROPERTIES:
 :CUSTOM_ID: rclone-cons
 :END:
-- Manual, so this will need to be run every time
-** Coupling to ~calibre~
-~calibre~ is the only program which is supposed to manage the libraries. In that
-sense, it makes sense to strongly couple syncing with ~calibre~. Most of my
-machines have ~gnome-keyring~ installed, and ~rclone~ [[https://rclone.org/docs/#configuration-encryption][supports secrets]] stored in
-password managers so:
-#+begin_src bash
-secret-tool store --label="rclone" service "rclone" user "calisync"
-#+end_src
+This keeps a full copy for each date. For a large library that gets
+expensive. I used to use [[https://rclone.org/commands/rclone_sync/][rclone sync]] here. If I'd removed a book on the
+laptop, that command could remove the other copy as well. With a
+separate directory I can go back to the previous catalogue and the corresponding
+files together.
 
-Which can then simply be set to ~RCLONE_PASSWORD_COMMAND~ and used directly:
-#+begin_src bash
-export RCLONE_PASSWORD_COMMAND='secret-tool lookup service "rclone" user "calisync"'
-rclone sync -P CalibreLibs/Synced pCloud:/Calibre --ask-password=false
-#+end_src
+** On the other machine
+Use the checked path from the first machine in place of the example
+below. Download into an empty directory. Leave the existing library
+alone until the new copy has passed the check.
 
-#+attr_html: :class warning-alert
-#+begin_alert
-#+begin_alert-heading
-*Warning*
-#+end_alert-heading
-One-way ~rclone sync~ makes the destination match the source, including
-deletions. If you edit the library from more than one machine, running a
-push-only ~rclone sync~ from a stale host will overwrite newer remote changes.
-Pull first before opening ~calibre~ (or use ~rclone bisync~ with conflict
-handling, and test with ~--dry-run~ first).
-#+end_alert
-
-Putting this together, we can wrap ~calibre~ runs in a script:
+#+name: calibre-receive
 #+begin_src bash
-#!/bin/bash
-# $HOME/.local/bin/calibre_and_sync.sh
 set -euo pipefail
-
-export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
-
-# Pull remote changes before opening Calibre when using multiple machines:
-# rclone sync -P pCloud:/Calibre "$HOME/CalibreLibs/Synced" --ask-password=false
-
-# Start calibre in the foreground and wait for it to exit
-calibre
-
-# Push updates after Calibre closes
-rclone sync -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false
+snapshot="pCloud:Calibre/20230819T140000Z"
+local_copy=$(mktemp -d "$HOME/Calibre-copy.XXXXXXXX")
+rclone copy --immutable --progress "$snapshot" "$local_copy"
+rclone check --download "$snapshot" "$local_copy"
+test -s "$local_copy/metadata.db"
+printf 'Checked %s\n' "$local_copy"
 #+end_src
 
-It can be made more fancy if necessary, but should ideally just be customized
-for each machine. In any case the script is mostly to be used from a ~.desktop~
-file, e.g. in =~/.local/share/applications/CaliSync.desktop=.
+With calibre closed, ~calibre --with-library "$local_copy"~ opens that
+directory from the same shell. If I change something there, it stays
+there. I go back to the first machine to correct an author or add a
+book. There's no merge of two copies of ~metadata.db~ in this arrangement.
 
-#+attr_html: :title ~/.local/share/applications/CaliSync.desktop
-#+begin_src ini
-[Desktop Entry]
-Type=Application
-Name=CaliSync
-Exec=/home/username/.local/bin/calibre_and_sync.sh
-Icon=calibre-gui
-GenericName=E-book library management with cloud sync
-Comment=Start Calibre and sync library with pCloud
-Terminal=false
-Categories=Office;Utility;
-#+end_src
-
-Do keep in mind that environment variables are not expanded, so generalizing
-this would require a suitable dotfile management system like ~chezmoi~ (as [[https://github.com/HaoZeke/Dotfiles/commit/7e6fbb192135fa43ea55638c5722ea4cd528b52d][seen
-here]]).
-*** Visual Tweaks
-The script discussed in the previous section is fine, but it is often nicer to
-have a visual indication of what's going on in terms of the upload, especially
-if there are a lot of files.
-#+begin_src bash
-#!/bin/bash
-# $HOME/.local/bin/calibre_and_sync.sh
-set -euo pipefail
-
-export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
-
-# Start Calibre and wait
-calibre
-
-# Setup and run sync
-zenity --notification --text="Start syncing"
-(
-  rclone sync -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false 2>&1 | \
-  while read -r line; do
-    echo "# $line"
-  done
-) |
-zenity --progress \
-  --title="Syncing Calibre Library with pCloud" \
-  --text="Syncing..." \
-  --percentage=0 \
-  --pulsate \
-  --auto-close \
-  --auto-kill
-zenity --notification --text="Sync completed"
-#+end_src
-
-This is nice, but doesn't actually show the full progress. ~zenity~ doesn't
-support embedding a terminal, so the only other option is to spawn one directly
-(passing ~RCLONE_PASSWORD_COMMAND~ via the environment avoids nested shell
-quoting issues):
-
-#+begin_src bash
-#!/bin/bash
-# $HOME/.local/bin/calibre_and_sync.sh
-set -euo pipefail
-
-export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
-
-# Start Calibre and wait
-calibre
-
-# Setup and run sync
-zenity --notification --text="Start syncing"
-foot -- rclone sync -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false
-zenity --notification --text="Sync completed"
-#+end_src
 ** Integrating with ~zotero~
-I've discussed working with [[My Life in E-ink][Zotero before]] (my own reference workflow has since
-moved to Ridley, though the attachment-linking pattern still applies to Zotero),
-and when working with cloud synced calibre libraries, to prevent duplication of
-files, relative linking of base directory attachments works really well[fn:1].
-[[https://turtletech.us/posts/mendeley-to-zotero-ridley/][TurtleTech has a solid writeup]] on the full WebDAV sync setup, which also covers
-migrating from Mendeley.
+I used Zotero for my references when I wrote this. I've since moved to
+Ridley. The useful Zotero setting was the
+[[https://www.zotero.org/support/preferences/advanced#linked_attachment_base_directory][Linked Attachment Base Directory]][fn:1].
+
+Suppose the EPUB is at ~Author/Title/book.epub~ under the library root.
+Set the base directory on each machine to the root of its local copy.
+The relative part of the path can then be the same on both, even when
+the home directories differ. If I switch to a new snapshot I have to
+point Zotero at the new base.
 
 #+DOWNLOADED: screenshot @ 2024-07-06 12:46:20
 #+CAPTION: Zotero settings for linking files consistently
 [[file:images/Integrating_with_~zotero~/2024-07-06_12-46-20_screenshot.png]]
 
-Some reasons to do this:
-
-- The main goal of this is to enable keeping notes per-book, which Calibre
-  doesn't support
-  + Also to get easy access without duplicated files on the backing WebDAV
-    service (pCloud in my case, or via [[https://turtletech.us/zotero][TurtleTech]])
-- Allows easier, more natural ~bibtex~ handling in Zotero, without going through
-  a sync plugin like [[https://forums.zotero.org/discussion/60898/calibre-zotero-metadata-importer-plug-in][ZMI]]
-
-However:
-- Do *not* rename from Zotero, this will break integration with Calibre
+This setting applies to linked attachments. It doesn't transfer a book.
+Zotero's [[https://www.zotero.org/support/attaching_files][stored attachments]] use a different mechanism. I let calibre
+handle the filenames. A rename in Zotero can leave calibre looking in
+the wrong place, and the converse holds too.
 
 ** Conclusions
-With this setup, it is now fairly trivial to sync libraries across devices, and
-thus, to take advantage of suitably large storage devices and local ~calibre~
-readers. Android devices and ~calibre~ library support has been a bit of a
-roller-coaster, especially since Calibre Companion was [[https://www.mobileread.com/forums/showthread.php?t=348027][sold off and abandoned]],
-but for now, it works, as does [[https://calibresync.bitbucket.io/][Calibre Sync]] and [[https://koreader.rocks/][KoReader]]. That being said,
-pairing this setup with something like [[https://foldersync.io/][FolderSync]] and
-[[https://www.appbrain.com/app/leger-calibre/com.calibre.local][Leger Calibre]] would be ideal, but Leger Calibre has gone the [[https://www.mobileread.com/forums/showthread.php?t=267147&highlight=leger+calibre][way of the dodo]],
-leaving one with precious few options, though [[https://koreader.rocks/][KoReader]] is still the best
-option for local ~calibre~ management without cover information.
+Most of the time I only want to carry on reading a book in
+[[https://koreader.rocks/][KOReader]]. For that I can copy the EPUB alone. It's when I want to browse
+the same catalogue on the other machine that it's worth moving the whole
+directory.
 
-*** ~reprex~ addendum
-This post was executed with binaries at the following versions:
-#+begin_src bash
-rclone version
-rclone v1.63.1
-# pcloud 1.14.0
-rsync --version
-rsync  version 3.2.7  protocol version 31
-Copyright (C) 1996-2022 by Andrew Tridgell, Wayne Davison, and others.
-zenity --version
-3.44.2
-#+end_src
+The first version of these notes used rclone 1.63.1, pCloud 1.14.0,
+rsync 3.2.7 and Zenity 3.44.2.
 
 [fn:1] As first [[https://librarian.blogs.princeton.edu/2013/05/organizing-my-research-life-updated/][noted here]] by Wayne Bivens-Tatum
 * DONE Lowering resource usage with ~foot~ and ~systemd~ :@notes:workflow:tools:sway:wayland:systemd:
