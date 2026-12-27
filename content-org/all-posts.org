@@ -21988,98 +21988,78 @@ e.g. Mendeley profiles? XD Academia.edu? Kudos? whatever..?
 CLOSED: [2024-07-22 Mon 00:09]
 :PROPERTIES:
 :EXPORT_FILE_NAME: xonsh-excursion
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: How do I pass a Python string to a shell command? A two-file rename with sd in Bash, xonsh and Python, including a filename with a space.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 ** Background
-Recently I found myself writing a bunch of search and replace one-liners.
+I had a fair number of substitutions to make in some C++ code. Here
+is a small one. I want to change ~Matrix3d~ to ~Matrix3S~ in two files.
+One filename has a space in it and I would like to leave
+~MyMatrix3d~ alone.
+
 #+begin_src bash
-export FROM='Matrix3d'; export TO='Matrix3S'; ag -l "$FROM" | xargs -I {} sd "$FROM" "$TO" {}
+sd '\bMatrix3d\b' Matrix3S src/init.cpp 'src/fit data.cpp'
 #+end_src
-Which works, especially since both ~ag~ and ~sd~ are rather good, but it is still:
-- Slightly non-ergonomic to type
-- Difficult to keep track of
-  + Modulo dumping everything in a ~.sh~ file
-These reminded me of the rich set of alternate shells[fn:1].
+
+For one substitution I would leave it at that. Once I had a list of
+filenames and a little logic to decide which substitutions applied to
+each, I found myself wanting Python halfway through a shell script.
+That seemed like a good excuse to try a different shell[fn:1].
+
 ** Reaching for ~xonsh~
-Although ~nushell~, ~elvish~ and even ~oil~ seemed promising, I settled on the
-[[https://xon.sh/][Python based xonsh]].
+I installed [[https://xon.sh/][xonsh]] with ~pipx~.
 #+begin_src bash
 pipx install 'xonsh[full]'
 pipx inject xonsh xontrib-sh
 echo 'xontrib load sh' >> ~/.xonshrc
 #+end_src
-Where we use the [[https://pipx.pypa.io/stable/how-to/inject-packages.html][injection mechanism]] to add the [[https://github.com/anki-code/xontrib-sh][xontrib-sh]] plugin for running
-shell commands without using ~xonsh~, since we might not want to [[https://xon.sh/bash_to_xsh.html][translate]] every
-command to be compliant with ~xonsh~.
-*** Additions
-- ~xonsh-mode~ works well with ~emacs~ and is on MELPA
-- [[https://github.com/xxh/xxh][xxh]] makes it pretty trivial to take into foreign SSH machines
+The second command [[https://pipx.pypa.io/stable/how-to/inject-packages.html][adds]] [[https://github.com/anki-code/xontrib-sh][xontrib-sh]] to the same environment. The last
+line loads it on startup. I wanted it for shell commands I hadn't
+[[https://xon.sh/bash_to_xsh.html][translated]]. The example below works with plain ~xonsh~ and ~sd~.
 ** Scripting substitutions
-Directly using ~xonsh~ we can rewrite the earlier ~bash~ script into:
+Here is the same operation in a ~.xsh~ file. Start with a clean copy
+of the two files for each example. ~sd~ edits them in place.
 
 #+begin_src python
-from pathlib import Path
+names = ["src/init.cpp", "src/fit data.cpp"]
+pattern = r"\bMatrix3d\b"
 
-def replace_make_shared():
-    FROM_MAKE = 'std::shared_ptr<Matter>'
-    TO_MAKE = 'Matter*'
-
-    files = $(ag -l @(FROM_MAKE)).splitlines()
-
-    for f in files:
-        if Path(f).exists():
-            sd @(FROM_MAKE) @(TO_MAKE) @(f)
-        else:
-            echo "File not found: @(f)"
-
-replace_make_shared()
+for name in names:
+    sd @(pattern) Matrix3S @(name)
 #+end_src
 
+The first four lines are Python. On the fifth line we have a command
+again. ~@(name)~ passes the string as one argument, including the space
+in ~fit data.cpp~. The raw string keeps the two word boundaries in
+the regular expression. A comment containing the word ~Matrix3d~ will
+change too, so I still check the diff.
+
 *** Using Python
-It is instructive to recall how this would work in pure ~python~.
+Writing out the argument list makes the comparison a little easier.
 
 #+begin_src python
 import subprocess
-from pathlib import Path
 
-def replace_make_shared():
-    FROM_MAKE = 'std::shared_ptr<Matter>'
-    TO_MAKE = 'Matter*'
+names = ["src/init.cpp", "src/fit data.cpp"]
+pattern = r"\bMatrix3d\b"
 
-    result = subprocess.run(['ag', '-l', FROM_MAKE],
-                            capture_output=True, text=True)
-    files = result.stdout.splitlines()
-    actionable_files = [x for x in files if 'migrator' not in x]
-
-    for f in actionable_files:
-        file_path = Path(f)
-        if file_path.exists():
-            subprocess.run(['sd', FROM_MAKE, TO_MAKE,
-                            str(file_path)], check=True)
-        else:
-            print(f"File not found: {file_path}")
-
-replace_make_shared()
+for name in names:
+    subprocess.run(["sd", pattern, "Matrix3S", name], check=True)
 #+end_src
 
-With [[https://sh.readthedocs.io/en/latest/index.html][sh]], shell calls become more ergonomic, however, it is still easier to
-interoperate between the shell outputs and Python code (e.g. using ~echo~) using
-~xonsh~.
+~subprocess.run~ takes the list directly. I don't need to put quotes
+around the filename inside the string. With ~check=True~, a nonzero
+exit status raises an exception.
 
-** Conclusions
-Personally, ~xonsh~ hits the sweet-spot of being slightly less finicky than
-POSIX shells while being less verbose than the pure ~python~ variant. It isn't
-perfect though:
+** Which did I keep?
+For the short scripts I liked being able to go from a Python loop to
+a command without much ceremony. I did have to keep track of which
+Python installation had the modules the script needed[fn:2].
 
-- The ~python~ dependence, even with ~pipx~ can be an issue [fn:2]
-  + Packages which are needed have to be injected into the same environment..
-    - ~nix~ maybe...
-- There is no good testing framework
-  + Ugly ~subprocess~ based ~pytest~ tests could be written
-
-For now, though, this is sufficiently advantageous (for where my interactive
-shell setup ended up later, see [[Back to ~bash~]]).
+As it happens, my interactive shell went [[Back to ~bash~][back to Bash]]. I still
+find the boundary between the two languages the interesting part of
+this example.
 
 [fn:1] Like those mentioned in [[https://itsfoss.com/shells-linux/][this list]]
 [fn:2] True of all [[https://chriswarrick.com/blog/2023/01/15/how-to-improve-python-packaging/][python packages]]
