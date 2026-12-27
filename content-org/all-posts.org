@@ -19364,137 +19364,108 @@ I eventually wrote a tiny package for this.
 CLOSED: [2023-06-17 Sat 17:29]
 :PROPERTIES:
 :EXPORT_FILE_NAME: dart-sass-hugo-themes
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: How I got Hugo to put the site's own address in a Sass variable, and why a link to a second site turned up in the wrong colour.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2023-06-17_16-48-01_screenshot.png")
 :END:
-#+BEGIN_QUOTE
-Quick notes on variables, ~dart-sass~ and ~hugo~
-#+END_QUOTE
-** Background
-Recently I decided that it was annoying for me as a user to not know which links
-on my site were internal and which led off to an external site.
+#+begin_quote
+I'd like to know if I'm about to leave this site before I click a link.
+#+end_quote
+
+** Two underlines
+I used blue for a link to another page here and purple for one that
+would take me elsewhere. Here is what that looked like in 2023.
 
 #+DOWNLOADED: screenshot @ 2023-06-17 16:48:01
 #+caption: The desired end-result, blue for internal links, purple for external links, colors chosen with [[https://www.colorhexa.com/][ColorHexa]]
 [[file:images/Background/2023-06-17_16-48-01_screenshot.png]]
 
-However, since ~hugo~ requires ~baseurl~ for generating meaningful ~rss~ and
-~sitemap~ files, this meant either hardcoding the variable into [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz][my theme]], or
-figuring out how to pass variables from my ~hugo.toml~ (formerly ~config.toml~) to my theme's
-(generated) ~css~.
+A link to ~https://research.rgoswami.me/~ is a useful test. The
+research site is mine too, but we're leaving the blog to get there.
+My first attempt got this wrong.
 
-This is about the latter, and is heavily based off of this [[https://discourse.gohugo.io/t/initialize-sass-variables-from-hugo-templates/42053][post on the Hugo
-Discourse]].
-** The CSS
-The crux of the implementation is simply the use of attribute selectors:
 #+begin_src scss
-a {
-  &[href^="/"],
-  &[href*="rgoswami.me"],
-  &[href^="#"] {
-    border-bottom: #0380ff 0.125em solid;
-  }
-  &:not([href^="/"]):not([href*="rgoswami.me"]):not([href^="#"]) {
-    border-bottom: #9b36ff 0.125em solid;
-  }
+a[href*="rgoswami.me"] {
+  text-decoration-color: #0380ff;
 }
 #+end_src
 
-Where the main sticking point is being able to pass the name of the site from
-the configuration. Although this could be done with ~libsass~ and ~hugo~ as
-detailed in the [[https://discourse.gohugo.io/t/initialize-sass-variables-from-hugo-templates/42053][discourse post]], it is conceptually clunky, since partials are
-not respected when using ~ExecuteAsTemplate~ with [[https://gohugo.io/functions/resources/executeastemplate/][hugo-pipes]]. A better SCSS
-processor could probably take in a better configuration option object.... Which
-leads to the next section.
-** Dart Sass
-At some point which I didn't have time to figure out, ~libsass~ got phased out
-in favor of [[https://sass-lang.com/dart-sass][Dart Sass]] and includes (among other features) a nifty ~math~
-module. This had a few side effects:
+The asterisk means /anywhere in the attribute/. Even a link to
+~https://example.org/?next=https://rgoswami.me/~ qualifies.
 
-- I could swap my hand-kanged ~exp~ function for ~math.exp()~ and also had to transition to using ~calc()~ more (as in [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/commit/3938ac24d3c9e017a6ff633383d3188c5915257f][3938ac2]]).
-- I could pass variables from ~hugo~ to ~scss~ and from there to ~css~ for attribute selectors (as in [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/commit/804d417f1436dc3f58d770a717985fe43cb3813c][804d417]])
-*** CI Updates
-For various reasons, ~hugo~ (even the extended version) does not bundle Dart
-Sass itself; in 2023 ~dart-sass-embedded~ was installed separately via ~snap~
-(as noted [[https://discourse.gohugo.io/t/using-the-dart-sass-transpiler/41878][here]] on Discourse). Since Dart Sass 1.63+ folded the embedded protocol
-into the standalone ~dart-sass~ binary (and ~peaceiris/actions-hugo@v3~
-superseded ~@v2~), modern Hugo installations simply look for ~sass~ / ~dart-sass~
-on ~PATH~:
-#+begin_src yml
-- name: Setup Hugo
-  uses: peaceiris/actions-hugo@v3
-  with:
-    hugo-version: '0.111.3' # or latest extended release
-    extended: true
-- name: Install Dart Sass (2023 snap package; standalone dart-sass 1.63+ replaces dart-sass-embedded)
-  run: sudo snap install dart-sass
-#+end_src
-*** Local Usage
-~hugo serve~ will correctly compile and load the theme if ~hugo env~ recognizes the Dart Sass installation (~dart-sass-embedded~ in 2023, or standalone ~dart-sass~ 1.63+):
-#+begin_src bash
-$ hugo env
-hugo v0.112.3+extended linux/amd64 BuildDate=unknown
-GOOS="linux"
-GOARCH="amd64"
-GOVERSION="go1.20.4"
-github.com/sass/libsass="3.6.5"
-github.com/webmproject/libwebp="v1.2.4"
-github.com/sass/dart-sass-embedded/protocol="1.2.0"
-github.com/sass/dart-sass-embedded/compiler="1.54.8"
-github.com/sass/dart-sass-embedded/implementation="1.54.8"
-#+end_src
-~dart-sass-embedded~ was also packaged for ~npm~:
-#+begin_src bash
-DART_SASS_VERSION=1.54.8 npm install sass-embedded-linux-x64@${DART_SASS_VERSION}
-PATH=$PATH:./node_modules/sass-embedded-linux-x64/dart-sass-embedded/ hugo env
-#+end_src
-Personally I ended up using ~micromamba~ (and later ~pixi~) to grab ~dart-sass~ as well.
-** Passing Variables
-*** User Perspective
-The theme user simply updates their configuration to include the relevant variables:
+** One copy of the address
+I didn't particularly want everyone using [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz][my theme]] to have blue
+links to my blog. Hugo already knows where the site lives. Here is a
+minimal ~hugo.toml~.
+
+#+name: sass-site
 #+begin_src toml
-baseurl = "https://rgoswami.me/"
-[params.style]
-site_url = "rgoswami.me" # Same as baseurl
+baseURL = "https://rgoswami.me/"
 #+end_src
-*** Theme Dev Perspective
-With the ~hugo~ asset processing pipeline for ~dart-sass~, the relevant options need to be (minimally) set (note that Hugo 0.128+ renamed ~resources.ToCSS~ to ~css.Sass~):
+
+What I liked about [[https://discourse.gohugo.io/t/initialize-sass-variables-from-hugo-templates/42053][this discussion]] was being able to
+pass a variable from a Hugo template to a Sass partial. With
+[[https://gohugo.io/functions/css/sass/][css.Sass]] we can do that in the head of the page.
+
+#+name: sass-head
 #+begin_src html
-{{ $options := (dict "targetPath" "main.css" "transpiler" "dartsass" "vars" site.Params.style) }}
-{{ $style := resources.Get "scss/main.scss" | css.Sass $options | resources.Minify | resources.Fingerprint }}
-<!-- On Hugo < 0.128, replace `css.Sass` with `resources.ToCSS` -->
-<link rel="stylesheet" href="{{ $style.RelPermalink }}">
+{{ $vars := dict "base" site.BaseURL }}
+{{ $options := dict "transpiler" "dartsass" "vars" $vars }}
+{{ $css := resources.Get "scss/main.scss" | css.Sass $options }}
+<link rel="stylesheet" href="{{ $css.RelPermalink }}">
 #+end_src
-Where ~vars~ takes a section corresponding to the user-defined section (~style~
-in this case). Usage within ~scss~ partials looks like:
+
+The first line gives the value a name, ~base~. The second hands the
+dictionary to the Sass compiler. In ~assets/scss/main.scss~ we can
+import it under the name ~h~.
+
+#+name: sass-rules
 #+begin_src scss
 @use "hugo:vars" as h;
-$site-url: h.$site_url;
-$link-color: #0380ff;
-$external-link-color: #9b36ff;
-#+end_src
-Which can finally be used to elegantly setup attribute selector based colors:
-#+begin_src scss
+
 a {
-  &[href^="/"],
-  &[href*="#{$site-url}"],
-  &[href^="#"] {
-    border-bottom: $link-color 0.125em solid;
-  }
-  &:not([href^="/"]):not([href*="#{$site-url}"]):not([href^="#"]) {
-    border-bottom: $external-link-color 0.125em solid;
-  }
+  text-decoration-line: underline;
+  text-decoration-color: #0380ff;
+}
+
+a[href^="https://" i]:not([href^="#{h.$base}"]) {
+  text-decoration-color: #9b36ff;
 }
 #+end_src
-** Conclusions
-Of the many maintenance burdens I have accrued over the years, one of the least
-often discussed is the underlying theme used for the site. Some day that will be
-rectified. I think web design via vanilla JS, S(CSS) and HTML is a pretty nifty
-gateway into other languages (interpreted and compiled). The approach could be
-(and perhaps should be) extended to color other links and sites differently
-(e.g. all my content on other sites in blue). For now this works well enough at
-any rate.
+
+The caret matches the /start/ of the address. The last slash in
+~https://rgoswami.me/~ does some work here. Take it away and
+~https://rgoswami.me.example.org/~ starts with the same string.
+
+| Link as written                          | Underline |
+|------------------------------------------+-----------|
+| ~/posts/~                                | Blue      |
+| ~https://rgoswami.me/posts/~              | Blue      |
+| ~https://research.rgoswami.me/~           | Purple    |
+| ~https://example.org/?next=rgoswami.me~   | Purple    |
+
+This little example assumes absolute links use HTTPS and include
+the slash after the host. A browser knows that ~https://rgoswami.me~
+and ~https://rgoswami.me/~ go to the same place. An attribute selector
+sees what I typed. The [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/blob/main/assets/scss/_typography.scss][theme]] also checks for the bare address, a
+query or fragment, and links beginning with ~http://~ or ~//~.
+
+** Running it
+The first thing I check on a new machine is whether Hugo can find
+[[https://gohugo.io/functions/css/sass/#dart-sass][Dart Sass]]. The extended Hugo binary alone doesn't supply it.
+
+#+name: sass-check
+#+begin_src bash
+hugo env
+hugo
+#+end_src
+
+Look for the Dart Sass compiler in the first command's output. The
+second command builds the site. To see where the substitution happens,
+open the resulting CSS and look for ~https://rgoswami.me/~. Change
+~baseURL~ in the TOML file and build once more. The purple underline
+should move with the address.
 * DONE Managing Scanned Books :@notes:workflow:ramblings:books:ocr:
 CLOSED: [2023-06-26 Mon 21:34]
 :PROPERTIES:
