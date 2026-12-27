@@ -15739,7 +15739,8 @@ machines. Nevertheless, for edge cases, this works well enough in practice.
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-oop-python
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Call a Fortran subroutine as p.unitstep() in Python. We can see where the three coordinates live by following the address passed from C.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15751,33 +15752,20 @@ I'd like to be able to type ~p.unitstep()~ and have Fortran do the work.
 #+end_quote
 ** Background
 In [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][the last post]] I went to some lengths to get at the symbol for a Fortran
-procedure. There is an amusing way around the problem if the user happens
-to be writing Python. Put the method on the Python object and leave
-~unit_step~ a module subroutine in Fortran.
+procedure. Writing the Python interface gives us a little more leeway.
+I want ~p.unitstep()~ to change all three coordinates of ~p~. Does the
+Fortran programmer have to write a type-bound procedure for that?
 
-For those new to the language, a rough guide to some terminology:
-| *Fortran*               | *Closest C/C++ equivalent* |
-| derived type            | struct                     |
-| extends type            | inherited class            |
-| final                   | destructor                 |
-| not standard conforming | undefined behaviour        |
-
-Of these, the first correspondence is the one we can use directly.
-The ~bind(c)~ on ~cartesian~ gives us the C structure and the one on
-~unit_step~ gives us the procedure interface ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.3 and 18.3.6).
-
-For F2PY within ~numpy~, however, although there are no direct equivalents in
-~C~ for the more OOP specific derived types, there are plenty of equivalent
-structures in ~Python~. This post will bridge Fortran derived types to their
-logically equivalent Python class definitions.
+We can leave ~unit_step~ in a module and put the method on the
+Python object. The interesting bit is deciding where ~p.x~ lives.
 ** Premise
-As in [[Simple Fortran Derived Types and Python][the previous posts]], we will be interested in a ~bind(c)~ derived type.
+We met this type in [[Simple Fortran Derived Types and Python][the dictionary example]].
 #+begin_src fortran
 type, bind(c) :: cartesian
   real(c_double) :: x, y, z
 end type cartesian
 #+end_src
-Along with a simple function which uses an instance of such a derived type.
+We will pass a point to a subroutine which adds one to each component.
 #+begin_src fortran
 subroutine unit_step(arg) bind(c)
   type(cartesian), intent(inout) :: arg
@@ -15786,27 +15774,24 @@ subroutine unit_step(arg) bind(c)
   arg%z = arg%z + 1
 end subroutine unit_step
 #+end_src
-To make the discussion and conversion into Python more concrete, we will start with an overview of possible representations.
+There are two uses of ~bind(c)~ here. One tells us how to lay out
+the fields in a corresponding C struct. The other gives us the
+calling convention and binding label for the subroutine
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][Fortran 2018]], 18.3.3 and 18.3.6).
 ** Representations
-The elements of the Python programming language which can be best used to emulate a derived type are (in order of relative complexity):
-- *Lists* :: In theory, a record type can be represented and constructed from a list, with the members of the type specified in order of appearance or lexicographically. However, this is a lossy, incomplete representation as it would remove the ability to refer to and operate on the member variables by name.
-- *Dictionaries* :: These have the benefit of being relatively simple to implement, and retain member addressable semantics.
-- *Named Tuples* :: As immutable data structures with labels, these make good return types, however, they are poor representations for objects which may be modified in place (e.g. in a Fortran ~subroutine~).
-- *Dataclasses* :: These make sense from a logical perspective, however, they are hard to programmatically generate and use in C-extensions, limiting their utility for inter-operability with Fortran.
-- *Classes* :: The most general and arguably the most flexible construct is to generate code for a ~PyTypeObject~, which can be fleshed out to contain both attributes, as well as memory allocation rules.
+Suppose I give you ~{"x": 1, "y": 2, "z": 3}~. We can pick out
+the three values by name, as we did in [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples/bindc/pydict][the dictionary wrapper]].
+[[https://github.com/cthulahoops][Adam Kelly]] pointed out that you could quite
+reasonably add a fourth key. What should Fortran do with it?
 
-Of the representations described, the first approximation covered in [[Simple Fortran Derived Types and Python][a previous post]] was the ~dictionary~. A major concern [fn:whosaidthat] is that of lineage
-and extensibility; ~python~ users would expect that a dictionary can be extended
-with keys, which would not make much sense if the dictionary is meant to
-represent a derived type. Additionally, it is difficult to programmatically
-ascertain which dictionaries are meant to be interoperable with Fortran
-functions or subroutines. Note that the dictionary representation code is also [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples/bindc/pydict][present here]] with usage examples.
-
-The rest of this post will enumerate the construction and usage of a ~bind(c)~
-derived type represented as a Python class.
+A named tuple would make a convenient return value. Here we have
+~intent(inout)~ and would like a second reference to the same
+object to see the changes. We could use a mutable Python class and
+copy the numbers into a C struct on the way in and back out on
+return. We can also put that struct in the object itself.
 ** Pythonic Equivalent
-For a more pedagogical understanding, the derived type will be emulated (from
-within a Python-C extension) by the following class definition:
+Here is the behaviour I have in mind. I have written out
+~__new__~ so we can match it up with the allocation in C.
 #+begin_src python
 class fakecart:
   def __new__(cls, *args, **kwargs):
@@ -15816,7 +15801,7 @@ class fakecart:
     obj.z = 0
     return obj
 
-  def __init__(self, x, y, z):
+  def __init__(self, x=0, y=0, z=0):
     self.x = x
     self.y = y
     self.z = z
@@ -15827,18 +15812,13 @@ class fakecart:
   def unitstep(self):
     self.x = self.x + 1
     self.y = self.y + 1
-    self.z = self.z +1
-
+    self.z = self.z + 1
 #+end_src
-Note that apart from the members which mimic those in the derived type, for
-illustration's sake we will implement the ~unit_step~ free function as a member
-function.
+Try ~p = fakecart(z=3)~. On a fresh point the other two coordinates
+start at zero. In the extension each coordinate will occupy a C
+~double~, so we also have to decide which arguments to accept.
 ** C-Python-Fortran Implementation
-For ~bind(c)~ types, we will focus on implementing the member data in terms of
-~C~ structs, and rely on ~bind(c)~ to ensure that symbols are mangled in a
-compatible manner, i.e. we will not need to hardcode any compiler specific name
-mangling conventions for the functions we call from Fortran. The complete
-Fortran code of interest is:
+I'll keep the type and the subroutine together in ~vec.f90~.
 
 #+name: class-source
 #+attr_html: :title vec.f90
@@ -15861,8 +15841,9 @@ Fortran code of interest is:
 end module vec
 #+end_src
 
-For a source to source translation from the ~Python~ code, we will start with a
-header file containing the basic C-Fortran structures and function declarations:
+The dummy argument ~arg~ has no ~value~ attribute. For this
+interoperable scalar the C prototype therefore takes a pointer.
+Here is ~vecf.h~.
 
 #+name: class-header
 #+attr_html: :title vecf.h
@@ -15884,18 +15865,20 @@ void unit_step(cartesian *arg);
 #endif // VECF_H_
 #+end_src
 
-Now for the class declaration itself.
 *** Instance Variables and Initialization
-Rather than declaring ~double~ variables in the Python class, we will opt to use the ~struct~ defined earlier.
+CPython needs its object header first. The rest is ours.
 #+begin_src C
 // CPython compatible declaration
 typedef struct {
   PyObject_HEAD        /* Do not move */
-  cartesian ccart; /* totally interoperable */
+  cartesian ccart;
 } pycart;
 #+end_src
 
-This means we can initialize an object of this class by writing the equivalent of the ~__init__()~ as:
+The addresses in the call below are the destinations for ~x~, ~y~
+and ~z~. Each ~d~ in the [[https://docs.python.org/3/c-api/arg.html][format string]] calls for a ~double~. The
+vertical bar makes all three arguments optional, so we initialise
+the fields in ~pycart_new~ before ~pycart_init~ runs.
 #+begin_src C
 static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
   static char *kwlist[] = {"x", "y", "z", NULL};
@@ -15906,7 +15889,8 @@ static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
 }
 #+end_src
 
-Finally we have to declare the instance variables to be exposed from the class.
+To make ~p.x~ refer to that same number, we give CPython the
+offset in bytes of ~ccart.x~ from the start of the Python object.
 
 #+begin_src C
 static PyMemberDef pycart_members[] = {
@@ -15917,12 +15901,11 @@ static PyMemberDef pycart_members[] = {
 };
 #+end_src
 
-Try ~pycart(z=3, x=1, y=2)~. The keyword list sets the order in which
-~PyArg_ParseTupleAndKeywords~ fills the three fields of ~ccart~.
+Try ~pycart(z=3, x=1, y=2)~. The argument parser matches ~z~ to
+the third name in ~kwlist~. The value 3 goes straight into
+~self->ccart.z~.
 *** Class Methods
-The heavy lifting of the function itself is in Fortran, while the ~C~ struct can
-be used inter-operably with a derived type, leaving us with an extremely light
-definition:
+Now we can take the address of the whole point.
 #+begin_src C
 static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   // Call Fortran on the internal representation
@@ -15930,7 +15913,8 @@ static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   Py_RETURN_NONE;
 }
 #+end_src
-We will also define a ~__repr()__~ function for ease of interactive use:
+I like to see the coordinates at the prompt. We use ~__repr__~ for
+that, formatting the doubles before passing the strings to Python.
 #+begin_src C
 static PyObject *pycart_repr(pycart *self) {
   char x[50], y[50], z[50];
@@ -15941,7 +15925,7 @@ static PyObject *pycart_repr(pycart *self) {
   return repr;
 }
 #+end_src
-Finally we can register the methods.
+~METH_NOARGS~ gives us ~p.unitstep()~. Python supplies ~p~.
 #+begin_src C
 static PyMethodDef pycart_methods[] = {
     {"unitstep", (PyCFunction)pycart_unitstep, METH_NOARGS,
@@ -15949,7 +15933,7 @@ static PyMethodDef pycart_methods[] = {
     {NULL} /* Sentinel */
 };
 #+end_src
-Before rounding out our definition:
+The type ties the member and method tables together.
 #+begin_src C
 // Definition of type
 static PyTypeObject t_pycart = {
@@ -15971,16 +15955,17 @@ static PyTypeObject t_pycart = {
     .tp_free = PyObject_Free,
 };
 #+end_src
-Where we have additionally defined and bound machinery to declare ~__new__()~.
+Here are the two ends of the object's lifetime. The coordinates
+are part of the allocation, so we have only one block to free.
 #+begin_src C
 static void pycart_dealloc(pycart *self) {
-  // Also free the pointer here
+  // ccart occupies part of the same allocation as self.
   Py_TYPE(self)->tp_free((PyObject *)self);
 }
 
 static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
                             PyObject *kwds) {
-  // Allocate and create the cartesian object here
+  // Supply initial values for coordinates omitted by the caller.
   pycart *self;
   self = (pycart *)type->tp_alloc(type, 0);
   if (self != NULL) {
@@ -15992,30 +15977,23 @@ static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
 }
 #+end_src
 *** Boilerplate and Builds
-We round off the extension by adding some doc-strings and also setting up the module itself. The code for the module itself is then:
+Here is the whole of ~pyclassderived.c~ in build order.
 #+name: class-c
 #+attr_html: :title pyclassderived.c
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
-#include <stdio.h>
 #endif /* PY_SSIZE_T_CLEAN */
 
 #include "Python.h"
 #include "structmember.h"
 
-// Fortran-C stuff
 #include "vecf.h"
-
-// Python-C stuff
-
-// CPython compatible declaration
 typedef struct {
   PyObject_HEAD        /* Do not move */
-  cartesian ccart; /* totally interoperable */
+  cartesian ccart;
 } pycart;
 
-// Almost everything in the class must be static
 static void pycart_dealloc(pycart *self) {
   Py_TYPE(self)->tp_free((PyObject *)self);
 }
@@ -16086,7 +16064,6 @@ static PyTypeObject t_pycart = {
     .tp_alloc = PyType_GenericAlloc, /* tp_alloc */
     .tp_new = pycart_new,     /* tp_new */
     .tp_free = PyObject_Free,         /* tp_free */
-    // Add an attribute to show this is from Fortran
 };
 
 static char pycart_docs[] = "pycart: data type with x,y,z elements\n";
@@ -16111,7 +16088,7 @@ PyMODINIT_FUNC PyInit_pycart(void) {
   return this_module;
 }
 #+end_src
-Which is coupled with a ~meson.build~ file:
+Put ~meson.build~ beside these three files.
 #+name: class-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -16136,43 +16113,58 @@ py3.extension_module('pycart',
            install : true)
 #+end_src
 *** Usage
-This can built and used as:
+Run this from the directory containing ~meson.build~.
+
+#+name: cart-session
 #+begin_src bash
 meson setup bbdir
 meson compile -C bbdir
-python -c "import bbdir.pycart as pycart; aak = pycart.pycart(1,10,2); print(aak); aak.unitstep(); print(aak)"
+python - <<'PY'
+from bbdir.pycart import pycart
+
+p = pycart(z=2, x=1, y=10)
+q = p
+print(p)
+p.unitstep()
+print(q)
+PY
+#+end_src
+
+#+begin_example
 pycart(x: 1, y: 10, z: 2)
 pycart(x: 2, y: 11, z: 3)
-#+end_src
+#+end_example
 ** Conclusions
-One of the best aspects of this approach is that the language pairs and
-representations line up nicely to prevent any extraneous copy operations.
-Representing the module subroutine as a class member function is a design choice
-unlikely to be made when generating bindings from ~f2py~, but this was more for
-exploratory purposes.
+I printed ~q~ the second time quite deliberately. We never assigned
+the result of ~unitstep~ to anything. Fortran wrote through
+~&self->ccart~ and Python read the three doubles from the offsets
+we gave it. ~q~ and ~p~ still refer to the same object.
 
-To end on a rather provocative note [fn:whatprovoc], consider the timings for the wrapped
-derived type ~pycart~ and its equivalent pure-Python ~fakecart~ in Fig. 1 below:
+I also timed the two implementations in 2022 [fn:whatprovoc].
+At 100,000 calls the difference includes the cost of doing three
+additions on Python objects in ~fakecart~. The plot alone tells us
+very little about the cost of crossing the language boundary.
 
-#+caption: Results of comparing the pure-python class (~fakecart~) to the C-extension class backed by a Fortran derived type (~pycart~)
+#+caption: Calling unitstep on the Python class (fakecart) and on the extension type (pycart)
 #+ATTR_HTML: :class plot :alt At 100,000 calls fakecart takes about 27 milliseconds and pycart about 5.
 [[file:./images/fdtclasstimings.png]]
 
-All the code for this post, along with other Fortran derived type
-representations is present [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/][in this repository]] under the examples folder.
+The [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples][examples directory]] has the other representations I tried.
 *** Addendum and Future Directions
-I had the pleasure of demonstrating part of this logic to fellow NumPy
-maintainers Dr. Pearu Peterson and Dr. Melissa Weber Mendonça and we were in
-agreement that the class strategy is the most flexible [fn:whoelse]. Pearu suggested
-using pointers passed between Fortran and C in an attempt to cover more
-than ~bind(c)~ compatible code, by generating simpler Fortran wrapper functions
-as well, and those will likely be among the next steps forward. The [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointer example]] works through Pearu's suggestion. The work of
-@pletzerExposingFortranDerived2008 is also of interest, although their focus was
-on exposing a series of ~C~ functions which call ~Fortran~ methods.
+I showed this to fellow NumPy maintainers Pearu Peterson and
+Melissa Weber Mendonça. We liked the flexibility of this approach
+[fn:whoelse].
+What do we do for a type which cannot have ~bind(c)~? Pearu
+suggested leaving the object in Fortran and passing a pointer
+back and forth, with small Fortran wrappers to operate on it.
 
-[fn:whosaidthat] Noted by [[https://github.com/cthulahoops][Adam Kelly]]
-[fn:whoelse] I also discussed this at a few NumPy meetings and also informally mentioned this during some LFortran meetings as well
-[fn:whatprovoc] Benchmarks are notoriously [[https://pythonspeed.com/articles/consistent-benchmarking-in-ci/][divisive and finicky]], and no attempt was made to ensure statistical stability of the results nor were the plotted points obtained on machines dedicated and isolated from spurious loads
+@pletzerExposingFortranDerived2008 describes exposing Fortran
+methods through C functions. I tried Pearu's suggestion in
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][the opaque pointer example]].
+
+[fn:whoelse] I also discussed this at NumPy and LFortran meetings.
+[fn:whatprovoc] I didn't isolate these runs from other work on the
+machine or check their statistical stability. See the notes on [[https://pythonspeed.com/articles/consistent-benchmarking-in-ci/][benchmarking on a busy machine]].
 * TODO Fortran Derived Type Arrays and Python
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-deriv-type-arrays-py
