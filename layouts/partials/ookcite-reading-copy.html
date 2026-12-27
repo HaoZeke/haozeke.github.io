@@ -15,9 +15,9 @@
     {{- with index . $doi -}}
       {{- $labels := dict "publishedVersion" "Read" "acceptedVersion" "Read (accepted manuscript)" "submittedVersion" "Read (preprint)" -}}
       {{- $label := index $labels .version -}}
-      {{- $own := and (eq .shelf "rohit-goswami") (eq .author "Rohit Goswami") (eq .sharedBy .author) -}}
+      {{- $own := and (eq .shelf "rohit-goswami") (eq .author "Rohit Goswami") (eq .authorCopy true) -}}
       {{- if and $own $label (findRE "^[0-9a-f]{16}$" .id) -}}
-        <a class="ook-read" href="https://read.turtletech.us/read/{{ .id }}" rel="noreferrer noopener" title="Copy shared by {{ .sharedBy }}" aria-label="{{ $label }} in the Reading Room, shared by {{ .sharedBy }}, {{ $doi }}">{{ $label }}</a> <small class="ook-source" aria-hidden="true">from {{ .sharedBy }}'s shelf</small>
+        <a class="ook-read" href="https://read.turtletech.us/read/{{ .id }}" rel="noreferrer noopener" title="Author copy" aria-label="{{ $label }} in the Reading Room, author copy, {{ $doi }}">{{ $label }}</a> <small class="ook-source" aria-hidden="true">Author copy</small>
       {{- end -}}
     {{- end -}}
   {{- end -}}

@@ -23,14 +23,13 @@ def pages():
         {"id": "1111000011110000"},
     ]
     return {
-        "shelf/rohit-goswami": {"libraries": [{"papers": papers}]},
+        "shelf/rohit-goswami": {"libraries": [{"name": "Rohit Goswami", "papers": papers}]},
         "read/" + FIRST: {
             "paper": {
                 "id": FIRST,
                 **details,
                 "authors": many,
-                "shelf": "rohit-goswami",
-                "sharedBy": "Rohit Goswami",
+                "authorCopy": True,
                 "doi": "10.1000/A",
                 "version": "submitted",
             }
@@ -39,8 +38,7 @@ def pages():
             "paper": {
                 "id": SECOND,
                 "authors": [ME],
-                "shelf": "rohit-goswami",
-                "sharedBy": "Rohit Goswami",
+                "authorCopy": True,
                 "doi": None,
                 "version": "accepted",
             }
@@ -54,7 +52,7 @@ class ReadingRoom(unittest.TestCase):
         provenance = {
             "shelf": "rohit-goswami",
             "author": "Rohit Goswami",
-            "sharedBy": "Rohit Goswami",
+            "authorCopy": True,
         }
         first = {"id": FIRST, "version": "submittedVersion", **provenance}
         self.assertEqual(catalog(items.__getitem__), {"10.1000/a": first})
@@ -74,12 +72,49 @@ class ReadingRoom(unittest.TestCase):
             ("year", 2025),
             ("sharedBy", "Another library"),
             ("sharedBy", None),
+            ("authorCopy", False),
+            ("authorCopy", None),
+            ("authorCopy", "true"),
+            ("authorCopy", 1),
             ("version", "unknown"),
         ):
             items = pages()
             items["read/" + FIRST]["paper"][field] = value
             with self.subTest(field=field), self.assertRaises(ValueError):
                 catalog(items.__getitem__)
+
+    def test_a_collection_name_collision_cannot_supply_a_copy(self):
+        for mode in ("same address", "wrong name", "duplicate id"):
+            items = pages()
+            libraries = items["shelf/rohit-goswami"]["libraries"]
+            if mode == "same address":
+                libraries.append({"name": "Rohit-Goswami", "papers": []})
+            elif mode == "wrong name":
+                libraries[0]["name"] = "Another library"
+            else:
+                libraries[0]["papers"].append({"id": FIRST, "authors": [NAMESAKE]})
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                catalog(items.__getitem__)
+
+    def test_the_named_format_needs_both_fields_and_never_enters_the_index(self):
+        items = pages()
+        paper = items["read/" + FIRST]["paper"]
+        del paper["authorCopy"]
+        for source in (
+            {},
+            {"shelf": "rohit-goswami"},
+            {"sharedBy": "Rohit Goswami"},
+            {"sharedBy": "Another library", "shelf": "rohit-goswami"},
+            {"sharedBy": "Rohit Goswami", "shelf": "another-library"},
+            {"sharedBy": "Rohit Goswami", "shelf": "rohit-goswami", "authorCopy": True},
+        ):
+            items["read/" + FIRST]["paper"] = {**paper, **source}
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                catalog(items.__getitem__)
+        items["read/" + FIRST]["paper"] = {**paper, "shelf": "rohit-goswami", "sharedBy": "Rohit Goswami"}
+        entry = catalog(items.__getitem__)["10.1000/a"]
+        self.assertIs(entry["authorCopy"], True)
+        self.assertNotIn("sharedBy", entry)
 
     def test_duplicate_dois_and_unsafe_ids_abort_a_refresh(self):
         items = pages()
