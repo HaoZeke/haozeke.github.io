@@ -70,22 +70,35 @@ def by_author(paper):
     )
 
 
+def author_copy(paper):
+    # A paper may still come from the reader that names the source. Reject
+    # partial or mixed records, even if one of their fields looks right.
+    if "authorCopy" in paper:
+        return paper["authorCopy"] is True and "sharedBy" not in paper and "shelf" not in paper
+    return paper.get("shelf") == SHELF and paper.get("sharedBy") == CREDIT
+
+
 def catalog(get=public_page):
     libraries = get("shelf/" + SHELF)["libraries"]
-    papers = [paper for library in libraries for paper in library["papers"]]
+    if len(libraries) != 1 or libraries[0].get("name") != CREDIT:
+        raise ValueError(f"Expected one personal collection at {SHELF}")
+    papers = libraries[0]["papers"]
+    listed = [paper["id"] for paper in papers]
+    if len(set(listed)) != len(listed):
+        raise ValueError(f"Repeated paper on {SHELF}")
     authored = [paper for paper in papers if by_author(paper)]
     ids = [paper["id"] for paper in authored]
-    if not ids or len(set(ids)) != len(ids) or any(not re.fullmatch("[0-9a-f]{16}", i) for i in ids):
+    if not ids or any(not re.fullmatch("[0-9a-f]{16}", i) for i in ids):
         raise ValueError(f"Unexpected paper list for {SHELF}")
 
     entries = {p["id"]: p for p in authored}
 
     def read(paper_id):
         paper = get("read/" + paper_id)["paper"]
-        if paper["id"] != paper_id or paper["shelf"] != SHELF or paper["version"] not in VERSIONS:
-            raise ValueError(f"Check the shelf, paper and version for {paper_id}")
-        if not by_author(paper) or paper.get("sharedBy") != CREDIT:
-            raise ValueError(f"Check the author and the person sharing {paper_id}")
+        if paper["id"] != paper_id or paper["version"] not in VERSIONS:
+            raise ValueError(f"Check the paper and version for {paper_id}")
+        if not by_author(paper) or not author_copy(paper):
+            raise ValueError(f"Check the authorship and source of {paper_id}")
         entry = entries[paper_id]
         for field in ("title", "authors", "journal", "year"):
             if paper.get(field) != entry.get(field):
@@ -103,9 +116,9 @@ def catalog(get=public_page):
             by_doi[doi] = {
                 "id": item["id"],
                 "version": item["version"] + "Version",
-                "shelf": item["shelf"],
+                "shelf": SHELF,
                 "author": CREDIT,
-                "sharedBy": item["sharedBy"],
+                "authorCopy": True,
             }
     return by_doi
 
