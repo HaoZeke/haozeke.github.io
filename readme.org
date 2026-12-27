@@ -88,7 +88,7 @@ pixi run write-markdown   # a copy of each page in Markdown, and all of them in 
 pixi run prepare-snapper  # marks where each sentence starts (needs static/snapper-wasm)
 pixi run draw-formulas    # draws the formulas, so that no page needs a script for them
 #+end_src
-~rake hugoBuild~ runs ~md~, ~postPdf~ (restoring ~post-pdfs~, exporting public write-access counts, and rendering changed light/dark PDFs), ~postPdfMintLinks~ (skipped unless ~ANTICS_API_KEY~ is set), and ~hugo --minify --enableGitInfo --gc --buildFuture --cacheDir $(pwd)/cacheDir/images~.
+~rake hugoBuild~ runs ~md~, ~postPdf~ (restoring ~post-pdfs~, exporting public write-access counts, and rendering changed light/dark PDFs), ~postPdfMintLinks~ (reuses saved links and mints with ~ANTICS_API_KEY~), and ~hugo --minify --enableGitInfo --gc --buildFuture --cacheDir $(pwd)/cacheDir/images~.
 Afterwards it packs the search index into ~search-index.capnp.gz~ and ~search-text.capnp.gz~, and the list of repositories into ~data/write-access.capnp.gz~ ([[file:rakelib/site_data.rake][rakelib/site_data.rake]]).
 Pass ~POST_PDF_SKIP=1 pixi run build~ to build ~public/~ without running Chromium.
 Per-page PDF tasks (~post-pdf~, ~post-pdf-force~, ~post-pdf-restore~, ~post-pdf-publish~) are documented in [[file:lib/post_pdf/README.md][lib/post_pdf/README.md]], and packages catalog tasks (~check-packages~, ~scan-packages~, ~refresh-packages~) in [[file:scripts/refresh_packages_catalog.md][scripts/refresh_packages_catalog.md]].
@@ -126,6 +126,12 @@ versions, a named record needs both the personal shelf and the matching
 source. The index keeps the author, collection, paper ID, version and an
 author copy flag. A duplicate DOI stops the update. A citation without a
 matching copy keeps its ordinary links. The build reads the saved index.
+
+A citation links to the paper's stable Reading Room address. When the
+reader asks you to visit the authors, it takes you to the paper on
+[[https://research.rgoswami.me/publications/][my publications page]]. Choose *Read* there. For a listed copy I check
+the exact address, including the paper identifier. The catalogue job
+never requests a visit or saves a personal link.
 
 * Checks before publication
 Every check below mirrors [[file:.github/workflows/site_builder.yml][.github/workflows/site_builder.yml]] (plus the Chromium layout check in [[file:scripts/check_layout.py][scripts/check_layout.py]]).

@@ -17,6 +17,7 @@ GIVEN = "Rohit"
 FAMILY = "Goswami"
 CREDIT = f"{GIVEN} {FAMILY}"
 VERSIONS = {"published", "submitted", "accepted"}
+SITE = "https://research.rgoswami.me"
 OUT = Path(__file__).resolve().parents[1] / "data" / "reading_room.json"
 
 
@@ -42,13 +43,36 @@ class Page(HTMLParser):
         if self.in_data:
             self.blocks[-1] += data
 
-    def metadata(self):
+    def metadata(self, path=""):
         if len(self.blocks) != 1:
             raise ValueError("Expected one Reading Room data block")
         data = json.loads(self.blocks[0])
-        if data.get("state") != "open":
+        state = data.get("state")
+        if state == "open" and path in ("", "shelf/" + SHELF):
+            return data
+        match = re.fullmatch(r"read/([0-9a-f]{16})", path)
+        if not match or state not in ("open", "listed"):
             raise ValueError("Reading Room page is unavailable")
+        check_source(data, match[1])
         return data
+
+
+def check_source(data, paper_id):
+    # A listed record needs a visit from the author's own publication page.
+    paper = data["paper"]
+    source = paper.get("source")
+    if data.get("state", "open") == "open" and source is None:
+        return
+    target = f"{SITE}/reading/{paper_id}"
+    if (
+        data.get("state") != "listed"
+        or paper.get("id") != paper_id
+        or paper.get("authorCopy") is not True
+        or not isinstance(source, dict)
+        or source.get("authors") != target
+        or source.get("contact") not in (None, SITE + "/contact/")
+    ):
+        raise ValueError(f"Check the publication source for {paper_id}")
 
 
 def public_page(path):
@@ -59,7 +83,7 @@ def public_page(path):
         parser = Page()
         parser.feed(response.read().decode("utf-8"))
         parser.close()
-    return parser.metadata()
+    return parser.metadata(path)
 
 
 def by_author(paper):
@@ -94,7 +118,9 @@ def catalog(get=public_page):
     entries = {p["id"]: p for p in authored}
 
     def read(paper_id):
-        paper = get("read/" + paper_id)["paper"]
+        data = get("read/" + paper_id)
+        check_source(data, paper_id)
+        paper = data["paper"]
         if paper["id"] != paper_id or paper["version"] not in VERSIONS:
             raise ValueError(f"Check the paper and version for {paper_id}")
         if not by_author(paper) or not author_copy(paper):

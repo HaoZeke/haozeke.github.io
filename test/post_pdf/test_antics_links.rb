@@ -319,6 +319,59 @@ class TestAnticsLinks < Minitest::Test
     FileUtils.remove_entry(dir)
   end
 
+  def test_restores_known_links_per_theme_without_minting
+    Dir.mktmpdir("antics-index") do |dir|
+      path = File.join(dir, "data", "pdf_links.json")
+      saved = "https://sh.turtletech.us/Last-Dark"
+      @minter.write_json!(path, "a" => { "dark" => saved, "light" => saved }, "b" => { "light" => saved })
+      link = { "title" => "Original title", "urls" => { "light" => @public } }
+      entries = { "a" => { "title" => "Revised title", "files" => { "light" => "a-light.pdf" }, "short_link" => link } }
+      before = JSON.generate(entries)
+      assert_equal 1, PostPdf::AnticsLinks.restore_known!(path, entries)
+      assert_equal({ "a" => { "dark" => saved, "light" => @public }, "b" => { "light" => saved } }, JSON.parse(File.read(path)))
+      assert_equal before, JSON.generate(entries)
+      assert_empty @calls
+    end
+  end
+
+  def test_an_offline_build_can_start_with_only_the_restored_index
+    Dir.mktmpdir("antics-start") do |dir|
+      path = File.join(dir, "data", "pdf_links.json")
+      link = { "urls" => { "dark" => @public } }
+      entries = { "a" => { "files" => { "dark" => "a-dark.pdf" }, "short_link" => link } }
+      assert_equal 1, PostPdf::AnticsLinks.restore_known!(path, entries)
+      assert_equal({ "a" => { "dark" => @public } }, JSON.parse(File.read(path)))
+      assert_empty @calls
+    end
+  end
+
+  def test_does_not_restore_a_different_file_an_unknown_theme_or_an_invalid_link
+    Dir.mktmpdir("antics-invalid") do |dir|
+      path = File.join(dir, "pdf_links.json")
+      files = { "light" => "a-light.pdf", "dark" => "b-dark.pdf", "other" => "a-other.pdf" }
+      urls = { "dark" => @public, "other" => @public }
+      entries = {
+        "a" => { "files" => files, "short_link" => { "urls" => urls } },
+        "../x" => { "files" => { "light" => "../x-light.pdf" }, "short_link" => { "urls" => { "light" => @public } } },
+        "b" => { "files" => files, "short_link" => { "urls" => [] } },
+        "c" => nil
+      }
+      [nil, 2, "https://example.com/s", "#{@public}?id=2", "#{@public}/extra", "#{@public}#x", "#{@public}\n"].each do |url|
+        urls["light"] = url
+        assert_equal 0, PostPdf::AnticsLinks.restore_known!(path, entries)
+        refute File.exist?(path)
+      end
+      assert_empty @calls
+    end
+  end
+
+  def test_mint_rejects_a_short_url_with_a_query
+    @public += "?q=1"
+    result = @minter.mint("a" => { "year" => "2024", "files" => { "dark" => "a-dark.pdf" } })
+    assert_empty result.table
+    assert_match(/unexpected public_url/, result.errors.fetch(0).fetch("error"))
+  end
+
   def test_write_json
     dir = Dir.mktmpdir("antics-links")
     path = File.join(dir, "pdf-links.json")
