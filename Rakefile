@@ -156,19 +156,13 @@ task :postPdfForce do
   Rake::Task[:postPdf].invoke
 end
 
-desc "Mint Antics native short links for PDF files (needs ANTICS_API_KEY)"
+desc "Restore PDF short links and mint new ones when ANTICS_API_KEY is set"
 task :postPdfMintLinks do
   require "post_pdf"
   require "json"
 
   if ENV["POST_PDF_SKIP"] == "1"
     puts "postPdfMintLinks: skipped (POST_PDF_SKIP=1)"
-    next
-  end
-
-  token = ENV["ANTICS_API_KEY"].to_s.strip
-  if token.empty?
-    puts "postPdfMintLinks: skipped (ANTICS_API_KEY unset)"
     next
   end
 
@@ -180,6 +174,14 @@ task :postPdfMintLinks do
 
   index = JSON.parse(File.read(index_path, encoding: "UTF-8"))
   entries = index["entries"] || {}
+  dest = File.expand_path(ENV.fetch("POST_PDF_LINKS", "data/pdf_links.json"), Dir.pwd)
+  token = ENV["ANTICS_API_KEY"].to_s.strip
+  if token.empty?
+    count = PostPdf::AnticsLinks.restore_known!(dest, entries)
+    puts "postPdfMintLinks: found #{count} short links in the PDF index (ANTICS_API_KEY unset)"
+    next
+  end
+
   PostPdf::AnticsLinks.enrich_years!(entries, root: Dir.pwd)
   minter = PostPdf::AnticsLinks.new(token: token)
   result = minter.mint(entries)
@@ -190,8 +192,6 @@ task :postPdfMintLinks do
     entry["short_link"] = short_link if entry && short_link
   end
   manifest.save! unless manifest.slugs.empty?
-  dest = File.expand_path(ENV.fetch("POST_PDF_LINKS", "data/pdf_links.json"), Dir.pwd)
-  FileUtils.mkdir_p(File.dirname(dest))
   minter.write_result_json!(dest, result, entries)
   puts "postPdfMintLinks: created=#{result.created} replayed=#{result.replayed} errors=#{result.errors.size} → #{dest}"
   result.errors.each { |e| warn "  ! #{e["slug"]}/#{e["theme"]}: #{e["error"]}" }
