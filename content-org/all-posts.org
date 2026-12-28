@@ -15148,7 +15148,8 @@ an ANSI string.
 CLOSED: [2021-12-19 Sun 16:25]
 :PROPERTIES:
 :EXPORT_FILE_NAME: iso-c-type-bound-fortran
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: One C driver, two Fortran types. We follow the symbol through the linker and pass three coordinates to a type-bound procedure.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15156,21 +15157,33 @@ CLOSED: [2021-12-19 Sun 16:25]
 :END:
 
 #+begin_quote
-A closer look at the standard Fortran C compatibility layer by
-exploring objects and linkers
+~nm~ tells me exactly why the C program won't link. What I
+really wanted to know was why it could link and still fall over.
 #+end_quote
 ** Background
-[[Simple Fortran Derived Types and Python][Derived types and their interoperability]] have been covered
-previously in the context of usage from Python. However, much of the
-focus of the previous approach revolved around the ~iso_c_binding~
-intrinsic module. A closer inspection of the functionality provided therein is the
-first step towards extending beyond the standards to support calling type
-bound procedures. This is an often overlooked aspect of the derived
-type usage pattern, in terms of interoperability.
+In the [[Simple Fortran Derived Types and Python][last post]] we passed three coordinates from C to
+Fortran. I'd quite like to keep this line of C
+
+#+begin_src c
+unit_move(&a);
+#+end_src
+
+and write the following in Fortran.
+
+#+begin_src fortran
+call a%unitmv()
+#+end_src
+
+Both add one to each coordinate. Where does the ~a~ to the left
+of the percent sign go? Let's start with the version where we
+pass it as an ordinary argument.
+
 ** Setup
-We would like to understand the effect of the intrinsic ~iso_c_binding~ module.
-So, we will re-use at first, the basic cartesian type of the previous post,
-along with a *non-type-bound* procedure which is to be called from ~C~.
+I've taken ~bind(c)~ off the type and the procedure. I've also
+asked for a real kind with at least 15 decimal digits of precision
+and a decimal exponent range of at least 9. On this machine that
+happens to give me the same kind as ~c_double~. The two requests
+mean different things.
 
 #+attr_html: :title vec.f90
 #+begin_src fortran
@@ -15195,182 +15208,112 @@ contains
 end module vec
 #+end_src
 
-There isn't a whole lot going on, except that the ~iso_c_binding~
-labels have been dropped, and correspondingly, instead of ~c_double~
-we now have an approximate ~kind~ mapping.
-
-The associated ~C~ driver is exactly the same, though in this
-particular situation the function signature is optional.
-
-#+name: bind-c
-#+attr_html: :title vecfc.c
-#+begin_src cpp
-#include<stdlib.h>
-#include<stdio.h>
-#include<vecfc.h>
-
-void unit_move(cartesian *word);
-
-int main(int argc, char* argv[argc+1]) {
-    puts("Initializing the struct");
-    cartesian a={3.0, 2.5, 6.2};
-    printf("%f %f %f",a.x,a.y,a.z);
-    puts("\nFortran function with derived type from C:");
-    unit_move(&a);
-    puts("\nReturned from Fortran");
-    printf("%f %f %f",a.x,a.y,a.z);
-    return EXIT_SUCCESS;
-}
-#+end_src
-
-To complete the translation unit, our header contains the ~struct~
-definition.
+On the C side we need a declaration for the function as well as
+the definition of the structure. Both go in the header.
 
 #+name: bind-header
 #+attr_html: :title vecfc.h
-#+begin_src cpp
+#+begin_src c
 #ifndef VECFC_H
 #define VECFC_H
 
 typedef struct {
-  double x,y,z;
+    double x, y, z;
 } cartesian;
 
-#endif /* VECFC_H */
+void unit_move(cartesian *a);
+
+#endif
 #+end_src
 
-So as to not detract from the main focus of the post, instead of using
-~meson~ or another build system, we will compile everything by hand.
+I'll use the same driver throughout.
+
+#+name: bind-c
+#+attr_html: :title vecfc.c
+#+begin_src c
+#include <stdio.h>
+#include "vecfc.h"
+
+int main(void) {
+    cartesian a = {3.0, 2.5, 6.2};
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    unit_move(&a);
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    return 0;
+}
+#+end_src
 
 ** Compilation
-We will attempt to follow along the same logical process as in the
-~bind(c)~ situation:
-1. Compile and assemble the Fortran module
-2. Compile, assemble and link the C driver with the module
-
-A very literal attempt at satisfying the two step process above is
-perhaps as simple as:
-
 #+begin_src bash
-gfortran -c vec.f90 # generates vec.o
-gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
-/usr/bin/ld: /tmp/ccOOdInK.o: in function `main':
-vecfc.c:(.text+0x9a): undefined reference to `unit_move'
-collect2: error: ld returned 1 exit status
+gfortran -c vec.f90
+gcc -std=c11 -c vecfc.c
+gfortran vec.o vecfc.o -o gf_vec
 #+end_src
 
-Naturally, the linker will fail at this point. Recall that we can
-check which symbols are actually part of ~vec.o~.
+The last step fails with an undefined reference to ~unit_move~.
+We can ask the two object files what they think the procedure is
+called [fn:whatnm].
 
 #+begin_src bash
-nm vec.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-000000000000002c T __vec_MOD_unit_move
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
+nm -u vecfc.o | grep unit_move
+nm -g --defined-only vec.o | grep unit_move
 #+end_src
 
-Where the first few undefined functions are to be resolved by ~-lgfortran~ directive to
-the linker [fn:whatnm]. Note that the function we care to call is actually called
-~__vec_MOD_unit_move~. We can also check the symbols required by our
-program.
-
-#+begin_src bash
-gcc -c vecfc.c -I./ -o gf_vec.o
-nm -u gf_vec.o
-                 U _GLOBAL_OFFSET_TABLE_
-                 U printf
-                 U puts
-                 U __stack_chk_fail
+#+begin_example
                  U unit_move
-#+end_src
+000000000000002c T __vec_MOD_unit_move
+#+end_example
 
-So our problem is essentially one of renaming to the right symbol.
+~U~ is the reference the linker has to resolve. ~T~ is a
+definition in the text section. We have one of each and the names
+don't match. The number on the left will depend on the build.
+
 *** Symbol renaming
-A first approximation towards a solution is then evident, we will
-forcibly rename the symbol in our Fortran code, thus allowing us to
-link and call the function. ~objcopy~ is fantastic for this.
+This is where I got a little carried away with ~objcopy~. We can
+change the name on a copy of the object file without touching a
+line of Fortran.
+
 #+begin_src bash
-gfortran -c vec.f90 # get vec.o
-# Rename symbol
-objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o
-# Compile and link in one shot
-gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
-# Profit
+objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o renamed.o
+gfortran renamed.o vecfc.o -o gf_vec
 ./gf_vec
-Initializing the struct
+#+end_src
+
+#+begin_example
 3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
+ Modifying from Fortran
 4.000000 3.500000 7.200000
-#+end_src
+#+end_example
 
-Indeed, apart from this very satisfying result, we can verify that our
-symbols are not undefined as well.
-#+begin_src bash
-nm -u gf_vec
-# nothing but library functions
-#+end_src
+It worked here. ~objcopy~ never saw ~vecfc.h~, though. What
+would have stopped me from putting three C floats in the header?
+
 *** Switching compilers
-There are a number of caveats with the approach described so far, but
-perhaps one of the more striking ones has to do with changing the
-compiler. Consider the symbols generated by the Intel compiler.
+For the same source my 2021 build with ~ifort~ gave me a third
+spelling.
 
 #+begin_src bash
 ifort -c vec.f90
-nm vec.f90
-                 U for_write_seq_lis
-0000000000000000 r __STRLITPACK_0
-0000000000000000 r __STRLITPACK_1.0.2
-0000000000000000 T vec._
+nm vec.o | grep unit_move
+#+end_src
+
+#+begin_example
 0000000000000010 T vec_mp_unit_move_
-#+end_src
+#+end_example
 
-As Fortran remains one of the few languages to have a rich and varied
-set of compilers with varying levels of support and standardisation,
-it would be rather a tall order to keep track of the symbol mangling
-approaches used by every compiler. Indeed, problematically, it is not
-just that the symbols mangled differently, the code generated is
-quantitatively different as well.
-
-#+begin_src bash
-ifort vec.o vecfc.o -lc
-ld: vecfc.o: in function `main':
-vecfc.c:(.text+0x0): multiple definition of `main'; /opt/intel/oneapi/compiler/2021.2.0/linux/bin/intel64/../../compiler/lib/intel64_lin/for_main.o:for_main.c:(.text+0x0): first defined here
-ld: cannot find -lirng
-ifort -c vec.f90 -fPIE
-gcc vec.o vecfc.c -I./ -o gf_vec
-/usr/bin/ld: vec.o: in function `unit_move':
-vec.f90:(.text+0x55): undefined reference to `for_write_seq_lis'
-collect2: error: ld returned 1 exit status
-#+end_src
-
-In any case, we recall from the ~info~ pages of ~gfortran~ that:
-
-#+begin_quote
-Note that just because the names match does _not_ mean that the
-interface implemented by GNU Fortran for an external name matches
-the interface implemented by some other language for that same
-name.  That is, getting code produced by GNU Fortran to link to
-code produced by some other compiler using this or any other method
-can be only a small part of the overall solution--getting the code
-generated by both compilers to agree on issues other than naming
-can require significant effort, and, unlike naming disagreements,
-linkers normally cannot detect disagreements in these other areas.
-#+end_quote
+Even the ~print~ in that little subroutine matters. With
+~gfortran~ I get references to ~_gfortran_st_write~ and friends.
+With ~ifort~ I got ~for_write_seq_lis~. This is why I'm letting
+the Fortran driver take care of the runtime libraries at link
+time. The [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][argument passing conventions]] are a separate question.
 
 *** Simplifying labels
-The first functionality of the ~iso_c_binding~ is actually rather easy
-to implement from a vendor perspective, but vastly simplifying for the
-end-user, the ability to provide a single binding label. Recall the
-~bind(c)~ variant of the [[Simple Fortran Derived Types and Python][previous post]].
+Back to the [[Simple Fortran Derived Types and Python][version with ~bind(c)~]]. There are three choices here
+that it's rather easy to roll into one.
+
+- ~iso_c_binding~ supplies ~c_double~, the kind that goes with C's ~double~.
+- ~bind(c)~ on the type lets us pair it with the structure in our header.
+- ~bind(c)~ on the subroutine gives it a C interface. We can also specify the binding label with ~name=~.
 
 #+name: bind-fortran
 #+attr_html: :title vec_bind.f90
@@ -15396,211 +15339,140 @@ module vec
 end module vec
 #+end_src
 
-Which generates the following symbols.
-
 #+begin_src bash
-gfortran -o vec.o -c vec_bind.f90
-nm vec.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-000000000000002c T unit_move
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
+gfortran -c vec_bind.f90
+nm -g --defined-only vec_bind.o | grep unit_move
+gfortran vec_bind.o vecfc.o -o gf_vec
+./gf_vec
 #+end_src
 
-This true across compilers as well, all without any invocations of
-~objcopy~ and other approaches.
+Both compilers gave me ~unit_move~. The C prototype takes a
+~cartesian *~ because the scalar dummy argument is interoperable
+and has no ~value~ attribute ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][Fortran 2018]], 18.3.6). We want
+~intent(inout)~ here. The caller needs the new coordinates.
 
-#+begin_src bash
-ifort -c vec.f90 -o vec.o
-nm vec.o
-                 U for_write_seq_lis
-0000000000000000 r __STRLITPACK_1
-0000000000000000 r __STRLITPACK_2.0.2
-0000000000000010 T unit_move
-0000000000000000 T vec._
-#+end_src
 ** Type-bound procedures
-We would like to extend the discussion to beyond where the light of
-the standard reaches, that is to consider calling type-bound
-procedures, which are not supported by the standard. We will begin by
-a suitable modification of our code. In an ideal world, we would
-simply annotate the type-bound procedure.
+My first thought was to put a ~contains~ in the definition of
+~cartesian~. In ~vec_bind.f90~ try adding a binding to the
+~unit_move~ we already have. With ~nopass~ we can leave its
+argument list alone.
 
+#+begin_src fortran
+  type, bind(c) :: cartesian
+    real(c_double) :: x, y, z
+  contains
+    procedure, nopass :: unitmv => unit_move
+  end type cartesian
+#+end_src
+
+Fortran 2018, C1804, rules that out. A type with ~bind(c)~
+cannot have a type-bound procedure part. So I took ~bind(c)~ off
+the type, wrote ~unitmv~ with a passed object and tried
+~objcopy~ again.
+That gave me a segmentation fault.
+
+Where does the first argument come from?
+
+#+begin_src fortran
+call a%unitmv()
+#+end_src
+
+The argument list looks empty. With the default ~pass~ binding,
+~a~ is the first actual argument. Our Fortran type is extensible,
+so the corresponding dummy, ~self~, has to be polymorphic
+(C760). If we extend the type, the same call can pick up a
+different implementation of ~unitmv~.
+
+What the C driver has is the address of three doubles. It has no
+way of saying which Fortran type the object has at run time.
+Changing the spelling of ~unitmv~ leaves us with exactly the
+same problem.
+
+For three coordinates I'd do the conversion in Fortran. Below
+~cartesian_c~ corresponds to the structure in ~vecfc.h~.
+~cartesian~ gets to keep its method.
+
+#+name: bind-method
 #+attr_html: :title vec_typeb.f90
 #+begin_src fortran
 module vec
-  use, intrinsic :: iso_c_binding
+  use, intrinsic :: iso_c_binding, only: c_double
   implicit none
 
-  type, bind(c) :: cartesian
-     real(c_double) :: x,y,z
-     contains
-       procedure, pass(self) :: unitmv
-  end type cartesian
-
-  contains
-
-  subroutine unit_move(self) bind(c)
-    class(cartesian), intent(in) :: self
-    print*, "Modifying the derived type now!"
-    self%x=self%x+1
-    self%y=self%y+1
-    self%z=self%z+1
-  end subroutine unit_move
-
-end module vec
-#+end_src
-
-However, this understandably does not go very well.
-
-#+begin_src bash
-ifort -c vec_typeb.f90
-vec_typeb.f90(7): error #8575: A derived type with the BIND attribute shall not have a type bound procedure part.
-     contains
------^
-vec_typeb.f90(14): error #8224: A derived type used with the CLASS keyword shall not have the BIND attribute or SEQUENCE property.   [CARTESIAN]
-    class(cartesian), intent(in) :: self
-gfortran -c vec.f90
-vec.f90:7:13:
-
-    7 |      contains
-      |             1
-Error: Derived-type ‘cartesian’ with BIND(C) must not have a CONTAINS section at (1)
-#+end_src
-
-Removing the attribute, from both the type and the subroutine and
-rearranging slightly, we get the following.
-
-#+begin_src fortran
-module vec
-  use, intrinsic :: iso_c_binding
-  implicit none
+  type, bind(c) :: cartesian_c
+    real(c_double) :: x, y, z
+  end type
 
   type :: cartesian
-     real(kind=8) :: x,y,z
-     contains
-       procedure, pass(self) :: unitmv
-  end type cartesian
-
+    real(c_double) :: x, y, z
   contains
+    procedure :: unitmv
+  end type
+
+contains
 
   subroutine unitmv(self)
     class(cartesian), intent(inout) :: self
-    print*, "Modifying the derived type now!"
-    self%x=self%x+1.0
-    self%y=self%y+1.0
-    self%z=self%z+1.0
-  end subroutine unitmv
+    self%x = self%x + 1.0_c_double
+    self%y = self%y + 1.0_c_double
+    self%z = self%z + 1.0_c_double
+  end subroutine
 
+  subroutine unit_move(a) bind(c)
+    type(cartesian_c), intent(inout) :: a
+    type(cartesian) :: point
+
+    point = cartesian(a%x, a%y, a%z)
+    call point%unitmv()
+    a = cartesian_c(point%x, point%y, point%z)
+  end subroutine
 end module vec
 #+end_src
 
-The ~class~ attribute is required here instead of ~type~ since,
-#+begin_src bash
-# ifort
-error #8264: The passed-object dummy argument must be a polymorphic dummy data object if the type being defined is extensible.
-#+end_src
-
-In any case, we are now in a position to inspect the generated object.
-
 #+begin_src bash
 gfortran -c vec_typeb.f90
-nm vec_typeb.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-000000000000002c T __vec_MOD_unitmv
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
-#+end_src
-
-Which does not seem to be very different at all. We will make an
-attempt to directly modify the symbol-table as before.
-
-#+begin_src bash
-objcopy --redefine-sym=__vec_MOD_unitmv=unit_move vec_typeb.o
-#+end_src
-
-An attempt to call this is bound for failure, a segmentation fault to
-be exact. In order to be able to call the type bound procedure then,
-we can begin by writing a wrapper subroutine.
-
-#+begin_src fortran
-  subroutine unit_move(cartobj)
-    type(cartesian), intent(inout) :: cartobj
-    call cartobj%unitmv()
-  end subroutine
-#+end_src
-
-This does allow for the existing ~C~ interface to work.
-
-#+begin_src bash
-gfortran -c vec_typeb.f90
-objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec_typeb.o
-gcc vec_typeb.o vecfc.c -I./ -o gf_vec -lgfortran
+gcc -std=c11 -c vecfc.c
+gfortran vec_typeb.o vecfc.o -o gf_vec
 ./gf_vec
-Initializing the struct
-3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
-4.000000 3.500000 7.200000%
 #+end_src
 
-Renaming the symbol gets the linker out of the way. It tells us absolutely
-nothing about how to pass ~cartobj~. In particular, a compiler can make a
-temporary for a Fortran argument. For the interoperable subroutine above,
-~bind(c)~ and the absence of ~value~ on the scalar ~type(cartesian)~
-argument give us a pointer in the C prototype
-([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.6).
+#+begin_example
+3.000000 2.500000 6.200000
+4.000000 3.500000 7.200000
+#+end_example
 
-#+begin_quote
-It was correctly pointed out on the [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6?u=rgoswami][Fortran Discourse]] that the pass-by-reference
-calling convention is not mandated by the standards, though [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][in practice]] many
-compilers do pass by reference when the ~VALUE~ attribute is missing.
-#+end_quote
+Try leaving out the last assignment in ~unit_move~. The method
+still runs and ~point%x~ still becomes four. The second ~printf~
+will give you three again. We have two objects here.
 
-
-On the other hand, it does leave the programmer in a world bereft of
-the ~iso_c_binding~, which means also that the mapping of types and
-precisions become rather fluid.
+As [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6][pointed out on Fortran Discourse]], the compiler can introduce
+temporaries of its own as well. The pointer in our C prototype
+says how to call ~unit_move~. It tells us very little about the
+calling convention for ~unitmv~.
 
 ** Conclusions
-This brief interlude on derived types and functions is more relevant
-in the context of automated binding generators like ~f2py~
-@petersonF2PYToolConnecting2009.
+For ~f2py~ @petersonF2PYToolConnecting2009 it matters which
+operations we want to expose. A type-bound procedure, available
+since Fortran 2003 @reidNewFeaturesFortran2003, can stay in
+Fortran. We still have to decide what crosses the interface.
 
-Perhaps a more formal approach to wrapper generation is the one elaborated upon in great
-detail in the literature
-@grayShadowobjectInterfaceFortran1999 which details the
-concept of a logical interface and a physical interface.
+Gray et al. @grayShadowobjectInterfaceFortran1999 distinguish the
+logical interface from the physical one. Here I want to move a
+point. I happen to send three numbers each way to do it.
 
-A similar but more pragmatic approach is the opaque pointer method used for derived
-types with pointers in @pletzerExposingFortranDerived2008 and forms the basis
-for the implementation in ~f90wrap~ @kermodeF90wrapAutomatedTool2020.
-
-Type-bound procedures arrived with Fortran 2003
-@reidNewFeaturesFortran2003. A ~bind(c)~ type cannot have a type-bound
-procedure part (F2018, C1804). I can still make ~unit_step~ a
-[[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]], or leave the binding in Fortran and
-[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] to the object.
+Suppose the point owns an array of all the places it has been.
+Constructing a new point each time I call ~unit_move~ would lose
+its history. That is where I'd leave the object in Fortran and
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] @pletzerExposingFortranDerived2008, as in
+~f90wrap~ @kermodeF90wrapAutomatedTool2020. For the point we
+actually have, we can make ~unit_step~ a [[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]] and keep our three doubles.
 
 ** Reading list
-The five interoperability references cited here (Peterson on ~f2py~ 2009, Gray
-et al. 1999 on the shadow-object pattern, Pletzer et al. 2008 on opaque handles,
-Kermode on ~f90wrap~ 2020, and Reid on Fortran 2003) are collected in
-[[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][this shared bibliography]].
+I've put the five papers in [[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][one collection]]. The ~cartesian~
+example in [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/f2py-series][the listings]] builds the same C driver with both
+versions of ~unit_move~.
 
-[fn:whatnm] As in all things, ~info nm~ provides the details on interpreting the remaining symbols
+[fn:whatnm] ~info nm~ has the other letters. Here ~-u~ selects undefined symbols and ~-g~ selects external ones.
 * TODO Testing F2PY Derived Type Representations
 #+begin_quote
 

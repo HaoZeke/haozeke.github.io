@@ -39,7 +39,7 @@ class Example:
         for filename, code in files.items():
             (self.path / filename).write_text(code, encoding="utf-8")
 
-    def run(self, *argv, contains=()):
+    def run(self, *argv, contains=(), expected_lines=None):
         print(self.path.name, *argv, flush=True)
         result = subprocess.run(argv, cwd=self.path, stdout=subprocess.PIPE, text=True)
         print(result.stdout, flush=True)
@@ -47,6 +47,8 @@ class Example:
         for line in contains:
             if line not in result.stdout:
                 raise AssertionError(f"{argv[0]} did not print {line!r}")
+        if expected_lines is not None and result.stdout.splitlines() != expected_lines:
+            raise AssertionError(f"{argv[0]} printed {result.stdout!r}, expected {expected_lines!r}")
         return result.stdout
 
     def meson(self):
@@ -137,6 +139,19 @@ def cartesian(root, get):
         v.run("gcc", "-I.", "-c", "vecfc.c")
         v.run("gfortran", "vec.f90", "vecfc.o", "-o", "move")
         v.run("./move", contains=["4.000000 3.500000 7.200000"])
+
+    method = Example(root, "type-bound", {
+        "vec_typeb.f90": get("bind-method"),
+        "vecfc.h": get("bind-header"),
+        "vecfc.c": get("bind-c"),
+    })
+    method.run("gcc", "-std=c11", "-c", "vecfc.c")
+    method.run("gfortran", "-c", "vec_typeb.f90")
+    method.run("gfortran", "vec_typeb.o", "vecfc.o", "-o", "gf_vec")
+    method.run("./gf_vec", expected_lines=[
+        "3.000000 2.500000 6.200000",
+        "4.000000 3.500000 7.200000",
+    ])
 
     v = Example(root, "cartesian", {
         "vec.f90": get("cart-source"),
