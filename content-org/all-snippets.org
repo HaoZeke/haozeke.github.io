@@ -660,13 +660,12 @@ CLOSED: [2023-11-15 Wed 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: oshelf-ocr-dl
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I used one program to recover a TeX equation from an image and another to extract the text of a scanned PDF. Here is the short Python script I used in 2023.
+:EXPORT_DESCRIPTION: Extracting text and equations from scans. A few additions to my ScanTools workflow.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I use [[https://detexify.kirelabs.org/][Detexify]] when I can draw a symbol and want its TeX name.
-For a whole equation on a page from [[https://rgoswami.me/posts/managing-scanned-books/][my scanner]], I wanted to try
-recognising the expression in one go.
+In general, ~detexify~ ([[https://detexify.kirelabs.org/][here]]) and [[https://rgoswami.me/posts/managing-scanned-books/][my ScanTools workflow]] are great. However,
+sometimes more can be done.
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
@@ -685,10 +684,10 @@ pip install python-doctr
 pip install nougat-ocr
 #+end_src
 
-For a single equation I used [[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]] from the terminal. For a
-PDF I wanted plain text that I could search. Here is my ~doctr~
-script. It writes a text file next to the input, so check that the
-name is free first.
+The ~TeX~ tool ([[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]]) works great even via the terminal. The ~doctr~
+library is a bit more finicky, but can be a decent way to extract plain text when regular OCR tools fail (e.g. ~ocrmypdf~).
+The script below writes to a file with the same basename and a ~.txt~ extension.
+Check that there isn't already a file by that name.
 #+begin_src python
 import argparse
 from pathlib import Path
@@ -721,8 +720,7 @@ def main():
 if __name__ == "__main__":
     main()
 #+end_src
-With ~python doctr_runner.py blah.pdf~ I get ~blah.txt~. This leaves
-the PDF alone. It doesn't add a searchable layer to the scanned pages.
+Which is alright, called via ~python doctr_runner.py blah.pdf~.
 
 I also tried the following command. It was slower on my documents,
 though I preferred the formatting of the output.
@@ -738,19 +736,12 @@ CLOSED: [2023-11-19 Sun 23:34]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: manual-tests-popd-spin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: In Bash I can run spin shell in a NumPy checkout and use cd - to get back to the reproducer. I check which build Python imports before retesting.
+:EXPORT_DESCRIPTION: Subshells from spin shell drop the directory stack but keep OLDPWD, so cd - jumps straight to a NumPy or SciPy reproducer directory.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I tend to keep a small reproducer outside the NumPy checkout. I
-change into the checkout to build, then want to go straight back to
-the reproducer with the new build on ~PYTHONPATH~.
-
-The trick in Bash is to make that trip in one ~cd~. The new Bash
-process that ~spin shell~ starts has its own directory stack, so
-~popd~ has nothing to pop. It inherits the exported ~OLDPWD~.
-Provided my shell startup hasn't changed directories, ~cd -~ takes
-me back to the reproducer.
+Both NumPy and SciPy use ~spin~ as a frontend to call ~meson~ and set up an interactive subshell (~spin shell~, or ~spin run "$SHELL"~).
+Because a subshell does not inherit the parent shell's directory stack (~DIRSTACK~), ~popd~ inside ~spin shell~ is empty unless you pushed inside that subshell -- whereas ~OLDPWD~ *is* exported, so ~cd -~ jumps straight back to your reproducer directory and ~exit~ returns you to the NumPy/SciPy checkout:
 #+begin_src bash
 # Generate reprex for bug
 cd ~/Git/Github/BuggyNP/gh2322/
@@ -771,10 +762,7 @@ spin shell
 cd -
 # and so on...
 #+end_src
-When I only need to run the script once, I can use
-~spin run python ~/Git/Github/BuggyNP/gh2322/whatever.py~ from the
-checkout. I still use the interactive version for a script that opens
-a data file relative to the current directory.
+For one-off commands without opening a subshell, ~spin run python ~/Git/Github/BuggyNP/gh2322/whatever.py~ avoids switching shells altogether.
 ** DONE Jupyter ~data~ helpers :devenv:jupyter:python:
 CLOSED: [2024-04-15 Mon 00:44]
 :PROPERTIES:

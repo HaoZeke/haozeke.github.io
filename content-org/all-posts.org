@@ -8686,30 +8686,37 @@ The layout takes a bit of time to get used to, but it is a lot more transparent 
 CLOSED: [2024-03-08 Fri 01:35]
 :PROPERTIES:
 :EXPORT_FILE_NAME: xcompose-keys-linux-icelandic
-:EXPORT_DESCRIPTION: My Colemak layout puts thorn, eth and the accented vowels on left Alt. Right Alt is Compose for the two letters I still need, æ and ö.
+:EXPORT_DESCRIPTION: Minimally expanding my existing layouts for supporting Icelandic orthography.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Colemak necessities" "Keyboard Management")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/IS_AltGr_hz.png")
 :END:
 #+begin_quote
-Typing ~þ~, ~ð~, ~æ~ and ~ö~ without leaving my Colemak layout.[fn:whatcompose]
+Minimally expanding my existing layouts for supporting Icelandic orthography.[fn:whatcompose]
 #+end_quote
 ** Background
-Outside Emacs I missed having my usual ways of entering accented
-characters. In Iceland[fn:whatwhyweird] I found myself going back to
-[[https://icelandic.typeit.org/][TypeIt]] for letters I wanted on the keyboard.
-
+Life outside Emacs can be daunting for a lot of reasons, the lack of ~auctex~
+and ~org-latex~ being a major one. Additionally, for the purposes of my
+(somewhat current) country of residence[fn:whatwhyweird], it is often useful to
+be able to type Icelandic characters without resorting to something [[https://icelandic.typeit.org/][like typeit]].
 ** Compositional Choices
-I already used ~klfc~ to generate [[https://rgoswami.me/posts/remap-keys-xkb-klfc/][my Colemak layout]]. I thought
-I could leave that alone and put the extra letters in ~.XCompose~.[fn:whatfirst]
-A text file is easy to share. I could use the same ~chezmoi~ templates
-as the rest of [[https://github.com/HaoZeke/Dotfiles][my dotfiles]], and [[https://gitlab.com/ekaunt/ext-compose/][ext-compose]] gave me examples of
-sequences that work.[fn:likewhatxcomposers]
+I already use ~klfc~ to generate a very portable (in a Unix sense) customized
+[[https://rgoswami.me/posts/remap-keys-xkb-klfc/][VIM based Colemak binding layout]]. Some reasons why I first decided to modify the
+compose keybindings instead of extending that are[fn:whatfirst]:
+- The keys and bindings defined here aren't in use enough for me to justify
+  actually adding them to one of my levels.
+- It is slightly easier to share ~.XCompose~ files compared to the ~klfc~
+  compatible ~json~ files.
+- It also integrates nicely with [[https://github.com/HaoZeke/Dotfiles][my dotfiles]] and templates
+  + There are a few tools for concatenating fragments[fn:likewhatxcomposers]  but it seemed more
+    straightforward to use my existing ~chezmoi~ machinery
+    - The tools, especially [[https://gitlab.com/ekaunt/ext-compose/][ext-compose]], can be used as a pretty definitive source of viable mappings
 
-After a few words the extra keystrokes began to add up. I put the
-accented vowels, thorn and eth on a layer of the keyboard instead.
-That left two letters for Compose.
+However, though the compose key and chords work great for TeX it isn't exactly
+ideal for language bindings, so I ended up with a hybrid, where some keys are
+placed on the dead-greek (~AltGr~) level and the rest are via multi-key (a.k.a
+~compose~) chords.
 *** Setting the Compose Key
 Modern keyboards don't often come with a dedicated ~compose~ key.  For
 simplicity I opted to choose one of the default supported rules for this:
@@ -8736,12 +8743,9 @@ grep "compose:" /usr/share/X11/xkb/rules/base.lst
   compose:sclk         Scroll Lock
 #+end_src
 
-I used right Alt for Compose. That usually raises a question about
-AltGr. In the layout below I put AltGr on *left* Alt. If right Alt is
-your only way to reach the third level, choose a different Compose key.
-
-This is the setting for my Sway setup. Include your other XKB options
-in the same comma-separated list.
+I went with ~compose:ralt~. In this layout *left* Alt is AltGr, so right
+Alt is free. Setting this in ~sway~ is simple. Other ~xkb_options~ go in
+the same comma-separated list.
 #+begin_src bash
 # To test
 swaymsg 'input * xkb_options compose:ralt'
@@ -8754,16 +8758,20 @@ input * {
 #+end_src
 
 ** Mapping Icelandic
-Here is how I divided up the letters from [[https://icelandic.typeit.org/][TypeIt]].
+I used [[https://icelandic.typeit.org/][TypeIt]] as a reference, since I'm rather used to it. The mapping therefore
+proceeds in two stages, an AltGr layer, and some compose keychords.
 *** AltGr Layer
-The JSON uses the physical key positions. On my Colemak layout the
-positions labelled ~F~ and ~G~ in the file give me ~t~ and ~d~.
-With left Alt they give me ~þ~ and ~ð~ (Figure [[fig:altgrlayeris]]).[fn:figwherefrom]
+For the base keys, I did end up first extending the AltGr layer, with the following, as
+depicted in Fig. [[fig:altgrlayeris]] [fn:figwherefrom]:
 
 #+name: fig:altgrlayeris
 #+caption: AltGr layer mapping
 #+ATTR_HTML: :class drawing :alt AltGr gives the accented vowels as well as thorn and eth, with thorn on T and eth on D.
 [[file:images/keyboards/IS_AltGr_hz.png]]
+
+The JSON uses the physical key positions. On my Colemak layout the
+positions labelled ~F~ and ~G~ in the file give me ~t~ and ~d~.
+With left Alt they give me ~þ~ and ~ð~.
 
 Which is defined in another ~json~ file:
 #+begin_src json
@@ -8786,8 +8794,7 @@ Which is defined in another ~json~ file:
 }
 #+end_src
 
-I built ~klfc~ and passed it all three files so I could keep the Vim
-bindings from the [[https://rgoswami.me/posts/remap-keys-xkb-klfc/][previous layout]].
+Installation is similar to the [[https://rgoswami.me/posts/remap-keys-xkb-klfc/][previous post]].
 #+begin_src bash
 git clone https://github.com/39aldo39/klfc
 cd klfc
@@ -8801,9 +8808,7 @@ sudo ./install-system.sh && ./scripts/install-xcompose.sh
 #+end_src
 
 *** Compose Keychords
-I kept the [[https://man.archlinux.org/man/XCompose.5.en][locale's Compose table]] with ~%L~ and added four sequences
-to ~.XCompose~. For ~æ~ I press and release right Alt, then type ~a~
-and ~e~. For ~ö~ I use ~o~ and ~i~.
+It turns out there are really only two left (include ~%L~ so system defaults are preserved):
 #+attr_html: :title ~/.XCompose
 #+begin_src conf
 include "%L"
@@ -8813,21 +8818,21 @@ include "%L"
 <Multi_key> <O> <I> : "Ö"
 #+end_src
 
-** Trying it out
-Take ~þjóð~. I get ~þ~, ~ó~ and ~ð~ from the new layer and ~j~ from
-the ordinary one. It was words like this that put me off using Compose
-for every letter. Now I need some [[https://10fastfingers.com/typing-test/icelandic][typing practice]].[fn:whynoothers]
+** Conclusions
+This is going to take a while to get used to for sure, but eventually it should
+help me reduce the time it takes me to get thoughts on (digital) paper in
+Icelandic. I will probably need to touch type on something like [[https://10fastfingers.com/typing-test/icelandic][fastfingers]] [fn:whynoothers].
 
-For mathematical symbols I am happier with the extra keystrokes. It's
-remembering that ~*~ is called ~asterisk~ in the table that slows me
-down.[fn:sowhatnow]
+I had hoped to include a bunch of unicode math and other compose keychords, but
+it is annoying to have to keep track of the translations like ~*~ to ~asterisk~
+and similar[fn:sowhatnow].
 
-[fn:whatcompose] Compose introduces a sequence of keys that produces a character.
+[fn:whatcompose] Recall that the compose key is essentially for keychords, like a dead key on steroids.
 [fn:whatwhyweird] Where the phrasing is mostly for legal purposes, as anyone dealing with immigration and taxation would know.
 [fn:likewhatxcomposers] Like [[https://github.com/np/xcompose/tree/master][xcompose]], or [[https://gitlab.com/ekaunt/ext-compose/][ext-compose]], or [[https://github.com/hugomg/xcomposer][xcomposer]], or [[https://github.com/EdAyers/xcomposegen][xcomposegen]], or even something with a GUI like [[https://github.com/QazCetelic/Composition][Composition]].
 [fn:whatfirst] I ended up extending the layout a bit for the Icelandic mappings though.
 [fn:figwherefrom] As in [[https://rgoswami.me/posts/remap-keys-xkb-klfc/][the previous post]] the images are made with [[https://www.keyboard-layout-editor.com/][keyboard-layout-editor]].
-[fn:whynoothers] I usually reach for [[https://www.typingclub.com/][TypingClub]], [[https://www.typing.com/][typing.com]] or [[https://www.keybr.com/][keybr]]. I couldn't find an Icelandic exercise there when I wrote this.
+[fn:whynoothers] [[https://www.typingclub.com/][Typingclub]] or [[https://www.typing.com/][typing.com]] or [[https://www.keybr.com/][keybr]] are favorites but don't support Icelandic yet.
 [fn:sowhatnow] Perhaps I too will try my hand at a cleaner ~xcompose~ generator.
 
 * TODO Surviving XKB on Wayland with Kanata :@personal:workflow:tools:keyboard:linux:
@@ -14413,53 +14418,58 @@ I'm not jumping on the ~julia~ bandwagon. I still reach for ~C++~ or ~Fortran~ o
 CLOSED: [2023-08-30 Tue 21:37]
 :PROPERTIES:
 :EXPORT_FILE_NAME: mig-dots-chezmoi
-:EXPORT_DESCRIPTION: Why I changed the way I keep my dotfiles, and what I wanted on a login node at the University of Iceland.
+:EXPORT_DESCRIPTION: Yet another post on provisioning machines with dotfiles...
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("$HOME...")
 :END:
 #+begin_quote
-Most of the machines on which I want my dotfiles don't have a screen
-attached to them.
+Yet another post on provisioning machines with ~dotfiles~...
+now with ~chezmoi~
 #+end_quote
 ** Background
-When I [[Dotfiles from dotgit to bombadil][moved from dotgit to toml-bombadil]], I quite liked having to
-spell out where each file went. I liked it rather less by the time I
-had an entry in ~bombadil.toml~ for every little file in a directory.
-That was a consequence of how I'd laid out my configuration for [[https://github.com/oknozor/toml-bombadil][toml-bombadil]].
++Barely two months ago+ A few years ago, [[Dotfiles from dotgit to bombadil][I wrote about]] moving away from the
++(now)+ ~python~ based [[https://github.com/kobus-v-schoor/dotgit][dotgit]] to the ~rust~ based [[https://github.com/oknozor/toml-bombadil][toml-bombadil]]. Unfortunately, the
+structure I backed myself into there was needlessly complicated, and involved
+manually making entries in the ~bombadil.toml~ file for each sub file. This was a
+good workflow in principle, since it enforces separation of concerns, but it was
+rather annoying in practice [fn:maybenomore].
 
+This post got sidelined a bunch of times over the years, as did a bunch of my
+work in progress posts, mostly because there were always some warts to be ironed
+out.
 *** HPC Configurations
-One of the machines in question was [[HPC Configuration 2021][Elja at the University of Iceland]].
-I had an ordinary account there. I wanted the same shell bindings as I'd
-have on my laptop. Most of what I used to set up the laptop was of no
-interest to a login shell on Elja.
+Around the same time as this post, I was [[HPC Configuration 2021][writing up my trials]] and tribulations
+as a lowly user without admin access of the (then) new ~elja~ HPC cluster at the
+University of Iceland. Anyway, since HPC work (user / admin / whatever) is one
+of my main use-cases, this post could also be seen as a sequel of sorts to that
+one.
 ** Dotfile management with ~chezmoi~
-What I liked here was the correspondence between a path in the source
-tree and one in my home directory. For instance,
-~dot_config/foot/foot.ini~ in the former gives me
-~.config/foot/foot.ini~ in the latter. Adding a file alongside it takes
-one change. I don't have a second list of paths to update.
-
-The files for a headless machine live in
-[[https://github.com/HaoZeke/Dotfiles][my dotfiles repository]]. I find the diff against the home directory
-of a particular machine rather more instructive than a list of all
-the files in the repository.
+[[https://github.com/twpayne/chezmoi/][chezmoi]] is almost an institution in and of itself, with [[https://www.chezmoi.io/][detailed documentation]]
+and a plethora of users. Rather than write out a full walkthrough here, the
+components for provisioning a remote headless machine [fn:whatwhere] live
+directly on the [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][~chezmoi~ branch of my Dotfiles repository]].
 
 ** Conclusions
-I haven't moved between enough machines to have a great deal to say
-about the less common cases. Encryption is still more fiddly than I'd
-like. For the ordinary case of sitting down at yet another ~/bin/bash~
-prompt, I'm quite happy with it.
+There's not a whole lot to say about the configuration. My setup has been fairly
+stable across a few systems with ~chezmoi~ but I haven't also really shifted
+machines very much. There are a few moving parts I wish were simpler, like
+setting up encryption, but ~chezmoi~ is the sort of fully loaded footgun one
+needs while adrift on a sea of random impersonal ~/bin/bash~ terminals.
 
 #+attr_html: :class info-alert
 #+begin_alert
 #+begin_alert-heading
 Info
 #+end_alert-heading
-I have a backlog of posts about things I've long since stopped
-tinkering with. This one is mostly in the [[Site Rationale][original spirit of the blog]].
-Write it down while I still remember why.
+As an aside, there are *a lot* of backlogged posts I meant to get around to
+writing but no longer feel all that strongly about. Most of these are written up
+in the [[Site Rationale][original spirit of this blog]] (TL;DR: just write stuff down).
 #+end_alert
+
+
+[fn:maybenomore] I haven't used ~bombadil~ in a few years now, it might have changed
+[fn:whatwhere] An HPC (~elja~, which I used to work more with).
 * DONE Regarding Quansight Labs :@personal:history:ramblings:fortran:
 CLOSED: [2021-08-29 Sun 02:05]
 :PROPERTIES:
@@ -20859,7 +20869,7 @@ rsync 3.2.7 and Zenity 3.44.2.
 CLOSED: [2024-06-02 Sun 15:00]
 :PROPERTIES:
 :EXPORT_FILE_NAME: lowering-resource-usage-foot-systemd
-:EXPORT_DESCRIPTION: I wanted to switch foot themes in Sway without losing my two tmux sessions. A shared terminal server also cut the memory used by the scratchpads.
+:EXPORT_DESCRIPTION: Melding systemd and foot for rapid configuration updates and reduced memory consumption in sway with persistent tmux state
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Wayland Wayfinders")
@@ -20867,13 +20877,14 @@ CLOSED: [2024-06-02 Sun 15:00]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :syndication '("https://news.ycombinator.com/item?id=40557770")
 :END:
 #+begin_quote
-One terminal server, two scratchpads and a change of theme in the sun.
+Melding ~systemd~ and ~foot~ for rapid configuration updates and reduced memory
+consumption in ~sway~ with persistent ~tmux~ state
 #+end_quote
 ** Background
-I work in fairly strong sunlight at times. A colour scheme I like indoors
-can be quite hard to read outside. I discovered how much of my Sway
-configuration was tied up with starting terminals when I tried to change
-the colours of two I already had open.
+Since I often work in strong sunlight, I often want to reconfigure my terminal
+to use a light or a dark scheme depending on the time of day. In the process, I
+decided to fiddle around with custom ~systemd~ targets, since ~sway~ isn't
+really good at managing long running processes like my terminal (~foot~) server.
 ** Starting point
 Some years ago I ended up with a rather ad-hoc scratchpad configuration,
 reproduced for clarity ([[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/sway][current config here]]):
@@ -20912,7 +20923,7 @@ setup like so:
 #+ATTR_HTML: :alt Two foot terminals over the same wallpaper. The smaller terminal is in the upper left corner.
 [[file:images/Background/2024-06-02_14-10-26_screenshot.png]]
 
-The usual keybinding for a new terminal had a separate definition.
+Additionally, I also have some additional setup for managing terminals:
 #+begin_src conf
 set $term_server foot -s
 set $term footclient
@@ -20920,53 +20931,58 @@ exec_always $term_server
 bindsym $mod+Return exec $term
 #+end_src
 
-Here a new terminal uses ~footclient~. Have another look at the two
-scratchpads.
+Which ideally starts a ~foot~ server, and subsequently spawns ~footclient~
+instances on demand.
 
 ** Annoyances
+This setup served me quite well, for several years I had no major issues
+whatsoever, though there were minor annoyances, some of which eventually broke
+the camel's back.
 *** Memory consumption
-These are the two lines that mattered.
+The problem is perhaps immediately evident in the narrowed down specification:
 #+begin_src conf
 exec_always foot --app-id="mS" -e tmux new -A -s mS
 # ...
 exec_always foot --app-id="subFloat" -e tmux new -A -s subFloat
 #+end_src
-Both start ~foot~ directly. I was running two more terminal processes
-alongside the server I had already started.
+Right off the bat, it is rather evident that this configuration will spawn two
+instances of ~foot~, one for each scratchpad.
 
 #+DOWNLOADED: screenshot @ 2024-06-02 14:15:22
 #+CAPTION: Snapshot of memory consumption (from ~btop~), clients take around 10x less memory
 #+ATTR_HTML: :alt btop process list showing multiple standalone foot instances using roughly ten times more memory than footclient processes.
 [[file:images/Background/2024-06-02_14-15-22_screenshot.png]]
 
-The memory difference is visible in the screenshot. It's a snapshot of
-the processes on this machine. Adding up the resident sizes would also
-count shared pages more than once.
-
+On its own, given that I mostly use relatively high-end machines, this was not
+really a problem, more an aesthetic annoyance.
 *** Applying ~foot~ configurations
-The part I noticed every day was the theme. I would edit
-[[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/foot][foot.ini]] to change the include.
+If the main (~sway~) server is restarted to apply a configuration update it will
+not propagate to the scratchpad unless those are also restarted, and ~sway~
+isn't meant to handle long running processes. Essentially, applying a change of
+theme via ~foot.ini~ ([[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/dot_config/foot][current config here]]):
 #+attr_html: :title foot.ini
 #+begin_src conf
 # include = ~/.config/foot/foot.d/theme-acario-light.ini
 include = ~/.config/foot/foot.d/theme-solarized-dark-normal-brights.ini
 #+end_src
-The two scratchpads still had the old colours. I wanted to be able to
-close the terminal windows and come back to the same shells.
-
+would entail restarting both terminals. This was also rather annoying.
+I wanted the ~tmux~ sessions to survive a change of theme.
 *** ~exec_always~ doesn't restart failed processes
-[[https://man.archlinux.org/man/sway.5.en][Sway runs the command again on a reload]]. That is useful when I
-change Sway's configuration. If the terminal exits in between reloads,
-nothing in that line starts it again.
-
+Nor should it, as the [[https://man.archlinux.org/man/sway.5.en][documentation explicitly mentions]], it is basically like
+~exec~ but it also gets re-executed after a reload. For something like a
+terminal server service, this isn't exactly what is required at all. After all:
+- It is independent of the ~sway~ configuration
+Or it really should be. On the other hand, some of the settings for the
+scratchpads were baked into the configuration. Having to reload the ~sway~
+configuration (and redo the ~tmux~ state) just because aesthetic changes needed
+to be propagated is asinine, and finally annoyed me enough to make the switch to
+a real service manager.
 ** Using ~systemd~ to offload management
-I left placement and keybindings to Sway. I put the processes I wanted
-to start and stop independently in user units under
-~$HOME/.config/systemd/user~.
-
-I ran the following from a separate terminal in the graphical session.
-Restarting the server closes *all* its terminal windows. Save anything
-running outside ~tmux~ first.
+The solution is to abstract the configuration for the main and helper
+scratchpads out of the configuration and also offload management of the process
+lifetime to ~systemd~. User configurations for ~systemd~ live in
+~$HOME/.config/systemd/user~ and require some standard commands for interacting
+with them:
 #+begin_src bash
 # Reload user units, every time files are changed
 systemctl --user daemon-reload
@@ -20978,14 +20994,26 @@ systemctl --user restart foot-server.service
 # Check the status
 systemctl --user status foot-server.service
 #+end_src
-The [[https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html][service manual]] covers the settings below.
-
+There are a few common stanzas which are needed for a minimal service file:
+#+begin_src systemd
+[Unit]
+Description=
+[Service]
+ExecStart=
+Restart=on-failure
+[Install]
+WantedBy=default.target
+#+end_src
+With much more extensive documentation found in the ~man~ pages (or [[https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html][online, here]]).
 *** Terminal Server
-The server and clients have to agree on the socket. In a shell I use
-
+The ordering of the services are also fairly obvious, both the scratchpads (and
+indeed, the sway terminals) need one primary ~foot-server~ instance to be
+running at all times. The easiest approach is to reuse ~XDG_RUNTIME_DIR~ which
+is typically the same as ~/run/user/$(id -u $USER)/~, so the server runs via:
 #+begin_src bash
 /usr/bin/foot --server="$XDG_RUNTIME_DIR/foot-server.sock"
 #+end_src
+Since ~foot -s~ doesn't fork itself, the default ~Type=simple~ will suffice.
 
 In a user unit ~%t~ expands to the runtime directory. I run one server
 per user here. Two simultaneous graphical sessions for the same user
@@ -20996,28 +21024,51 @@ The ~[Install]~ sections assume a desktop that manages
 starting the units. In plain Sway I start them explicitly after importing
 the display. ~PartOf~ ties the stop to the graphical session on desktops
 that manage that [[https://www.freedesktop.org/software/systemd/man/latest/systemd.target.html][target]].
+
+Additionally, we will need to ensure that all the ~footclient~ instances we call
+use the same server socket (as shown in [[Sway Scratchpads and Config][Sway Scratchpads and Config]]).
 *** Scratchpad clients
-~Requires~ pulls in the server and the corresponding ~tmux~ session.
+The clients themselves are equally simple, except that the ~[Unit]~ stanza will
+specify they require ~foot-server.service~ and will be run after
+~foot-server.service~.
+#+begin_src bash
+/usr/bin/footclient --server-socket="$XDG_RUNTIME_DIR/foot-server.sock" --app-id=mS -e tmux -L scratchpads attach -t mS
+#+end_src
 ~After~ orders the starts. With a simple service the process may still
 be opening its socket when a client first tries to connect. ~footclient~
 [[https://man.archlinux.org/man/footclient.1.en][reports a connection failure]] with status 220. The restart delay gives
 it a chance to try again.
 
+The full configurations are reproduced in the next section.
 *** ~tmux~ sessions
 I give the scratchpads their own [[https://man.openbsd.org/tmux.1][tmux server]] with ~-L scratchpads~.
 This matters for ~ExecStop~. Stopping this server ends both scratchpad
 sessions. I leave it running when I restart ~foot~.
 
-The server forks. The two commands creating detached sessions finish
-as soon as the sessions exist, hence ~Type=oneshot~ for those units.[fn:2]
-~RemainAfterExit=yes~ keeps each unit active so I can stop the session
-through ~systemctl~.[fn:3] If I kill a session inside ~tmux~, I have
-to restart its unit as well.
+For this we need to consider some additional options:
+
+#+begin_src systemd
+[Service]
+Type= # simple (default), forking, oneshot
+ExecStop=
+RemainAfterExit=yes
+#+end_src
+
+Some notes on service types:
+- The server will be a ~forking~ service, since ~tmux start-server~ essentially
+  puts itself in the background (add ~set -s exit-empty off~ to =~/.tmux.conf= so
+  the server stays alive before any session attaches or after the last session
+  closes).
+- The clients should be ~oneshot~, since they should complete before other
+  dependent services start[fn:2]
+- We need to set remain after exit since we have a "rollback" for our service
+  (~ExecStop~) and since we modify system state, i.e. we don't want to re-run
+  the service actions without stopping[fn:3]
 *** False starts
-I considered [[https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html][socket activation]]. In practice I nearly always had a
-terminal open. On this machine I saw about 20 to 31 MB for the ~foot~
-server and under 1.5 MB for each client. There wasn't much of an idle
-period in which to save the cost of the server.
+I thought I wanted to use sockets ([[https://www.freedesktop.org/software/systemd/man/latest/systemd.socket.html][online man-page]]), but for a constantly
+running set of terminals there is very little point. On my machine, the ~foot~
+server takes around 20MB-31MB while each client instance is below 1.5MB, so
+having a socket for either the server or the clients made little to no sense.
 ** Complete configurations[fn:1]
 #+DOWNLOADED: screenshot @ 2024-06-02 14:38:48
 #+CAPTION: Final single server many client view (via ~btop~)
@@ -21153,15 +21204,26 @@ ExecStop=/usr/bin/tmux -L scratchpads kill-session -t subFloat
 WantedBy=default.target
 #+end_src
 ** Conclusions
-When I take the laptop outside I can change the include in ~foot.ini~
-and restart the terminal server. I bring the two clients back with
+Perhaps on modern machines, with many gigabytes of RAM, there is no real benefit
+to this approach, however, given that I use a lot of terminals and don't always
+reach for ~tmux~, for me this works out very nicely. It also helps handling
+configuration updates to ~foot~, since all instances use the same server.
+
+Moreover, this setup greatly facilitates changing themes, a feature that is
+particularly useful for those who work in varying lighting conditions, like
+moving between indoor and outdoor environments. For people who consistently work
+in the same environment, this might not be a significant advantage. However, the
+persistent ~tmux~ services are likely to be useful in any case.
+
+After restarting ~foot-server.service~ the clients can be brought back with
 
 #+begin_src bash
 systemctl --user start foot-ms.service foot-subfloat.service
 #+end_src
 
-The bit I like is seeing the same two shells where I left them,
-with a background I can read.
+Nevertheless, the minor annoyances have been quelled, and I had never really
+worked with ~systemd~ services before barring a few backup setups, so this was
+pretty gratifying.
 
 [fn:1] for now, updates will probably appear only on [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi/][my Dotfiles repo]]
 [fn:2] Thomas Stringer has an excellent [[https://trstringer.com/simple-vs-oneshot-systemd-service/][visual explanation of the difference between ~simple~ and ~oneshot~]].
