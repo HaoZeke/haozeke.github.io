@@ -12510,14 +12510,17 @@ I am not a Fortran language lawyer, but I found myself puzzling over the [[https
 
 Essentially, the usage of ~tiny~ is meant to facilitate doing mathematics without worrying about the exact representability of the value; that is:
 #+begin_src fortran
-program main
- implicit none
- integer, parameter :: dp=kind(0.d0)
- real  :: a=1.0000009
- if (abs(a-1)<tiny(1._dp)) then
-  error stop "a-1 is effectively 0"
- end if
-end program
+program small
+  use iso_c_binding, only: dp => c_double
+  implicit none
+  real(dp), parameter :: one = 1._dp, zero = 0._dp
+
+  print '(a,3i6)', 'b, p, emin ', radix(one), digits(one), minexponent(one)
+  print '(a,es25.16e3)', 'tiny        ', tiny(one)
+  print '(a,es25.16e3)', 'next from 0 ', nearest(zero, one)
+  print '(a,es25.16e3)', 'epsilon     ', epsilon(one)
+  print '(a,es25.16e3)', 'gap at 1    ', nearest(one, one) - one
+end program small
 #+end_src
 
 Now by definition, ~tiny~ has the following properties:
@@ -12530,13 +12533,29 @@ Now by definition, ~tiny~ has the following properties:
 
 This is fairly straightforward, once the model set for real $x$ is understood as (from the section mentioned):
 
-$$ x = 0 || x=s×bᵉ×∑_{k=1}ᵖfₖ×b^{-k} $$
+\[
+  x = 0 \quad \text{or} \quad x=s\,b^e \sum_{k=1}^{p} f_k b^{-k}.
+\]
 
 Where $b$ and $p$ are integers exceeding one; each $fₖ$ is a nonnegative integer less than $b$, with $f₁$ nonzero; $s$ is $+1$ or $-1$; and $e$ is an integer that lies between the integer minimum and maxima. An extended model for real kinds relaxes the range of the exponent.
 
+/December 2026./ I had compared a difference around one in default
+precision with ~tiny(1._dp)~. Even with the kinds sorted out, ~tiny~
+tells us very little about the spacing at one. In the example above
+~minexponent(one)~ is $-1021$. Taking $f_1=1$ and all the other
+digits to be zero gives $2^{-1021}/2=2^{-1022}$. With gradual underflow
+we can go down a further 52 powers of two.
+
+#+caption: Results with gfortran 16.2.1 and a binary64 C double.
+| Question | Value |
+|----------+-------|
+| Smallest positive normal number | $2^{-1022}$ |
+| Next number above zero | $2^{-1074}$ |
+| Distance from one to the next larger number | $2^{-52}$ |
+
 So far so good. The ~C~ equivalence is fairly straightforward, that is the ~FLT_MIN~ and ~DBL_MIN~ macros defined in ~<float.h>~. This is in fact what ~gfortran~ generates as well.
 
-For a while though I was thrown by the fact that ~C++~, within ~<limits>~ also has ~std::numeric_limits<T>lowest()~ (described [[https://en.cppreference.com/w/cpp/types/numeric_limits/lowest][here]]), which is smaller than the corresponding ~min()~ calls and has no direct ~C~ equivalent. It is in fact specifically mentioned to not be ~min~ for floating-point types.
+For a while though I was thrown by the fact that ~C++~, within ~<limits>~ also has ~std::numeric_limits<T>::lowest()~ (described [[https://en.cppreference.com/w/cpp/types/numeric_limits/lowest][here]]), which is smaller than the corresponding ~min()~ calls and has no direct ~C~ equivalent. It is in fact specifically mentioned to not be ~min~ for floating-point types.
 
 However, I recognized soon enough from the implementation that there is no real conflict, as it is simply ~-max()~, which says nothing about the representability.
 
@@ -12596,18 +12615,23 @@ I have decided to elide draft MRs for now.
 *** LAPACK Setup
 We start with a setup similar to that of ~minidftatom~ and ~dftatom~.
 #+begin_src bash
-git clone git@github.com:Reference-LAPACK/lapack.git
-cd lapack
-git checkout v3.10.0
+curl -fL https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.10.0.tar.gz \
+  -o lapack-3.10.0.tar.gz
+tar -xzf lapack-3.10.0.tar.gz
+cd lapack-3.10.0
 #+end_src
 Now we can build it with ~gfortran~ as a test.
 #+begin_src bash
-mkdir build && cd build
-ccmake .. # Make sure to turn on testing
-FC=$(which gfortran) cmake .. -DCMAKE_INSTALL_LIBDIR=$(pwd)/tmp -G "Ninja"
-cmake --build .
-ctest
+jobs=2
+FC=gfortran CMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  cmake -S . -B build -G Ninja -DBUILD_TESTING=ON
+cmake --build build -j "$jobs"
+ctest --test-dir build -j "$jobs" --output-on-failure
 #+end_src
+/December 2026./ With CMake 4.4.5 I needed the environment variable above
+for the nested build as well. With ~gfortran~ 16.2.1, Ninja ran 6814
+steps and all 103 tests passed.
+
 This is a rather long process, with ~4097~ files to compile, ~6814~ if ~BLAS~ is required; the dependency tree is bound to be rather esoteric looking; so we won't bother.
 
 Rather than using ~cmake~ for the ~lfortran~ test we will use the ~makefile~ setup.
@@ -12615,15 +12639,11 @@ Rather than using ~cmake~ for the ~lfortran~ test we will use the ~makefile~ set
 cp make.inc.example make.inc # Modify to set paths
 #+end_src
 
-Well the very first issue is that we should remove the ~doxygen~ style comments which are marked by ~*>~. Actually we should go ahead and remove all lines starting with ~*~. The [[https://regex101.com/r/maGoQR/1][regexp for this]] is ~\*.*$~ which simply captures any line starting with ~*~. I use ~sd~ (a [[https://github.com/chmln/sd][grep alternative]]) but any standard tool will work, including ~grep -vE~.
+Well the very first issue is that we should remove the ~doxygen~ style comments which are marked by ~*>~. Actually we should go ahead and remove all lines starting with ~*~. The regexp for this is ~^\*~. Without the ~^~ I also end up removing part of the line containing ~DA*DX(I)~ in ~daxpy.f~.
 #+begin_src bash
-# Standard
-cat blah.f | grep -vE '^\*'
-# Easier
-# cargo install sd
-for file in ./*.f; do
-    sd '\*.*$' '' $file
-done
+mkdir -p build/parse
+grep -v '^\*' BLAS/SRC/daxpy.f > build/parse/daxpy.f
+gfortran -ffixed-form -fsyntax-only build/parse/daxpy.f
 #+end_src
 *** Real Body Visitors
 I spent far too long staring at code which actually errored out for a different reason. The MR logic is solid, but ~Var~ doesn't have a value assigned to it yet, even when it is decorated with ~parameter~ which was totally a silly mistake on my end. ~parameter~, as Ondrej pointed out, effectively acts as though the variable is declared to be a constant. So there is no conceptual problem assigning an ~expr_t* value~ to such a statement.
