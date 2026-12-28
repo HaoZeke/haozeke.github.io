@@ -16295,7 +16295,7 @@ logically equivalent Python class definitions.
 CLOSED: [2023-11-12 Sun 23:36]
 :PROPERTIES:
 :EXPORT_FILE_NAME: types-fortran-python-opaque
-:EXPORT_DESCRIPTION: We keep a Fortran point alive in a Python capsule, update its coordinates from C and bind a method that measures the distance between two points.
+:EXPORT_DESCRIPTION: An exploration of the opaque object and pointer interface approach to wrapping modern Fortran.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -16303,35 +16303,60 @@ CLOSED: [2023-11-12 Sun 23:36]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-How little does C need to know about a Fortran object?
+An exploration of the opaque object and pointer interface approach to unleash
+more modern features than those offered by ~bind(C)~ derived types.
 #+end_quote
-** A point and its address
+** Background
+Since this has been covered a few times before, just some quick pointers[fn:seriously]. The ultimate
+context is to be able to take nice, modern Fortran code with derived types and
+generate equally nice, user friendly, efficient Python wrappers via ~f2py~.
+*** Why?
+Where [[https://rgoswami.me/posts/fortran-oop-python/][the last post]] (and [[https://github.com/numpy/numpy/pull/20770][the test implementation]] in ~f2py~) left off, the type
+shadowing approach for having exactly interoperable ~bind(c)~ derived types (and
+[[https://github.com/numpy/numpy/pull/24555][functions]]) was covered. However, there are several aspects of derived types
+which cannot be covered ("deep" types in the nomenclature of
+@pletzerExposingFortranDerived2008). A brief list:
+- Types with allocatable members
+- Types with other types as members
+- Types which have bound procedures
+- Pointer elements
+- Child types, in an inheritance hierarchy
 
-I could put two doubles in a C structure and be done with it. Why
-would I need a pointer to a pointer[fn:seriously] to get at the
-coordinates of a point?
+Of these, the first three are probably the most common use cases, which need to
+be addressed by any serious attempt to bridge Fortran and Python.
 
-In [[https://rgoswami.me/posts/fortran-oop-python/][the last post]] we gave C its own description of a Fortran type with
-~bind(C)~. See also the experiments with [[https://github.com/numpy/numpy/pull/20770][derived types]] and [[https://github.com/numpy/numpy/pull/24555][functions]]
-in ~f2py~. I could put one such point inside another interoperable type.
-All its components would still have a layout C understands.
+One qualification. We can have a ~bind(C)~ derived type as a component
+of another ~bind(C)~ type. Both need to be interoperable.
+*** Scope
+This post is just going to cover the development of Python examples facilitated
+by the pointer implementation where:
+- A simple derived type, ~point~, is manipulated via pointers
 
-Now give the point a type-bound procedure. That alone rules out
-~bind(C)~ on the type. An allocatable array of coordinates would do it
-as well. For the second case, see the discussion of deep types in
-@pletzerExposingFortranDerived2008.
+We will first demonstrate a Fortran example, followed by its call from ~C~,
+before demonstrating its bridging ~Python-C~ code and finally a user-facing
+~python~ example. The full code may be found in the examples folder and pull
+requests [[https://github.com/HaoZeke/f2py_derived_nep][here]]. Typically the snippets here will have elided error handling to
+drive home the approach over the boilerplate / best practices [fn:egdouble].
+** Approaches to an automated method
+The main idea here is a separation of concerns at three levels:
+- Fortran code handles its own memory / functionality
+  + Wrappers are exposed at two levels:
+    + One layer to provide pointer "handles" to each part of the type.
+    + Another outer layer connecting to ~bind(c)~ procedures.
+- ~C~ bindings call the ~bind(c)~ procedures and pass handles (opaque pointers)
+  as ~void*~.
+- At the ~python~ level, these are stored in ~PyCapsule~ instances, and exposed
+  to the user as a standard Python class.
 
-I'd like ~p.x~ to work in Python in all three cases. We'll let Fortran
-allocate the point and give C the address. A [[https://docs.python.org/3/c-api/capsule.html][capsule]] in the Python object
-holds that address. We can then change the definition of ~Point~ without
-teaching the C extension how to find ~x~ in memory.
-
-I've put the examples in [[https://github.com/HaoZeke/f2py_derived_nep][f2py_derived_nep]]. Here we write the wrappers by
-hand to see what we'd have to generate.
-
+The ~bind(c)~ procedures are meant to separate the implementation from the
+~C~-interface in a manner which can be automated (eventually) by ~f2py~.
+Similarly, the ~Python-C~ code is eventually to be generated as well.
 ** ~point~ with pointers
+We will start with the prototypical class in applications, a ~point~, with 2
+dimensions.
 *** Fortran baseline
-We use ~c_double~ from ~iso_c_binding~ for the two coordinates[fn:egdouble].
+The ~type~ we want is very minimal. I've used ~c_double~ from ~iso_c_binding~
+for both coordinates.
 #+begin_src fortran
 type :: Point
    real(c_double) :: x
@@ -16339,7 +16364,7 @@ type :: Point
 end type Point
 #+end_src
 
-Fortran allocates the point. A first pass at the constructor might read
+However, since we need to use this via pointers, we need a more involved set of helpers for this:
 
 #+begin_src fortran
    subroutine create_point(x, y, p)
@@ -16351,13 +16376,14 @@ Fortran allocates the point. A first pass at the constructor might read
    end subroutine create_point
 #+end_src
 
+There isn't much to say about these, and they are rather mechanically derived.
 What survives the call is the target of ~p~. Calling ~destroy_point~
 will deallocate that target. We also need a way to tell the caller when
 the allocation fails.
 
 **** Building and testing
-Here's the module. I make ~alloc_stat~ a required argument in this
-version since I use it in ~allocate~ and both callers check it.
+For the toy point we have the following module. I make ~alloc_stat~ a required
+argument here since I use it in ~allocate~ and both callers check it.
 
 #+name: point-source
 #+attr_html: :title point.f90
@@ -16466,7 +16492,7 @@ program test_point_module
 end program test_point_module
 #+end_src
 
-I use Meson for the extension. To try just the Fortran part I can use
+Personally I use ~meson~ for everything, but this is trivially compiled anyway:
 
 #+begin_src bash
 ❯ gfortran point.f90 ftest.f90
@@ -16478,7 +16504,7 @@ I use Meson for the extension. To try just the Fortran part I can use
  Point destroyed successfully.
 #+end_src
 
-The first target in ~meson.build~ does the same thing.
+Just to build on for when it gets less trivial, the ~meson~ equivalent is:
 #+name: point-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -16493,7 +16519,7 @@ executable('ftest',
            'point.f90')
 #+end_src
 
-From the directory containing these files I run
+Which can be used with:
 #+begin_src bash
 meson setup bbdir
 meson compile -C bbdir
@@ -16505,11 +16531,10 @@ meson compile -C bbdir
  Point destroyed successfully.
 #+end_src
 
-*** Calling Fortran from C
-
-The first call from C will be ~void *point = c_new_point(3.0, 4.0)~.
-The two arguments arrive by value. Fortran returns the address of the
-point, or ~c_null_ptr~ if the allocation failed.
+*** ~C~-Wrappers
+Let's focus a bit on what we need to do. Creation and destruction are fairly
+straightforward since we just need to return a ~c_ptr~ and interface it to
+our existing functions.
 #+begin_src fortran
    function c_new_point(x, y) result(cnewpt) bind(c)
       real(c_double), value :: x, y
@@ -16526,15 +16551,16 @@ point, or ~c_null_ptr~ if the allocation failed.
    end function c_new_point
 #+end_src
 
-~c_loc(p)~ gives us the address of the target. We can pass it back to
-~c_f_pointer~ to associate another Fortran pointer with the same point.
-The local variable ~p~ goes out of scope at the end of ~c_new_point~.
-The point it refers to is still there.
+Note the use of the ~c_loc~ intrinsic which is used to get a pointer compatible
+with ~C~ as required by the return type too. For bindings, it is never a good
+idea to neglect error handling, so we do guard for allocation failures, using
+~c_null_ptr~ from ~iso_c_binding~. The ~value~ attribute is important
+enough (and a recurring theme) so it is relegated to the box.
 
 #+attr_html: :class warning-alert
 #+begin_alert
 #+begin_alert-heading
-*Where does the second star come from?*
+*Warning*
 #+end_alert-heading
 In a ~bind(C)~ procedure ~type(c_ptr), value~ corresponds to ~void *~.
 Leave off ~value~ and the caller passes the address of the pointer,
@@ -16543,11 +16569,14 @@ caller's ~point~ to null. It has no way of clearing any other copies
 of that address.
 #+end_alert
 
+Similar considerations apply to the rest of the bindings, the full source of which is reproduced at the end of this section.
+
 I used ~void **~ for the getters and setters as well. They could just as
 well have taken the pointer by value had I declared the dummy argument
 that way. We'll do precisely that for the distance between two points.
 
-Here is ~point.h~, which we will include in the extension.
+Put these declarations in ~point.h~ as well. The Python extension will
+need them.
 
 #+name: point-header
 #+attr_html: :title point.h
@@ -16567,6 +16596,7 @@ extern void c_set_y(void **p, double y);
 :CUSTOM_ID: building-the-c-wrappers
 :END:
 The calls to ~c_f_pointer~ below all assume we have a live point.
+The additional wrapper file is:
 #+name: point-wrapper
 #+attr_html: :title cwrappers.f90
 #+begin_src fortran
@@ -16648,7 +16678,7 @@ contains
 
 end module c_wrappers
 #+end_src
-The C driver is worth looking at for the ampersands alone.
+With the corresponding ~C~ file to test:
 #+name: point-c
 #+attr_html: :title testc.c
 #+begin_src C
@@ -16683,7 +16713,7 @@ int main() {
 }
 #+end_src
 
-I add a second executable to ~meson.build~.
+Which can be compiled and run with the following addition to the existing ~meson.build~:
 #+name: point-meson-c
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -16693,17 +16723,23 @@ executable('ctestf',
            'cwrappers.f90')
 #+end_src
 
-Running it gives me
+With:
 #+begin_src bash
 meson compile -C bbdir
 ./bbdir/ctestf
 Point coordinates: x = 3.000000, y = 4.000000
 Point coordinates after set: x = 5.000000, y = 6.000000
 #+end_src
-*** Python and the lifetime of the point
-We need one more owner. Each Python ~Point~ holds a reference to a
-~PyCapsule~. As far as Python is concerned the data for the point fits
-in a single field.
+*** Python-C Interface
+The key take-away here is to use a [[https://docs.python.org/3/c-api/capsule.html][PyCapsule]] object which:
+#+begin_quote
+represents an opaque value, useful for C extension modules who need to pass an opaque value (as a void* pointer) through Python code to other C code.
+#+end_quote
+In our case the opaque value needs to travel a bit further along and go through
+to Fortran and back, but the principle (and implementation) is the same. The ~C~
+function calls will be the same, the only difference being the structure used,
+unlike in "shadowing" approaches, the ~struct~ will have neither ~C~ interop nor
+~Fortran~ information. So we start with:
 
 #+begin_src C
 /* Point object definition */
@@ -16713,10 +16749,9 @@ typedef struct {
 } PyPointObject;
 #+end_src
 
-When the capsule loses its last reference, its destructor calls
-~c_delete_point~. The name passed to ~PyCapsule_GetPointer~ has to match
-the one we supplied at creation, right down to the leading underscore
-in ~_Point~.
+This is simplicity itself. Naturally we need to actually grab the right object
+from the capsule before use. Additionally, there are a few nuances, e.g. before
+defining creation we need to define cleanup:
 #+begin_src C
 void point_capsule_destructor(PyObject *capsule) {
   void *point = PyCapsule_GetPointer(capsule, "point._Point");
@@ -16726,9 +16761,8 @@ void point_capsule_destructor(PyObject *capsule) {
 }
 #+end_src
 
-There is a short interval between ~c_new_point~ and ~PyCapsule_New~
-when we own the allocation ourselves. If the second call fails, we
-still have to delete the point.
+Creation is simply via ~PyCapsule_New~ once appropriate steps (unpacking, error
+handling) are taken.
 
 #+begin_src C
 static PyObject *PyPoint_new(PyTypeObject *type, PyObject *args,
@@ -16761,11 +16795,14 @@ static PyObject *PyPoint_new(PyTypeObject *type, PyObject *args,
 The two paths through ~Py_DECREF(self)~ are worth tracing. Neither
 leaves a live capsule on the object. That's why the deallocator below
 uses ~Py_XDECREF~.
+
+Since the rest of this is standard, including ~PyFloat_FromDouble~ and the rest
+of the C-Python API, we will move onto the building and testing phase.
 **** Building and testing
 :PROPERTIES:
 :CUSTOM_ID: building-the-python-extension
 :END:
-Putting the property accessors and module definition together, I get
+The full file, including boilerplate defining the module (detailed in earlier posts) is:
 #+name: point-extension
 #+attr_html: :title pointcapsule.c
 #+begin_src C
@@ -16923,7 +16960,7 @@ PyMODINIT_FUNC PyInit_point(void) {
 }
 #+end_src
 
-Finally, we add the extension to ~meson.build~[fn:yaymeson].
+Which needs some additions to the ~meson.build~ [fn:yaymeson]
 #+name: point-meson-python
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -16942,7 +16979,7 @@ py3.extension_module('point',
            install : true)
 #+end_src
 
-I start with two distinct points that have the same coordinates.
+With a simple ~pytest~ in ~tests/test_simple.py~:
 #+name: point-test
 #+attr_html: :title tests/test_simple.py
 #+begin_src python
@@ -16960,7 +16997,7 @@ def test_point():
     assert (q.x, q.y) == (1, 2)
 #+end_src
 
-We need the Python installation that Meson found. In that environment I run
+Can be compiled and run with:
 #+begin_src bash
 meson compile -C bbdir
 PYTHONPATH="$PWD/bbdir" python3 -m pytest tests/test_simple.py
@@ -16978,14 +17015,14 @@ either coordinate in Python.
       procedure, pass(self) :: euclidean_distance
    end type Point
 #+end_src
-Place the implementation after the module's ~contains~ statement.
+Followed by adding a "handle" for it:
 #+begin_src fortran
    real(c_double) function euclidean_distance(self, other) result(distance)
       class(Point), intent(in) :: self, other
       distance = sqrt((self%x - other%x)**2 + (self%y - other%y)**2)
    end function euclidean_distance
 #+end_src
-We can add the following function to ~c_wrappers~.
+Along with a wrapper:
 #+begin_src fortran
    function c_euclidean_distance(this_cptr, other_cptr) bind(c) result(y)
       type(c_ptr), value :: this_cptr, other_cptr
@@ -17080,12 +17117,9 @@ For noncontiguous arrays[fn:whydiscont] there is also the descriptor
 interface in ~ISO_Fortran_binding.h~ @reidNewFeaturesFortran2018
 @metcalfModernFortranExplained2018.
 
-For a function that takes numbers and arrays, I'd start with
-[[https://github.com/HaoZeke/GaussJacobiQuad#f2py-generated-interface][the much shorter interface]] we get from ~f2py~. Meson support went
-into NumPy 1.26 ([[https://github.com/numpy/numpy/pull/24532][gh-24532]]). What I wanted here was to call a procedure
-on the particular point I created three calls ago. Try changing ~p.x~
-before asking for the distance. We never had to copy ~p~ back into
-Fortran. It was there all along.
+All that being said, with ~meson~ support in ~f2py~ from ~1.26~ ([[https://github.com/numpy/numpy/pull/24532][npgh-24532]]),
+basic types based modern Fortran [[https://github.com/HaoZeke/GaussJacobiQuad#f2py-generated-interface][can already be used]], so the future remains
+bright.
 
 ** Reading list
 The three interoperability references cited in this post (Pletzer et al. 2008 on
@@ -17095,7 +17129,7 @@ Metcalf, Reid & Cohen 2018) are collected in
 
 [fn:yaymeson] It is at this point (linking, handling dependencies) that ~meson~ pays off over hand compilation
 [fn:egdouble] The number in ~real(8)~ is a compiler-dependent kind value. See the [[https://fortran-lang.discourse.group/t/best-way-to-declare-a-double-precision-in-fortran/69/21?u=rgoswami][discussion of the alternatives]].
-[fn:seriously] The second level of indirection matters when we delete the point.
+[fn:seriously] Pun intended
 [fn:saywhat] This Fortran-Lang [[https://fortran-lang.discourse.group/t/allocate-interoperability-and-c-descriptors/5088/9?u=rgoswami][discourse thread]] includes examples from Ivan Pribec demonstrating this
 [fn:whydiscont] A popular NumPy usage pattern, and a visible bottleneck in interactive workflows
 * DONE Revisiting Wayland for ArchLinux :@notes:ramblings:workflow:setup:archlinux:sway:wayland:
@@ -19934,28 +19968,186 @@ scope.
 CLOSED: [2023-11-10 Fri 18:50]
 :PROPERTIES:
 :EXPORT_FILE_NAME: writing-r-packages
-:EXPORT_DESCRIPTION: Register a C++ function with cpp11, export an R wrapper with roxygen2 and check the difference on a small matrix.
+:EXPORT_DESCRIPTION: Some thoughts on melding R with lower level languages and package management
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
-I could call the C++ routine from inside the package. Why couldn't I call it after loading the package?
+Some thoughts on melding ~R~ with lower level languages and package management
 #+end_quote
 ** Background
-I like plotting with ~ggplot2~. Most of the time I'd rather get the data
-into R than work out how to make the same plot elsewhere. In
-[[https://github.com/HaoZeke/cuh2vizR][cuh2vizR]] that meant writing bindings to
-[[https://github.com/HaoZeke/readCon][readCon]] and [[https://github.com/OmniPotentRPC/rgpot][potlib]].
+I like plotting with ~ggplot2~. It makes more sense to me than the other
+plotting systems. These notes arose while binding [[https://github.com/HaoZeke/readCon][readCon]] and [[https://github.com/TheochemUI/potlib][potlib]] for
+[[https://github.com/HaoZeke/cuh2vizR][cuh2vizR]]. However, for best practices, my [[https://github.com/ropensci/fastMatMR][fastMatMR]] project should be consulted.
+** Idiosyncrasies
+- I find it odd that ~R~ packages commit so much generated code
+  + Can be simplified with a CI bot
 
-The bit I kept getting wrong was which name belonged where. We can
-dispense with both libraries for the example. Suppose we want the trace of
-a square matrix. In R I'd write ~sum(diag(x))~. That gives us something to
-check the binding against, too.
+An update (December 2026). The configuration files below are from my
+first release. I would keep the generated bindings in the package. I've
+added a small example under ~Using cpp11~ to illustrate why.
 
-** The package
-I used ~pixi~ for the compilers and R. In the R session at the root of a
-new package called ~tracepkg~, with ~usethis~, ~cpp11~, ~devtools~ and
-their development dependencies installed, run
+** Repo setup
+~pixi~ with ~renv~ turns out to be surprisingly reliable. I normally begin with:
+#+begin_src bash
+echo ".pixi/" >> .gitignore
+gibo dump R C++ | cat >> .gitignore
+pixi init
+pixi add radian r-renv compilers
+git add .gitignore pixi.toml pixi.lock
+git commit -m "PRJ: Let there be light"
+#+end_src
+The rest of the preliminaries can take place within the context of ~renv~ and
+~pixi shell~. I tend to leave ~LICENSE~ and other templates to ~usethis~.
+*** ~renv~ package development
+This is fairly straightforward, but takes a while to run, from the ~radian~
+terminal (after ~pixi shell~).
+
+#+begin_src R
+renv::init()
+install.packages(c("devtools")) # can take a while
+usethis::create_package(".") # from $GITROOT
+#+end_src
+Now we can start with the rest of the templates.
+#+begin_src R
+usethis::use_mit_license()
+usethis::use_readme_rmd()
+#+end_src
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+CRAN doesn't like fixed dependencies, see [[https://github.com/ropensci-review-tools/pkgcheck/issues/149][the discussion here]], and often for
+developing packages one might not need ~renv~ though it still makes sense if one
+has multiple development machines. This turned out to be something I regretted,
+though ~pixi~ is still useful.
+#+end_alert
+** Stylistic decisions
+Always a good idea to lint and style from the get-go, so:
+#+begin_src R
+install.packages(c("lintr", "styler"))
+#+end_src
+Also remember to add ~.pixi/~ to ~.Rbuildignore~ otherwise local checks will
+parse the entire contents of the rather substantial folder.
+
+I do keep ~.pixi/~ out of the source tarball. The entry in ~.Rbuildignore~
+is a regular expression.
+
+#+attr_html: :title .Rbuildignore
+#+begin_src text
+^\.pixi$
+#+end_src
+
+*** Pre-commit hooks
+For my packages, I tend to use a ~pre-commit-hook~ configured with ~.pre-commit-config.yaml~:
+#+attr_html: :title .pre-commit-config.yaml
+#+begin_src yaml
+repos:
+- repo: https://github.com/pre-commit/pre-commit-hooks
+  rev: v5.0.0
+  hooks:
+  - id: trailing-whitespace
+    exclude: ^(.lintr)
+  - id: end-of-file-fixer
+  - id: check-yaml
+  - id: check-added-large-files
+- repo: https://github.com/pre-commit/mirrors-clang-format
+  rev: v19.1.7
+  hooks:
+  - id: clang-format
+#+end_src
+
+Which can be used via:
+#+begin_src bash
+# Check
+pipx run pre-commit run -a
+# Install
+pipx run pre-commit install
+#+end_src
+
+Also worth noting is the CI configuration for the same especially useful for
+contributors, ~.github/workflows/pre-commit.yml~:
+#+attr_html: :title .github/workflows/pre-commit.yml
+#+begin_src yaml
+name: pre-commit
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: pre-commit/action@v3.0.1
+#+end_src
+However, sometimes ~pre-commit~ for ~R~ can be flaky. In such situations consider:
+#+begin_src bash
+find . \( -path "./.pixi" -o -path "./renv" \) -prune -o -type f -name "*.R" -exec Rscript -e 'library(styler); style_file("{}")' \;
+Rscript -e 'library(lintr); lintr::lint_package(".")'
+#+end_src
+In any case, always remember to run ~renv::snapshot()~ after an
+~install.packages~ call.
+*** ROpenSci package check
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+This is *really* slow locally, but required in the ~renv~ workflow. Still annoying to run locally!
+#+end_alert
+We need to install this with a non-CRAN [[https://docs.ropensci.org/pkgcheck/][source]]:
+#+begin_src R
+options (repos = c (
+        ropenscireviewtools = "https://ropensci-review-tools.r-universe.dev",
+        CRAN = "https://cloud.r-project.org"
+    ))
+install.packages("pkgcheck")
+#+end_src
+When it's finally done, add the CI configuration.
+#+begin_src yaml
+name: ROpenSci pkg-check
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+jobs:
+  pkgcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: "recursive"
+          fetch-depth: 0
+      - name: pkgcheck
+        uses: ropensci-review-tools/pkgcheck-action@v1.0.0
+#+end_src
+** Using ~cpp11~
+Even after ~usethis::use_package("cpp11")~ one must link to it explicitly in the ~DESCRIPTION~:
+#+attr_html: :title DESCRIPTION
+#+begin_src diff
+ SystemRequirements: C++17
+ Encoding: UTF-8
+ Roxygen: list(markdown = TRUE)
+ RoxygenNote: 7.2.3
++LinkingTo:
++    cpp11
+ Imports:
+     cpp11
+#+end_src
+
+One of the other things which tripped me up is that the functions are not
+automatically exported.
+
+*** Registration and export (December 2026)
+For example, in a new package ~tracepkg~ with ~usethis~, ~cpp11~ and ~devtools~ installed,
 
 #+begin_src R
 usethis::use_package_doc()
@@ -19968,7 +20160,6 @@ Check the ~LinkingTo~ field of ~DESCRIPTION~. The compiler finds the
 headers via ~LinkingTo: cpp11~. An entry under ~Imports~ on its own won't
 do that.
 
-** The two names
 R stores a matrix column by column. Counting from zero, the element in
 row ~i~ and column ~j~ of an ~n~ by ~n~ matrix is at ~i + j*n~. On the
 diagonal that's ~i*(n+1)~. For a three by three matrix we read offsets
@@ -20021,10 +20212,7 @@ I check the resulting ~NAMESPACE~ for ~export(trace_sum)~ and
 ~useDynLib(tracepkg, .registration = TRUE)~. There's no reason to export
 ~diagonal_cpp~.
 
-** Trying it from outside
-After changing a C++ signature I regenerate the bindings before loading
-the package.
-
+Finally, in most cases I found ~devtools::load_all()~ to be a bit insufficient, had to use the more complete:
 #+begin_src R
 cpp11::cpp_register()
 devtools::document()
@@ -20053,42 +20241,78 @@ bad <- try(tracepkg::trace_sum(matrix(1:6, nrow = 2)), silent = TRUE)
 stopifnot(inherits(bad, "try-error"))
 #+end_src
 
-** Keeping the package installable
-My first inclination was to put the generated files in ~.gitignore~. Try
-installing from a checkout without ~src/cpp11.cpp~ and ~R/cpp11.R~ and
-the problem with that idea is apparent. I keep the bindings, ~NAMESPACE~
-and the ~man/~ pages with the sources. The check I want in CI is whether
-regenerating them leaves the checkout clean.
-
-I do keep ~.pixi/~ out of the source tarball. The entry in ~.Rbuildignore~
-is a regular expression.
-
-#+attr_html: :title .Rbuildignore
-#+begin_src text
-^\.pixi$
+I never understood why the ~R~ community commits so many generated files, personally I like to prepend my ~gitignore~ with:
+#+attr_html: :title .gitignore
+#+begin_src gitignore
+## Generated files
+R/cpp11.R
+src/cpp11.cpp
+man/
 #+end_src
 
-~renv~ helped me keep the development library in step across machines.
-The package declares what it needs in ~DESCRIPTION~. Its users don't
-have to reproduce my development library. For formatting and linting,
-both tools already know how to walk an R package.
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+Sadly the entire ~R~ ecosystem of checks will fail with this, so a first approximation committing everything might make some sense..
+#+end_alert
 
+
+In fact, without ~R/cpp11.R~ we no longer have ~diagonal_cpp~. The
+~.gitignore~ above is a record of what I tried. I would commit both
+generated files and check that regenerating them leaves the tree clean.
+
+Later, a bot or CI action can be used to populate a "full" branch of the
+repository without muddying my nice ~git~ history. In fact, some of these are
+actually already part of the set of [[https://github.com/r-lib/actions/tree/v2/examples][Github Actions]] supported by ~usethis::~. I
+ended up with:
 #+begin_src R
-styler::style_pkg(".")
-lintr::lint_package(".")
+usethis::use_github_action() ## Basic, smoke test
+usethis::use_github_action("check-standard") ## Overwrite older
 #+end_src
 
-For the [[https://docs.ropensci.org/pkgcheck/][rOpenSci checks]] I also needed the TeX packages for the manual.
-With a long benchmark I prefer to [[https://ropensci.org/blog/2019/12/08/precompute-vignettes/][precompute the vignette]] and keep
-the code that produced the figure alongside it.
+I was also initially thrown by the requirement of including copies of source
+code. I suspect this might be bypassed by using ~meson~ as I have in ~cuh2vizR~,
+unless CRAN packages are built without internet access. It would make it much
+easier to handle updates if ~meson~ were to handle setting up the dependencies,
+however, it isn't exactly part of ~R-tools~[fn:yetatleast].
+** Appeasing ~pkgcheck~
+Some thoughts:
+- No ~renv~ in ~.Rprofile~
+- Use ~codemetar~ to get a ~codemeta.json~
+- Add a ~CONTRIBUTING.md~ (via ~usethis::use_tidy_contributing()~)
+  + Not strictly necessary, but I also go with a ~CODE_OF_CONDUCT.md~ (via ~usethis::use_code_of_conduct()~)
 
-** Back to matrices
-The package I took through rOpenSci review was
-[[https://docs.ropensci.org/fastMatMR/][fastMatMR]], for reading and writing Matrix Market files. In that case
-there's a rather better reason to call C++ than there is for the three
-additions above. The part I like about the R interface is the same.
-I supply a file or a matrix. The binding takes care of the arguments I
-already supplied by doing so.
+Personally I needed some ~tex~ updates:
+#+begin_src bash
+tlmgr install collection-latexrecommended
+tlmgr install collection-fontsrecommended
+#+end_src
+
+Always best to include a ~.covrignore~ but when in a pinch, this will work:
+#+begin_src R
+covr::package_coverage(line_exclusions = file.path(".pixi", list.files(path = ".pixi", recursive = TRUE)))
+#+end_src
+
+Also useful was:
+#+begin_src R
+usethis::use_build_ignore(c("newsfragments/", "pixi.*", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", ".covrignore"))
+#+end_src
+
+It is also important, for benchmarking and other long running vignettes, to have
+them cached or precomputed, as detailed in [[https://www.kloppenborg.ca/2021/06/long-running-vignettes/][this blog post]] which in turn
+references an [[https://ropensci.org/blog/2019/12/08/precompute-vignettes/][older ROpenSci post]]. Vignette images are a whole other beast,
+nicely [[https://www.jumpingrivers.com/blog/knitr-rmarkdown-image-size/][covered here]].
+
+** Conclusions
+These were my rough notes while developing guidelines during the first release
+of [[https://github.com/ropensci/fastMatMR][fastMatMR]]. There were additional changes to my packages, mostly in terms of
+making them more in keeping with the ~R~ community expectations and best
+practices. I went through the ~ROpenSci~ process and eventually also released to
+~CRAN~, but will cover that in a follow-up.
+
+[fn:yetatleast] Yet.
 * TODO Revisiting ~R~ package development :@notes:r:cpp:bindings:packaging:
 :PROPERTIES:
 :EXPORT_FILE_NAME: revisit-r-pkgdev
