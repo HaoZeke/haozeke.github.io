@@ -36,6 +36,18 @@ CLOSED: [2026-01-01 Thu 00:00]
 """
 
 
+class PostFootnotes(unittest.TestCase):
+    def test_named_references_stay_in_the_paragraph(self):
+        # Org reads a named footnote in column one as a definition. A
+        # line break before a reference can swallow the following text.
+        for source in (SCRIPTS.parent / "content-org").glob("*.org"):
+            with self.subTest(source=source.name):
+                self.assertNotRegex(
+                    source.read_text(encoding="utf-8"),
+                    r"(?m)^\[fn:[\w-]+\][.,;:!?)]",
+                )
+
+
 class OrgLinks(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
