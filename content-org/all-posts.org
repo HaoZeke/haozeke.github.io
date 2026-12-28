@@ -23529,7 +23529,7 @@ in [[https://ookcite.turtletech.us/shared/R27l38fDpUKv][this shared bibliography
 CLOSED: [2026-03-23 Mon 01:31]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-allocatable-members
-:EXPORT_DESCRIPTION: Assigning a NumPy array to d.values allocates storage in Fortran. What happens to the Python array when we free that storage or change the shape?
+:EXPORT_DESCRIPTION: I would quite like to get my array back in the same order in which I handed it to Fortran.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -23543,24 +23543,27 @@ handed it to Fortran.
 
 ** Background
 
-When [[Types from Fortran to Python via Opaque Pointers][wrapping a point]], I knew I had two coordinates.
-How much space should I set aside for a trajectory if I only find out
-how many frames I have as I read them in?
+I had rather conveniently left out the allocatable components when
+[[Types from Fortran to Python via Opaque Pointers][wrapping a point]]. A point with two coordinates fits quite nicely in
+an example. A trajectory with a variable number of frames is a tad more
+useful to me.
 
 For the ~f2py~ bits I am using my NumPy fork (the
 [[https://github.com/HaoZeke/numpy/tree/post/f2py-allocatable-members-202612][post/f2py-allocatable-members-202612]] tag).
 
-Fortran 2003 gave us allocatable components (F2018 7.5.4.1 and
-7.5.4.2)[fn:f18part6]. I can put the coordinates of a trajectory in a
-two-dimensional array, much as I would the connectivity of a finite element
-mesh. Now the number of frames may be the least of my worries. Giving Python
-the right number of rows and columns still leaves ample opportunity to get
-the coordinates of the wrong atom.
+Allocatable components have been part of Fortran since 2003 (F2018
+7.5.4.1 and 7.5.4.2)[fn:f18part6], and they are everywhere in scientific code. A molecular
+dynamics trajectory stores positions as an allocatable 2D array. A finite
+element mesh stores connectivity the same way.
+
+The question is how to get these arrays into and out of Python without
+scrambling the data. As with the opaque pointer post, we will build each layer
+by hand first, then show how ~f2py~ automates the whole thing.
 
 ** The Fortran type
 
-For the moment I can dispense with one of the subscripts. ~DataVec~ has
-an integer tag and an array of reals.
+Let's start with something small. ~DataVec~ holds a tag and a dynamically-sized
+array:
 
 #+name: data-source
 #+attr_html: :title datavec_mod.f90
@@ -23577,15 +23580,16 @@ module datavec_mod
 end module datavec_mod
 #+end_src
 
-What should ~d.values~ give me before I have allocated ~values~? I have
-settled on ~None~. Assigning a NumPy array to the property should take
-care of the allocation in Fortran.
+Nothing fancy yet. The ~allocatable~ attribute means the array does not exist
+until someone allocates it, and the size can change at runtime. From Python we
+want ~None~ when unallocated, a NumPy array when allocated, and assignment to
+resize.
 
 ** Manual Fortran wrappers
 
-For a ~point~ it sufficed to ask for ~x~. For ~values~ I would like to
-ask whether it is allocated, how many entries it has and where they are.
-The fourth routine sets the values.
+Following the same pattern as the ~point~ wrappers from the opaque pointer post,
+we need ~bind(c)~ accessor functions for the allocatable member. Four operations,
+each mechanically derived from the type definition:
 
 #+begin_export html
 <details>
@@ -23675,12 +23679,14 @@ end module datavec_wrappers
 </details>
 #+end_export
 
-As with ~point~, ~c_f_pointer~ gives me back a Fortran pointer to the
-object. Before taking ~c_loc(obj%values)~ I have to check both ~allocated~
-and ~size~[fn:f2008loc]. Allocating an array of size zero is quite legal.
+There isn't much to say about these. They are mechanically derived from the
+type, same as the ~point~ wrappers. The pattern repeats for every member: take a
+~c_ptr~, call ~c_f_pointer~ to get a typed Fortran pointer, do the operation, return
+a C-friendly result. The one thing that is new compared to scalar members is
+~c_loc(obj%values)~. It is worth checking both ~allocated~ and ~size~ here[fn:f2008loc].
 
-It feels a little odd to test a C interface from Fortran, but I have
-everything I need for the test at hand.
+We can test these from a Fortran driver to make sure the wrappers work before we
+touch C:
 
 #+name: data-fortran
 #+attr_html: :title test_wrappers.f90
@@ -23716,6 +23722,8 @@ $ ./test_wrappers
  Destroyed.
 #+end_src
 
+So far so good. The wrappers compile and the allocatable member starts
+unallocated.
 
 *** Testing from C
 
@@ -23811,17 +23819,24 @@ Destroyed.
 </details>
 #+end_export
 
-The second call to the setter replaces the three numbers with ~10.0~
-and ~20.0~. I would be decidedly wary of hanging on to the address I got
-from the first call to ~datavec_values_data~. Fortran is free to reuse that
-storage.
+The full allocatable lifecycle works from C: create, set, read back, resize,
+deallocate, destroy. The Fortran side manages all the memory; the C side just
+passes pointers and sizes.
+The address returned by ~datavec_values_data~ is valid only until the
+array is deallocated or reallocated.
 
 ** The C/Python layer
 
-For ~get_x~ I could return a ~double~ and be done with it. Here I make
-a copy of the numbers while the address is still good. The NumPy array
-then has a lifetime of its own. I have also lumped the zero length case
-in with the unallocated one in this getter.
+Now we need to bridge this into Python. This is where allocatables differ from
+scalars. For a scalar ~get_x~ we just returned a ~double~. For an allocatable array
+we need to:
+
+1. Check allocation status
+2. Query the size
+3. Get the raw data pointer
+4. Build a NumPy array from it
+
+Here is the C getter for ~values~:
 
 #+begin_src c
 #include <Python.h>
@@ -23872,8 +23887,8 @@ PyDataVec_get_values(PyObject *selfobj, void *closure)
 }
 #+end_src
 
-For assignment I pass the address and size of the NumPy array to
-~datavec_values_set~.
+The setter is the reverse: extract the NumPy array's data pointer and size, pass
+them to the Fortran setter:
 
 #+begin_src c
 static int
@@ -23939,17 +23954,19 @@ d.values = None   # deallocates the Fortran array
 print(d.values)   # None
 #+end_src
 
-I haven't specified a size anywhere in the Python code. It goes from
-three to four on the second assignment and ~d.values = None~ deallocates
-the array in Fortran.
+Assigning ~None~ deallocates. Assigning an array of a different size reallocates.
+The user never sees ~c_ptr~ or ~c_f_pointer~.
 
 ** f2py automation
 
-Given ~datavec_mod.f90~ alone, my version of ~f2py~ writes the Fortran wrappers,
-the C accessors and the code for the capsule.
-We can use the same machinery for arrays of higher rank.
-Looking for ~f2py_get_<type>_<member>_<accessor>~ in the generated Fortran
-turns up the following routines for ~DataVec~, along with the setter.
+Everything above (the Fortran wrappers, the C getter/setter, the PyCapsule
+boilerplate) is what ~f2py~ generates automatically from the original
+~datavec_mod.f90~. No manual C code, no ~datavec_wrappers~ module. The generated
+output matches the pattern shown above, with one extra refinement: it also
+generates ~_ndim~ and ~_shape~ accessors for N-D generalization.
+
+The generated Fortran wrapper names follow the convention
+~f2py_get_<type>_<member>_<accessor>~. For our ~DataVec~, that is:
 
 - ~f2py_get_datavec_values_allocated~
 - ~f2py_get_datavec_values_ndim~
@@ -23957,18 +23974,21 @@ turns up the following routines for ~DataVec~, along with the setter.
 - ~f2py_get_datavec_values_data~
 - ~f2py_set_datavec_values~
 
-Add ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~
-and ~f2py_set_datavec_tag~ and we are up to nine ~bind(c)~ procedures for
-one little type. To get the extension used above I ran
+Plus ~f2py_create_datavec~, ~f2py_destroy_datavec~, ~f2py_get_datavec_tag~, and
+~f2py_set_datavec_tag~, for a total of nine generated Fortran ~bind(c)~
+functions from one type with one allocatable member. One command:
 
 #+begin_src sh
 python -m numpy.f2py -c datavec_mod.f90 -m datavec --backend meson
 #+end_src
 
+And the Python usage is identical to what we showed with the manual wrappers
+above.
 
 ** 2D and higher-rank allocatables
 
-With one subscript we can hardly get the order of the subscripts wrong.
+The 1D case generalizes to arbitrary rank. The interesting part is the memory
+layout.
 
 *** The column-major problem
 
@@ -23976,12 +23996,9 @@ Fortran stores multi-dimensional arrays in column-major order (F2018 9.5.3.2).
 The leftmost subscript varies fastest. A $3 \times 4$ array in memory reads
 ~(1,1), (2,1), (3,1), (1,2), (2,2), ...~ with columns contiguous.
 
-NumPy defaults to row-major order. I spent longer than I would like to
-admit tracking down what looked like a transpose[fn:rowcol]. It helps to
-use a rectangular array. Fill a 2 by 3 array by rows with the numbers from
-1 to 6. In Fortran the first three numbers in memory are ~1, 4, 2~.
-A ~memcpy~ into a C-order array of the same shape gives me precisely
-those three numbers in the first row. Both shapes are still ~(2, 3)~.
+NumPy defaults to row-major. If we ~memcpy~ the raw Fortran data into a
+row-major NumPy array, the shape and the data layout disagree. A square array makes this look like a transpose. I spent longer than I would like to admit tracking this down in an
+early prototype[fn:rowcol] Fill a 2 by 3 array by rows with the numbers from 1 to 6. A straight copy from Fortran into a C-order array of the same shape gives ~[1, 4, 2]~ for the first row. Both shapes are still ~(2, 3)~.
 
 For the C getter, allocate the NumPy array in Fortran order.
 
@@ -24009,7 +24026,8 @@ PyObject *arr = PyArray_FROM_OTF(value, npy_enum,
                                   NPY_ARRAY_F_CONTIGUOUS);
 #+end_src
 
-NumPy makes a copy here if the argument needs rearranging.
+This ensures the data arrives in column-major order regardless of what the user
+passed in. NumPy handles the reordering transparently.
 
 *** A 2D example
 
@@ -24110,20 +24128,19 @@ print(mixed.tag)  # 99
 ** Conclusions
 
 For the price of a copy, ~a = d.values~ survives ~d.values = None~.
-I can even pass ~d~ back to a Fortran routine which reallocates ~values~
-and go on using ~a~ in Python.
-What if the trajectory belongs to another object and all I have is a
-[[Pointer Members and Deferred-Length Strings][pointer to it]]?
+This is quite convenient, particularly when the routine I want to call
+reallocates ~values~. The rather more interesting case is a [[Pointer Members and Deferred-Length Strings][pointer
+component]], for which the target may belong to someone else altogether.
 
 [fn:f18part6] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:f2008loc] F2018 18.2.3.6 requires a pointer or target. Here ~obj~ points at the object whose allocatable component we take the address of (8.5.17). An array argument must also be contiguous and have nonzero size. An allocated array can have size zero.
-[fn:rowcol] For a square array the result of that copy looks just like the transpose. Try ~np.isfortran()~ on the two-dimensional result as well as comparing the entries.
+[fn:rowcol] A raw copy leaves the shape alone. For a $3 \times 4$ matrix the values are interleaved in a confusing pattern. For a square matrix the result looks like the transpose. Check ~np.isfortran()~ as well as the entries.
 [fn:boilerplate] The full PyCapsule lifecycle (destructor, tp_new, tp_init, tp_dealloc, tp_getset registration) follows the exact pattern from [[Types from Fortran to Python via Opaque Pointers][the opaque pointer post]]. The only difference is that allocatable getters return NumPy arrays instead of Python floats.
 * DONE Pointer Members and Deferred-Length Strings :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2026-03-27 Fri 18:42]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-pointers-and-strings
-:EXPORT_DESCRIPTION: Clearing a Fortran pointer leaves the trajectory alone. Clearing an allocatable string frees its storage. How do we represent each operation in Python?
+:EXPORT_DESCRIPTION: nullify(dv%view) is a fairly roundabout way of doing absolutely nothing to shared_data. Which is precisely what I want.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -24131,14 +24148,15 @@ CLOSED: [2026-03-27 Fri 18:42]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-After ~nullify(dv%view)~ I still have all five numbers in ~shared_data~.
+~nullify(dv%view)~ is a fairly roundabout way of doing absolutely
+nothing to ~shared_data~. Which is precisely what I want.
 #+end_quote
 
 ** Background
 
-In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]], assigning ~None~ to ~values~ deallocated the array.
-Suppose I have two views of the same trajectory.
-Which of them gets to deallocate it?
+In the [[Allocatable Fortran wrappers, from 1D to N-D][preceding post]] I was quite happy to deallocate ~values~ on
+assigning ~None~ to it. I would be rather upset if clearing a pointer
+to my trajectory did the same thing to the trajectory.
 
 For a pointer component (F2018 7.5.4.4)[fn:f18part7] I need to know what
 it is associated with (10.2.2). For a ~character(:), allocatable~ component
@@ -24183,10 +24201,9 @@ contains
 end module
 #+end_src
 
-With ~=> null()~ I can ask whether ~view~ is associated as soon as I
-create a ~DataView~. Without that initialization its association status
-would be undefined. Unfortunately ~crackfortran~ found an extra member
-in this declaration[fn:: More on that below.].
+The ~=> null()~ default initialization means the pointer starts disassociated
+rather than undefined. This is good practice and required a crackfortran fix
+[fn:: more on that below].
 
 *** How pointers differ from allocatables
 
@@ -24194,9 +24211,10 @@ In this case the module owns ~shared_data~. We could just as well have
 allocated a target through a pointer. Either way ~nullify~ breaks the
 association. It does nothing to release the target.
 
-I have left the setter out of the Python type. Suppose I associated
-~view~ with the data of a temporary NumPy array. What would keep the array
-alive once the call returned?[fn:dangling]
+This drives the wrapping strategy: allocatable members get both getters and
+setters. Pointer members get only a getter. A setter would require managing
+pointer association and target lifetimes across the Fortran/C boundary, and
+getting it wrong produces dangling pointers with no runtime check[fn:dangling].
 
 *** Manual Fortran wrappers
 
@@ -24282,9 +24300,9 @@ end module
 </details>
 #+end_export
 
-~attach_view~ and ~detach_view~ are ordinary Fortran procedures. The
-~bind(c)~ wrappers recover the object with ~c_f_pointer~ before calling
-them.
+Compare with the allocatable wrappers from the previous post. The structure is
+identical: take a ~c_ptr~, call ~c_f_pointer~, do the operation. The only
+difference is ~associated()~ instead of ~allocated()~, and there is no setter.
 
 *** Testing from C
 
@@ -24364,9 +24382,9 @@ After detach - Associated: 0
 Destroyed.
 #+end_src
 
-The two zeroes in the output refer to ~view~. The five numbers in
-~shared_data~ survive both ~detach_view~ and the destruction of the
-~DataView~.
+The pointer starts disassociated (~=> null()~), gets associated via
+~attach_view~, reads back the shared data, and gets nullified via
+~detach_view~. The C side never owns the data.
 
 *** The C/Python getter (read-only)
 
@@ -24413,6 +24431,10 @@ PyDataView_set_view(PyObject *selfobj, PyObject *value,
 }
 #+end_src
 
+This is a deliberate choice. Pointer assignment from C into a Fortran derived
+type would require the C side to provide a valid ~TARGET~ variable with the right
+lifetime. Getting this wrong produces dangling pointers, and Fortran gives no
+runtime check for that.
 
 ** The ~=> null()~ crackfortran fix
 
@@ -24704,9 +24726,11 @@ interface loses the distinction between ~""~ and ~None~.
 
 ** f2py automation
 
-For ~view~, ~f2py~ generates a getter which checks ~associated()~.
-There is no setter.
-For ~label~ I get all four routines, ~_allocated~, ~_len~, ~_get~ and ~_set~.
+Both pointer members and deferred-length characters are handled by the same
+~f2py~ pipeline. For pointer members, the generated code uses ~associated()~
+instead of ~allocated()~ and omits the setter. For deferred-length characters,
+it generates the same pattern of ~_allocated~, ~_len~, ~_get~ and ~_set~ shown
+above.
 
 Save the original modules in ~pointer_member_mod.f90~ and
 ~deferred_char_mod.f90~. Compile each in the same directory.
@@ -24736,11 +24760,10 @@ print(d.label)    # None
 
 ** Conclusions
 
-After ~detach_view(v)~, ~v.view~ gives me ~None~.
-The five numbers in ~a~ are still there.
-For ~d.label~ I could have left the reallocation to ordinary Fortran assignment.
-Suppose I leave out ~d.label = None~ and simply delete ~d~.
-If I give the type a final procedure, [[Finalizers and Generic Bindings][who calls it]]?
+The five numbers in ~a~ are still there. For ~d.label~ I could have used
+ordinary Fortran assignment and left the reallocation to the compiler.
+I rather like having both operations spelt out when looking at what
+~f2py~ generates. It also begs the question of [[Finalizers and Generic Bindings][who calls the finalizer]].
 
 [fn:f18part7] I use the numbering in [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]].
 [fn:dangling] See F2018 19.5.2.5. Deallocating a target can leave another pointer with undefined association status. Calling ~associated~ on such a pointer is itself invalid (16.9.16).
@@ -24750,7 +24773,7 @@ If I give the type a final procedure, [[Finalizers and Generic Bindings][who cal
 CLOSED: [2026-08-10 Mon 20:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-finalizers-generics
-:EXPORT_DESCRIPTION: In CPython I delete two names and count the calls to a Fortran finalizer. A second example shows how scale(3) and scale(2.5) find different bindings.
+:EXPORT_DESCRIPTION: How many times should a Fortran finalizer be called if I have two Python names for the same object?
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -24784,8 +24807,9 @@ F2018 7.5.6.2[fn:f18part8] gives the order. For our scalar object,
 3. If the entity's parent type is finalizable, finalize the parent component.
 
 F2018 7.5.6.3 paragraph 2 says that ~DEALLOCATE~ on a finalizable entity
-triggers finalization. This happens to be precisely what I put in the
-destructor for the opaque pointer.
+triggers finalization. The opaque pointer destructor already calls
+~deallocate~, so finalization happens with no extra work at the wrapper
+level.
 
 *** The Fortran type
 
@@ -24821,8 +24845,8 @@ end module
 
 *** Manual Fortran wrappers
 
-The temptation here is to add a call to ~tracked_finalize~ in the
-destructor. Have a look at ~tracked_destroy~.
+The wrappers are the same create/destroy pattern. The important thing is the
+destructor:
 
 #+name: final-wrapper
 #+attr_html: :title tracked_wrappers.f90
@@ -24859,9 +24883,10 @@ contains
 end module
 #+end_src
 
-~deallocate(obj)~ causes Fortran to call ~tracked_finalize~ before it
-releases the storage. An explicit call would leave me counting the same
-object twice.
+No code calls ~tracked_finalize~ directly. The ~deallocate(obj)~ in the
+destructor is enough. Since ~Tracked~ declares a ~FINAL~ subroutine, the
+Fortran runtime calls ~tracked_finalize~ before releasing the memory. The
+standard does the work.
 
 *** Testing from C
 
@@ -24911,8 +24936,7 @@ After destroying t2: 2
 </details>
 #+end_export
 
-So far I have destroyed two objects and counted two calls. What if I
-give the same object two names in Python?
+Each ~destroy~ triggers one finalization. No cleanup code needed on the C side.
 
 *** The C/Python chain
 
@@ -24938,29 +24962,29 @@ del alias
 print(counter.get_finalize_count())               # 1
 #+end_src
 
-After ~del t~, I can still read 42 through ~alias~.
-[[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name.
-In this example on CPython, ~del alias~ drops the last reference.
-The [[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper to deallocate the object.
-That is when the count goes from zero to one.
-I would close a file explicitly if it mattered /when/ it was closed.
+If ~del t~ had called ~tracked_finalize~, I would have had a decidedly
+short lived ~alias~. [[https://docs.python.org/3/reference/simple_stmts.html#the-del-statement][~del~]] removes the name. In this little example it
+is the second ~del~ that drops the last reference on CPython. The
+[[https://docs.python.org/3/c-api/capsule.html][capsule destructor]] calls our Fortran wrapper, which deallocates the
+object. Fortran takes it from there. I would be rather wary of using
+this as a portable way of deciding /when/ to close a file.
 
 *** Parsing FINAL declarations
 
 ~crackfortran~ never sees ~final :: tracked_finalize~ because it does not parse
 the type-level ~CONTAINS~ block. A separate scanner
-(~_scan_final_subroutines~) reads the source file and extracts the names.
-I use that list to keep the finalizers out of the Python module. Otherwise
-I could call ~tracked_finalize~ myself and get the extra count after all.
+(~_scan_final_subroutines~) reads the source file and extracts the names. The
+scanned names serve one purpose: excluding final subroutines from routine
+wrapping, since calling a finalizer explicitly from Python makes no sense.
 
 ** Generic type-bound procedures
 
 *** What generics do
 
-A generic type-bound procedure (F2018 7.5.5, R751) lets me give several
-specific bindings the same name with
-~GENERIC :: generic-spec => binding-name-list~. In a Fortran call the
-compiler can tell which one I mean from the arguments.
+A generic TBP (F2018 7.5.5, R751) maps one name to a list of specific
+bindings via ~GENERIC :: generic-spec => binding-name-list~. The compiler
+picks which binding to call from the argument types. Compile-time dispatch,
+not runtime polymorphism.
 
 *** Two ways of scaling a number
 
@@ -24993,9 +25017,9 @@ end module
 
 *** Manual wrappers
 
-I can call ~scale_int~ and ~scale_real~ from C by giving each a
-~bind(c)~ wrapper. That still leaves me to decide what a Python call to
-~scale~ should do[fn:pydispatch].
+Each specific binding gets its own ~bind(c)~ wrapper. The generic name gets
+no wrapper: generic dispatch happens at compile time, and the C boundary
+sits downstream of that[fn:pydispatch].
 
 #+begin_export html
 <details>
@@ -25119,16 +25143,13 @@ Destroyed.
 </details>
 #+end_export
 
-In C I had to pick ~scale_int~ for the factor of three and ~scale_real~
-to halve the result.
+Both specific bindings (~scale_int~, ~scale_real~) work correctly from C.
 
 *** Which specific?
 
-My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] picked the first name on the right hand side of
-~generic :: scale~.
-I tested it with ~s.scale(3)~.
-I could have deleted the second binding altogether and that test would
-still have passed.
+My [[https://github.com/HaoZeke/numpy/tree/post/f2py-finalizers-generics][first attempt]] at this was rather optimistic. I picked the first
+name on the right hand side of ~generic :: scale~. Of course ~s.scale(3)~
+worked. That call tells us precisely nothing about the second binding.
 
 ** f2py automation
 
@@ -25175,7 +25196,7 @@ The [[Parameterized Types and MSVC Complex Portability][kind of a component]] co
 CLOSED: [2026-08-16 Sun 15:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-parameterized-types
-:EXPORT_DESCRIPTION: One Python class, two Fortran kinds and a read-only v.k. We follow the types through the generated C accessors and try a length parameter as well.
+:EXPORT_DESCRIPTION: If v.x can be assigned to, why can't I do the same with v.k?
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -25214,14 +25235,19 @@ end module pdt_mod
 
 With the GNU Fortran build I used, ~kind(0.0d0)~ is 8 and ~kind(0.0)~
 is 4. These are the two values in the example. In general a kind number
-is a processor-dependent identifier. I can't deduce the size of a
+is a processor dependent identifier. I can't deduce the size of a
 variable in bytes from its kind.
 
-** How many getters do I need?
+I ran into four problems getting this to work with ~f2py~. In the
+process of sorting these out I also had occasion to look at complex
+numbers on Windows, which I will get to in a bit.
 
-Consider the return type of a C function which gets ~x~ for me. With
-~RealVec(8)~ I need a ~double~, and with ~RealVec(4)~ I need a ~float~.
-I have written out both sets of wrappers below.
+** Manual wrappers: the multi-kind problem
+
+Before looking at f2py's pipeline, consider what we would write by hand. A
+~RealVec(8)~ has ~real(8)~ members (C ~double~). A ~RealVec(4)~ has ~real(4)~
+members (C ~float~). These are different C types, so we need separate wrapper
+sets for each KIND value:
 
 #+begin_export html
 <details>
@@ -25363,7 +25389,7 @@ Count the number of functions I have written just to get at ~x~.
 For $K$ values of the kind parameter and $M$ components we can end
 up with $K \times M$ getters. I haven't even written the setters.
 
-** Where does ~k~ occur?
+** The pipeline, annotated
 
 There are two places to look for ~k~. One is the declaration of ~x~
 in the type. The other is the declaration of an argument in a routine
@@ -25402,7 +25428,7 @@ digraph pdt_pipeline {
 #+attr_html: :alt A missed selector can change the type, the precision or the default kind. The kind itself cannot be assigned to.
 [[file:images/f2py_pdt_pipeline_blog.png]]
 
-** The default kind
+** Problem 1: bare type names in Fortran wrappers
 
 I need to qualify this one. ~type(RealVec)~ is perfectly legal here
 (F2018 7.5.9, C792). I gave ~k~ a default. Write that in the wrapper for
@@ -25438,9 +25464,12 @@ type(realvec(8)), pointer :: obj
 allocate(obj)
 #+end_src
 
-** The arguments of ~set_realvec~
+So far so good. Where else have I specified the precision?
 
-I was quite pleased with this until I tried passing a value to ~set_realvec~.
+** Problem 2: wrong types for routine arguments
+
+The second problem showed up in routine arguments, not type
+declarations. Consider a routine that takes a ~RealVec~:
 
 #+begin_src f90
 subroutine set_realvec(v, vx, vy, vz, vlen)
@@ -25513,7 +25542,7 @@ double vx = 0;
 This is a separate declaration from that of ~v%x~. Getting the type
 of the component right tells me nothing about ~vx~.
 
-** Assigning to ~v.k~
+** Problem 3: type parameter exposed as Python attribute
 
 ~crackfortran~ puts ~k~ in the same dictionary as ~x~, ~y~, ~z~ and
 ~length~. It is tempting to generate five setters and be done with it.
@@ -25540,7 +25569,7 @@ v.k       # 8 here
 v.k = 4   # AttributeError
 #+end_src
 
-** A decimal point in a type declaration
+** Problem 4: crackfortran could not parse parameterized type arguments
 
 I had assumed that ~v~ in ~set_realvec~ was a derived type as far
 as the parser was concerned. Consider the full stop in ~0.0d0~.
@@ -25565,22 +25594,20 @@ to split the type name from its parameters.
 r'\s*\(\s*(?P<name>\w+)\s*(?P<params>\(.*\))?\s*\)'
 #+end_src
 
-For ~v~ I now get ~typespec='type', typename='realvec'~ from
-~crackfortran~. That is enough for ~_has_derived_type_args~ to return
-~True~. In ~f90mod_rules~ this sends ~set_realvec~ to ~derived_type_rules~.
+With both fixes, crackfortran correctly produces ~typespec='type', typename='realvec'~ for parameterized type arguments. The ~_has_derived_type_args~ check then returns ~True~, which tells ~f90mod_rules~ to hand the routine off to ~derived_type_rules~ instead of the standard wrapping pipeline.
 
 ** Compiler compatibility
 
-My first test only declared the type.
-The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ exercise it.
-~has_pdt_support~ uses the type for a dummy argument and assigns to a component.
-~has_pdt_len_support~ tries the allocation and ~c_loc~ I use below.
-A compiler can accept the first example and reject the second.
+The little test I had here declared the type and did precious little
+else with it. The [[https://github.com/HaoZeke/numpy/blob/post/f2py-parameterized-types-202612/numpy/f2py/tests/util.py][two probes]] in ~numpy/f2py/tests/util.py~ are worth a
+look. ~has_pdt_support~ instantiates the type as a dummy argument and
+assigns to a component. ~has_pdt_len_support~ tries the allocation and
+~c_loc~ I use below. A compiler can quite reasonably accept the former
+and reject the latter.
 
-** Complex numbers with MSVC
+** Bonus: MSVC complex portability
 
-There is a related problem with the C type of a complex component. Here
-is a bit of the C11 code we were generating.
+While working on the PDT pipeline, we also hit a cross-platform issue with complex-valued members. The generated C code used C11 complex types:
 
 #+begin_src c
 // Before (GCC/Clang only):
@@ -25589,7 +25616,7 @@ z = re + im * _Complex_I;
 double real_part = creal(z);
 #+end_src
 
-MSVC balks at ~_Complex~. Fortunately NumPy already has to deal with this.
+MSVC does not support ~_Complex~. NumPy already has portable equivalents, so we switched to those:
 
 #+begin_src dot :exports none :file images/f2py_complex_portability_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph complex_port {
@@ -25638,14 +25665,9 @@ double real_part = npy_creal(z);
 
 ** Multi-kind specialization
 
-Back to ~RealVec~. I can now get at ~x~ for the default ~k~. I still
-want to be able to make a ~RealVec(4)~ and a ~RealVec(8)~ in the same
-Python interpreter.
+The fixes above handle a single KIND value (the default). But the whole point of parameterized types is to support multiple precisions. With the compiler used here, a ~type(RealVec(4))~ holds single-precision reals; a ~type(RealVec(8))~ holds double-precision reals. We need one Python class that handles both.
 
-I ended up doing much the same thing as in the manual example. Search
-the generated code for ~f2py_create_realvec_k4~ and ~f2py_get_realvec_k4_x~.
-There is a second pair, ~f2py_create_realvec_k8~ and
-~f2py_get_realvec_k8_x~. On the Python end I have only one class.
+We generate separate Fortran function sets per KIND value. Each set carries a suffix encoding the kind: ~f2py_create_realvec_k4~, ~f2py_get_realvec_k4_x~, ~f2py_create_realvec_k8~, ~f2py_get_realvec_k8_x~. On the Python side, a single type dispatches to the correct set at runtime.
 
 #+begin_src dot :exports none :file images/f2py_multikind_dispatch_blog.png :cmdline -Kdot -Tpng -Gdpi=165
 digraph multikind_dispatch {
@@ -25706,15 +25728,14 @@ typedef struct {
 #+end_src
 
 The capsule names are ~"f2py.realvec_k4"~ and ~"f2py.realvec_k8"~.
-The getter below asks the capsule for its own name. It uses
-~self->kind_value~ to choose the accessor.
+A small subtlety here. The getter below asks the capsule for its own
+name. The test that selects the accessor is on ~self->kind_value~.
 
 *** The k keyword argument
 
-I can leave ~k~ out of ~mod.realvec()~ since I wrote
-~integer, kind :: k = kind(0.0d0)~ in Fortran. I get 8 here. Try the
-same thing with ~integer, kind :: k~ and the constructor raises a
-~TypeError~. In either case I can ask for ~v.k~ once I have ~v~.
+When the Fortran type has a default KIND value (~integer, kind :: k = kind(0.0d0)~), the ~k~ argument is optional in the Python constructor. It defaults to the Fortran default (8 for double precision). When there is no default (~integer, kind :: k~ with no initializer), the constructor requires ~k~ and raises ~TypeError~ if you omit it.
+
+Either way, the constructed object exposes a read-only ~k~ property:
 
 #+begin_src python
 v = mod.realvec(k=4, x=1.0, y=2.0, z=3.0)
@@ -25722,11 +25743,9 @@ v.k        # 4 (read-only)
 v.k = 8    # AttributeError -- kind is immutable after construction
 #+end_src
 
-*** Reading ~v.x~
+*** Getset dispatch
 
-Both getters and setters have to pick a Fortran procedure. Either way
-~PyFloat_FromDouble~ gets a ~double~. With ~k=4~ the conversion comes
-after I have read the single precision value.
+Getters and setters dispatch on ~self->kind_value~. Each branch calls the kind-specific Fortran accessor and returns a correctly-typed Python value:
 
 #+begin_src c
 static PyObject *
@@ -25754,9 +25773,10 @@ The representation includes the value of ~k~ as well.
 
 ** LEN parameters
 
-Suppose I want to store a hundred numbers instead of three. I know
-the precision when I compile the code. Can I leave the number of
-entries till I run it?
+Suppose I want to store a hundred numbers instead of three.
+I know the precision when I compile the code. I would quite like
+to be able to decide how many numbers I want to store when I run
+it. This is where a length parameter comes in.
 
 *** The FlexVec example
 
@@ -25768,11 +25788,9 @@ type :: FlexVec(n)
 end type FlexVec
 #+end_src
 
-Whether I allocate space for three numbers or a hundred, each entry in
-~data~ is still a ~real(kind(0.0d0))~. I have made the extent ~n~ a
-length parameter of ~FlexVec~.
+~FlexVec~ has a single LEN parameter ~n~. The ~data~ component is a double-precision array whose extent equals ~n~. There is no multi-specialization here: every ~FlexVec~ stores ~real(kind(0.0d0))~ values regardless of ~n~. Only the array size changes at runtime.
 
-*** How many wrappers?
+*** How LEN differs from KIND in codegen
 
 I can get away with one set of functions for ~FlexVec~. The price
 I pay is that I have to carry ~n~ around even when all I want is
@@ -25780,11 +25798,11 @@ the value of ~scale~.
 
 *** Constructor and allocation
 
-This is where I need the second compiler test.
-Fortran 2018, 18.2.3.6, does not permit ~c_loc~ on this noninteroperable
-scalar with a length parameter.
-The following relies on a compiler extension.
-I have left out the initialization of ~data~.
+There is a rather large caveat here. Fortran 2018, 18.2.3.6, does not
+permit ~c_loc~ on this noninteroperable scalar with a length parameter.
+The following relies on a compiler extension. If you are wondering why
+the two compiler tests are separate, this is it. Here I have elided
+the initialization of ~data~.
 
 #+begin_src f90
 function f2py_create_flexvec(n, scale) result(cptr) bind(c)
@@ -25800,7 +25818,7 @@ end function
 
 ~n~ occurs in both the pointer declaration and the allocation.
 
-*** Recovering the pointer
+*** The c_f_pointer challenge
 
 Look at ~scale~, which is a scalar. I still need ~n~ to declare the
 pointer through which I access it.
@@ -25822,8 +25840,7 @@ pointer, which would be a different problem altogether.
 
 *** LEN-sized array accessors
 
-As with the allocatable arrays, the getter can only take the address of
-the first element of ~data~ if ~n~ is positive.
+The ~data(n)~ component follows a pattern similar to allocatable arrays. The getter needs a nonempty array to take its address. I do rather like the name that results from calling the component ~data~.
 
 #+begin_src f90
 function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
@@ -25837,8 +25854,7 @@ function f2py_get_flexvec_data_data(cptr, n) result(data_ptr) bind(c)
 end function
 #+end_src
 
-Once I have allocated ~obj~, I have ~n~ entries in ~obj%data~.
-There is no separate allocation to check.
+Unlike allocatable members, there is no ~allocated()~ check. The array exists immediately after allocation because its extent is fixed by the LEN parameter.
 
 *** Python-side storage
 
@@ -25950,8 +25966,9 @@ print(v2.n)  # 10
 
 ** Putting it together
 
-I have reused the name ~mod~ three times.
-Here are the three extensions side by side.
+I managed to make this unnecessarily confusing by using ~mod~ for
+three different modules. Each of the files above gives us an extension
+of its own.
 
 #+begin_src python
 import numpy as np
@@ -27396,14 +27413,15 @@ additional paper by Henkelman and Jónsson on estimating the tangent to the band
 CLOSED: [2026-12-13 Sun 17:30]
 :PROPERTIES:
 :EXPORT_FILE_NAME: plots-in-the-hub
-:EXPORT_DESCRIPTION: Changing the typeface in one NEB plot should cost me a new figure. Here is how I keep the calculation, the plot and the Sphinx build separate.
+:EXPORT_DESCRIPTION: A slightly roundabout consequence of wanting rather a lot of figures in the documentation for my codes.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_DATE: 2026-12-13
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-web.png")
 :END:
 #+begin_quote
-How often should I have to run an NEB calculation to change the font in a plot?
+A slightly roundabout consequence of wanting rather a lot of figures
+in the documentation for my codes.
 #+end_quote
 
 ** Background
@@ -27413,52 +27431,61 @@ I have a problem with the documentation for ~chemparseplot~
 In order to convince anyone to use it I need to show them a plot.
 Having shown them a plot, I would like to show them another one :)
 
-Take the following plot from my [[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
+Consider for example the following, from my
+[[https://doi.org/10.1016/j.mex.2026.103851][MethodsX paper]]
 [cite:@goswamiTwodimensionalRMSDProjections2026].
-We have twenty images along a nudged elastic band (NEB).
+I am particularly partial to these two-dimensional projections of nudged elastic
+band (NEB) calculations, as anyone who has had the misfortune of sitting through
+one of my talks on the subject will attest.
 
 #+caption: The cycloaddition of ethylene and nitrous oxide. The inset shows image 12 and the saddle point located with ORCA.
 #+attr_html: :class paired-plot :alt RMSD from the product against RMSD from the reactant. The path crosses a ridge in the middle, with the two estimates of the saddle almost coincident.
 [[file:images/neb-rmsd/cycloaddition-web.webp]]
 
-The star and the diamond are 0.0094 Angstrom apart /in the projection/.
-Superpose the two structures shown below the plot and I get 0.0140 Angstrom.
-I have [[https://rgoswami.me/posts/neb-rmsd-projection/][worked out both distances]] using the coordinates from
-[[https://rgoswami.me/posts/neb-visualizations/][Visual diagnostics for NEB paths]].
-The [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] are also available as a BibTeX file.
+The star (an ORCA saddle point) and image 12 are all of 0.0094 Å apart /in the projection/.
+I get 0.0140 Å on [[https://rgoswami.me/posts/neb-rmsd-projection/][superposing the two structures]].
+Incidentally this is a fairly good reason to keep the structures at
+the bottom of the plot. The two distances to the end points do not
+uniquely specify a structure. I've gone into some detail about this
+in the [[https://rgoswami.me/posts/neb-visualizations/][post on visualizing NEB paths]].
+For those of you rather more interested in the NEB than in where
+I put the PNGs, I've collected the [[https://ookcite.turtletech.us/shared/L2QsKqxSwBhu][references for that post]] in
+OokCite. One can get the lot as a BibTeX file.
 
-Put the reactant at the origin and rotate the axes through 45 degrees.
-We now have progress and orthogonal deviation.
-We can use height for energy in the right hand panel.
+For the very same calculation, I can put the progress along the
+path on one axis, the deviation on the other and use the height
+for the energy.
 
 #+caption: The same 20 images, with the energy plotted vertically on the right. The fit uses 580 evaluations from 29 bands.
 #+attr_html: :class paired-plot :alt On the left the band crosses a ridge in the progress and deviation plane. On the right the same band climbs to the barrier and drops towards the product.
 [[file:images/neb-rmsd/cycloaddition-height-web.webp]]
 
-Try selecting image 12 in the [[https://rgpycrumbs.rgoswami.me/cycloaddition.html][interactive version]].
-The line passes through the calculated energies.
-The surface is fitted to /all/ the bands and extends beyond the points
-we sampled.
-The [[https://rgoswami.me/posts/neb-rmsd-paths/#what-goes-into-the-contours][contours of relative variance]] help us see how much of the fit we have
-constrained with those calculations.
+At this point it would be nice to be able to turn the thing around.
+[[https://rgpycrumbs.rgoswami.me/cycloaddition.html][One can do that too]]. Try selecting image 12. The line goes through
+the calculated energies. The surface is a fit to /all/ the bands,
+and I've left the extrapolation in. The [[https://rgoswami.me/posts/neb-rmsd-paths/#what-goes-into-the-contours][contours of relative
+variance]] give one some idea of where to be suspicious of the fit.
 
 For print I want PDFs of [[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition.pdf][the first plot]] and
 [[https://huggingface.co/datasets/HaoZeke/plot-docs/resolve/c455351b1a0e42cc9cf0674a5226416b7066dbf7/methods/cycloaddition-height.pdf][the second]].
-That makes five files for one calculation, before we get to the dark versions.
+
+So much for the one plot.
 
 ** Where do these live?
 
-I write the documentation in Org mode, export to reStructuredText and build
-the site with Sphinx.
-When I correct a typo I want to run Sphinx.
-When I change a font I need to run the plotting script as well.
-In neither case do I need another energy evaluation.
+I write the documentation in Org mode, export to reStructuredText
+and build the site with Sphinx. I would be rather annoyed if fixing
+a typo in the documentation required me to rerun an NEB calculation.
+For that matter, I would be equally annoyed if changing the font
+in a plot required me to rerun the calculation.
 
-I started keeping the rendered figures in a /dataset/ on the Hub while working
-on [[https://github.com/d-SEAMS/seams-core][d-SEAMS]].
-Here are the [[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]].
-I did wonder whether I was the first person to try this.
-The Hub's own [[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] go back to 2022.
+Somewhere along the way, while working on
+[[https://github.com/d-SEAMS/seams-core][d-SEAMS]], it occurred to me that the rendered images could live
+in a /dataset/ on the Hugging Face Hub. The
+[[https://huggingface.co/datasets/d-SEAMS/docs-stills][stills from d-SEAMS]] live there. I'm rather pleased with this.
+I did briefly wonder if I was the first person to think of doing
+this. The Hub's own
+[[https://huggingface.co/datasets/huggingface/documentation-images][documentation images]] date back to 2022, which rather settles that.
 
 The bit I like is what this does to the diff.
 Here is an abridged version of [[https://github.com/HaoZeke/rgpycrumbs/blob/v1.16.0/docs/figures.pin][docs/figures.pin]]
@@ -27527,7 +27554,8 @@ The file ~manifest.json~ has the checksums for this particular run.
 I pick the ones I want in the manual and put their sums in
 ~figures.pin~.
 
-And here is the whole of the instruction I have to give Sphinx.
+I find it mildly amusing that after all this, as far as the
+documentation is concerned, I am back to
 
 #+begin_src rst
 .. figure:: /_figures/methods/cycloaddition-web.png
