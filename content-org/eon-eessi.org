@@ -20,15 +20,15 @@ Setting up a development environment for eOn on a cluster with EESSI.
 
 ** A module for a moving target
 
-For most of my work on [[https://eondocs.org/][eOn]] I get away with a ~pixi~ environment.
-On a cluster I generally have an MPI installation available. If I
-have already used it to compile a calculator, I would like to use
-the same MPI with eOn, particularly when running with several ranks
-per image.
+For most of my work on [[https://eondocs.org/][eOn]] I get away with a ~pixi~
+environment.
+On a cluster I generally have an MPI installation available.
+If I have already used it to compile a calculator, I would like to use the same
+MPI with eOn, particularly when running with several ranks per image.
 
-I am also somewhat more likely to be making changes to eOn than
-to FFTW. So I ended up writing an easyconfig for the dependencies
-and using Meson as usual from my checkout.
+I am also somewhat more likely to be making changes to eOn than to FFTW.
+So I ended up writing an easyconfig for the dependencies and using Meson as
+usual from my checkout.
 
 The [[https://github.com/TheochemUI/eOn/blob/6dfe42444860e51b3264678fd2f02a3ba4508265/eessi/eOn-devel-2026.06-GCCcore-15.2.0.eb][easyconfig]]
 is called ~eOn-devel~.
@@ -120,7 +120,8 @@ readelf -d build-eessi/client/eonclient | grep -E 'RPATH|RUNPATH'
 
 That last command gives me the directories the loader will search, including the
 ones for Cap'n Proto and OpenMPI.
-I use a fresh build directory when switching compilers since Meson records the choice at setup.
+I use a fresh build directory when switching compilers since Meson records the
+choice at setup.
 
 ** Which MPI?
 
@@ -148,12 +149,13 @@ that particular isolated environment.
 I leave them out of my batch scripts for an ordinary account on a shared
 machine.
 
-A slightly misleading feature of the [[https://github.com/TheochemUI/eOn/blob/a2582ac73f44840e3c1bf75198b1c3f96b8af910/docs/source/install/eessi.md][October run]] is that all three
-skipped tests have MPI in their names. At ~6f0199ee4~ on 2 October,
-54 of the 57 tests passed in 84 seconds on eight cores. The remaining
-three, ~test_rgpot_mpi_fault~, ~test_rgpot_mpi_abort~ and
-~test_rgpot_mpi_params~, return 77 in the absence of ~libcpmdc~,
-the CPMD engine.
+A slightly misleading feature of the [[https://github.com/TheochemUI/eOn/blob/a2582ac73f44840e3c1bf75198b1c3f96b8af910/docs/source/install/eessi.md][October run]]
+is that all three skipped tests have MPI in their names.
+At ~6f0199ee4~ on 2 October, 54 of the 57 tests passed in 84 seconds on eight
+cores.
+The remaining three, ~test_rgpot_mpi_fault~, ~test_rgpot_mpi_abort~ and
+~test_rgpot_mpi_params~, return 77 in the absence of ~libcpmdc~, the CPMD
+engine.
 
 For the November run with the wrappers, ~test_bench_parity~ took 22 to 27
 seconds by itself and missed a 30 second timeout with the rest of the suite
@@ -163,7 +165,7 @@ skipped and zero failures.
 The [[https://eondocs.org/install/eessi][instructions in the manual]] also cover
 keeping a local Cargo configuration out of the build.
 
-Once I have loaded the module and configured the build directory
-I can go back to ~meson test -C build-eessi --suite eon~ after an
-edit. Incidentally, I can use the same installation of ~eOn-devel~
-with several checkouts of eOn.
+Once I have loaded the module and configured the build directory I can go back
+to ~meson test -C build-eessi --suite eon~ after an edit.
+Incidentally, I can use the same installation of ~eOn-devel~ with several
+checkouts of eOn.
