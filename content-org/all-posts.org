@@ -15614,50 +15614,62 @@ There are a plethora of testing frameworks, however, rather than go with a ~C/C+
 CLOSED: [2021-12-26 Sun 22:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: tinyssh-dockerdev-env
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Open another shell in a running NumPy container, or connect an editor over SSH using a port on the host loopback interface.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 
 #+begin_quote
-Rootless SSH servers with TinySSH for local GitPod containers
+I could see the build going by in one terminal. How do I get a
+second prompt in the same container?
 #+end_quote
 ** Background
-~act~ works well enough for most Github Actions workflows, until something fails
-in the pipeline, or interactive debugging is required. Naturally this is beyond
-the purview of ~act~ itself, but it is easy enough to set up shop with a
-project's GitPod ~docker~ image being used. For the purposes of the post we'll
-consider ~numpy~.
+In 2021 I was trying out the Gitpod image for NumPy locally. If all
+I want is another prompt, the answer to the question above is
+[[https://docs.docker.com/reference/cli/docker/container/exec/][docker exec]].
 
 #+begin_src bash
-docker run -v "$(pwd):/home/gitpod/f2py_skel" --name f2py_npdev -it numpy/numpy-dev:latest
+docker exec -it f2py_npdev bash
 #+end_src
 
-~docker attach~ can be used in tandem with ~docker stop~ and
-~docker start~, but these have the disadvantage of only providing one
-synchronous view of the machine.
+[[https://docs.docker.com/reference/cli/docker/container/attach/][docker attach]] connects to the streams of the running container's
+main process. ~exec~ starts a process of its own. The distinction
+is fairly important if the first terminal is in the middle of
+compiling NumPy.
 
-An *SSH server* seems like the most natural solution. Rather than cover OpenSSH
-and its superuser based configuration, we will instead consider the [[https://tinyssh.org/][TinySSH
-project]], which works well without superuser access.
-
+I also wanted an SSH connection. Here is the setup with [[https://tinyssh.org/][TinySSH]]
+for a local development image. I used the ~gitpod~ account in the
+image. Substitute the account and home directory from yours.
 ** TinySSH
-We also need to be able to listen for incoming TCP connections and run
-~tinysshd~ in response to a connection. This is a picture perfect scenario for
-~tcpserver~ which is part of the ~ucspi-tcp~ [[https://cr.yp.to/ucspi-tcp/tcpserver.html][set of tools]].
+Set ~DEV_IMAGE~ to the name of your local image. We need to
+publish the port when we create the container. I bind it to the
+host's IPv4 loopback address.
 
+#+begin_src bash
+docker run -it --name f2py_npdev \
+  --publish 127.0.0.1:2200:2200 \
+  --mount "type=bind,source=$PWD,target=/home/gitpod/f2py_skel" \
+  "${DEV_IMAGE:?set DEV_IMAGE to the local image}" bash
+#+end_src
+
+See Docker's [[https://docs.docker.com/engine/network/port-publishing/][note about releases before 28.0.0]] before relying on
+the loopback binding. Other containers on the same bridge may
+also be able to reach the listener directly.
+
+I used ~tcpserver~ to accept connections and start ~tinysshd~.
+Installing the programs in my Ubuntu image took privileges. The
+process listening on port 2200 ran as the development user.
 #+begin_src bash
 sudo apt install tinysshd ucspi-tcp # for tcpserver
 # On focal it is:
 # sudo apt install tinysshd ucspi-tcp-ipv6
 #+end_src
 
-Although this assumes ~sudo~ access, compiling both [[https://www.bytereef.org/howto/djb/ucspi-tcp-install.html][ucspi-tcp]] and [[https://tinyssh.org/install.html][tinysshd]] from source is a remarkably simple process.
+The server uses [[https://tinyssh.org/faq.html][public key authentication]]. I used a separate key
+for this container. On the host, pick an unused file name.
 
-As ~tinyssh~ [[https://github.com/janmojzis/tinyssh][does not implement RSA]] and older cryptography algorithms, it is easiest to make a new key pair on the host machine.
 #+begin_src bash
-# On the host
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_tiny
-ssh-add ~/.ssh/id_ed25519_tiny
 #+end_src
 #+attr_shortcode: :group display :label Copy the public key
 #+begin_code-tabs
@@ -15676,65 +15688,52 @@ xclip -selection clipboard < ~/.ssh/id_ed25519_tiny.pub
 #+end_src
 #+end_tab
 #+end_code-tabs
-~tinyssh~ supports only key based authentication, so we need to set up ~authorized_keys~ correctly inside the container.
+Inside the container, set ~COPIED_KEY~ to that one public line.
+The private key stays on the host.
 #+begin_src bash
 # Inside the container (set COPIED_KEY to the contents of id_ed25519_tiny.pub)
 mkdir -p "$HOME/.ssh"
 chmod 700 "$HOME/.ssh"
-printf '%s\n' "$COPIED_KEY" >> "$HOME/.ssh/authorized_keys"
+printf '%s\n' "${COPIED_KEY:?copy the public key first}" >> "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 #+end_src
-Finally we can setup server keys and run the server itself, on a port which does not require superuser privileges.
+The server has a key of its own. Run ~tinysshd-makekey~ once and
+keep the directory for subsequent starts. Leave ~tcpserver~ in
+the foreground in this terminal.
 #+begin_src bash
 tinysshd-makekey "$HOME/tinysshkeydir"
 tcpserver -HRDl0 0.0.0.0 2200 /usr/sbin/tinysshd -v "$HOME/tinysshkeydir"
 #+end_src
-From the host, we need to know the container IP to connect to (matching the container name ~f2py_npdev~ above; alternatively publish ~-p 127.0.0.1:2200:2200~ at ~docker run~ time).
+From another terminal on the host, connect to the published port.
+Check the host key against the one in the container before accepting it.
+
 #+begin_src bash
-CONTAINER_NAME=f2py_npdev
-CONTAINER_IP=$(docker inspect -f "{{ .NetworkSettings.IPAddress }}" "$CONTAINER_NAME")
-ssh -i ~/.ssh/id_ed25519_tiny -p 2200 "gitpod@${CONTAINER_IP}" # replace gitpod with the container user if different
+ssh -i ~/.ssh/id_ed25519_tiny -p 2200 gitpod@127.0.0.1
 #+end_src
 ** File Permissions
-A common issue with ~docker~ images is that the user and group permissions on the shared folders do not match the permissions within the container. The most obvious fix is to force the ~id~ by passing ~--user $(id -u):$(id -g)~ when creating the container. However, a better approach is to change the group and user ~id~ from within the container itself.
+A file I create in the bind mount is also a file in my checkout.
+Compare the numbers on either side before changing any permissions.
 
-Capture the original container UID/GID *before* running ~usermod~ (since ~usermod -u~ automatically updates ownership of ~$HOME~). We can read both the shared volume and home IDs directly with ~stat~:
 #+begin_src bash
 # On the host
-docker start f2py_npdev
-docker attach f2py_npdev
-
-# Inside the container (before groupmod/usermod)
-SHARED_VOLUME=/home/gitpod/f2py_skel
-export HOSTGID="$(stat -c "%g" "$SHARED_VOLUME")"
-export HOSTUID="$(stat -c "%u" "$SHARED_VOLUME")"
-export DOCKERUID="$(stat -c "%u" "$HOME")"
-export DOCKERGID="$(stat -c "%g" "$HOME")"
-
-sudo groupmod -g "$HOSTGID" "$USER"
-sudo usermod -u "$HOSTUID" "$USER"
-exit # re-enter
+id
+stat -c '%u:%g %n' "$PWD"
+docker exec f2py_npdev id
+docker exec f2py_npdev stat -c '%u:%g %n' /home/gitpod/f2py_skel
 #+end_src
-When re-entering the container, the correct permissions will be set for the shared folder and ~$HOME~, while any remaining files outside ~$HOME~ on the container's root filesystem can be fixed up using the saved IDs. Verify that ~$DOCKERUID~ and ~$DOCKERGID~ are non-empty, non-zero, and distinct from ~$HOSTUID~ and ~$HOSTGID~ before running ~find / -xdev~ (the ~-xdev~ flag keeps ~find~ from crossing into bind-mounted host volumes; if you only care about a specific workspace or cache directory, pass that path instead of ~/~):
-#+begin_src bash
-if [ -n "${DOCKERUID:-}" ] && [ "$DOCKERUID" -ne 0 ] && [ "$DOCKERUID" -ne "$HOSTUID" ]; then
-  sudo find / -xdev -user "$DOCKERUID" -exec chown -h "$HOSTUID" {} +
-fi
-if [ -n "${DOCKERGID:-}" ] && [ "$DOCKERGID" -ne 0 ] && [ "$DOCKERGID" -ne "$HOSTGID" ]; then
-  sudo find / -xdev -group "$DOCKERGID" -exec chgrp -h "$HOSTGID" {} +
-fi
-#+end_src
+
+With an ordinary Linux bind mount and no user namespace remapping,
+the same number can have a different name in the image. I would
+match the development account to the host when building the image,
+or [[https://rgoswami.me/snippets/docker-dev-envs/][pass the IDs when starting the container]].
+
+I have removed the commands which walked the filesystem changing
+ownership. ~find -xdev~ tests filesystem boundaries. A bind mount
+of a directory on the same filesystem can still be traversed.
 ** Conclusions
-Like many modern developers, I spend far too long messing around with continuous
-integration systems and jumping around different development environments.
-~numpy~ and other projects have opted into Gitpod as a lower barrier of entry
-method to aid contributors. Often the ~docker~ images backing these do not have
-~systemd~ or service management set up, and so local environments based off of
-such images can be a little off putting.
-
-Nothing in this post constitutes any kind of best practice. In an ideal world
-one would have either physical machines to access or well configured virtual
-machines. Nevertheless, for edge cases, this works well enough in practice.
+These days I'd start with ~docker exec~. The extra process and
+port earn their keep when the program on the laptop expects to
+talk to an SSH server.
 * DONE Fortran OOP and Python :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
