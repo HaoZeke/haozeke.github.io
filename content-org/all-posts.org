@@ -15655,33 +15655,21 @@ There are a plethora of testing frameworks, however, rather than go with a ~C/C+
 CLOSED: [2021-12-26 Sun 22:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: tinyssh-dockerdev-env
-:EXPORT_DESCRIPTION: Open another shell in a running NumPy container, or connect an editor over SSH using a port on the host loopback interface.
+:EXPORT_DESCRIPTION: Rootless SSH servers with TinySSH for local GitPod containers
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 
 #+begin_quote
-I could see the build going by in one terminal. How do I get a
-second prompt in the same container?
+Rootless SSH servers with TinySSH for local GitPod containers
 #+end_quote
 ** Background
-In 2021 I was trying out the Gitpod image for NumPy locally. If all
-I want is another prompt, the answer to the question above is
-[[https://docs.docker.com/reference/cli/docker/container/exec/][docker exec]].
+~act~ works well enough for most Github Actions workflows, until something fails
+in the pipeline, or interactive debugging is required. Naturally this is beyond
+the purview of ~act~ itself, but it is easy enough to set up shop with a
+project's GitPod ~docker~ image being used. For the purposes of the post we'll
+consider ~numpy~.
 
-#+begin_src bash
-docker exec -it f2py_npdev bash
-#+end_src
-
-[[https://docs.docker.com/reference/cli/docker/container/attach/][docker attach]] connects to the streams of the running container's
-main process. ~exec~ starts a process of its own. The distinction
-is fairly important if the first terminal is in the middle of
-compiling NumPy.
-
-I also wanted an SSH connection. Here is the setup with [[https://tinyssh.org/][TinySSH]]
-for a local development image. I used the ~gitpod~ account in the
-image. Substitute the account and home directory from yours.
-** TinySSH
 Set ~DEV_IMAGE~ to the name of your local image. We need to
 publish the port when we create the container. I bind it to the
 host's IPv4 loopback address.
@@ -15697,9 +15685,24 @@ See Docker's [[https://docs.docker.com/engine/network/port-publishing/][note abo
 the loopback binding. Other containers on the same bridge may
 also be able to reach the listener directly.
 
-I used ~tcpserver~ to accept connections and start ~tinysshd~.
-Installing the programs in my Ubuntu image took privileges. The
-process listening on port 2200 ran as the development user.
+~docker attach~ can be used in tandem with ~docker stop~ and
+~docker start~, but these have the disadvantage of only providing one
+synchronous view of the machine.
+With [[https://docs.docker.com/reference/cli/docker/container/exec/][docker exec]] we can get another shell.
+
+#+begin_src bash
+docker exec -it f2py_npdev bash
+#+end_src
+
+An *SSH server* seems like the most natural solution. Rather than cover OpenSSH
+and its superuser based configuration, we will instead consider the [[https://tinyssh.org/][TinySSH
+project]], which works well without superuser access.
+
+** TinySSH
+We also need to be able to listen for incoming TCP connections and run
+~tinysshd~ in response to a connection. This is a picture perfect scenario for
+~tcpserver~ which is part of the ~ucspi-tcp~ [[https://cr.yp.to/ucspi-tcp/tcpserver.html][set of tools]].
+
 #+begin_src bash
 sudo apt install tinysshd ucspi-tcp # for tcpserver
 # On focal it is:
@@ -15752,8 +15755,7 @@ Check the host key against the one in the container before accepting it.
 ssh -i ~/.ssh/id_ed25519_tiny -p 2200 gitpod@127.0.0.1
 #+end_src
 ** File Permissions
-A file I create in the bind mount is also a file in my checkout.
-Compare the numbers on either side before changing any permissions.
+A common issue with ~docker~ images is that the user and group permissions on the shared folders do not match the permissions within the container.
 
 #+begin_src bash
 # On the host
@@ -15768,13 +15770,17 @@ the same number can have a different name in the image. I would
 match the development account to the host when building the image,
 or [[https://rgoswami.me/snippets/docker-dev-envs/][pass the IDs when starting the container]].
 
-I have removed the commands which walked the filesystem changing
-ownership. ~find -xdev~ tests filesystem boundaries. A bind mount
-of a directory on the same filesystem can still be traversed.
 ** Conclusions
-These days I'd start with ~docker exec~. The extra process and
-port earn their keep when the program on the laptop expects to
-talk to an SSH server.
+Like many modern developers, I spend far too long messing around with continuous
+integration systems and jumping around different development environments.
+~numpy~ and other projects have opted into Gitpod as a lower barrier of entry
+method to aid contributors. Often the ~docker~ images backing these do not have
+~systemd~ or service management set up, and so local environments based off of
+such images can be a little off putting.
+
+Nothing in this post constitutes any kind of best practice. In an ideal world
+one would have either physical machines to access or well configured virtual
+machines. Nevertheless, for edge cases, this works well enough in practice.
 * DONE Fortran OOP and Python :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
@@ -17060,44 +17066,49 @@ Metcalf, Reid & Cohen 2018) are collected in
 CLOSED: [2021-12-24 Fri 18:13]
 :PROPERTIES:
 :EXPORT_FILE_NAME: revisiting-wayland-2021-archlinux
-:EXPORT_DESCRIPTION: Sway on a ThinkPad X1 Carbon in 2021. Why scaling the output left me with blurry X11 windows and what I did about Zotero and screen sharing.
+:EXPORT_DESCRIPTION: Ruminating on wayland and sway for daily use with ArchLinux
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("ArchLinux Chronoscope" "Wayland Wayfinders")
 :END:
 #+begin_quote
-On the X1 Carbon I could scale a whole output in one line.
-The trouble started when I opened Zotero.
+Ruminating on ~wayland~ and ~sway~ for daily use with ArchLinux
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*December 2021*
+*Historical Note*
 #+end_alert-heading
-These are my notes for the sixth generation X1 Carbon. The patched
-~sway~ and ~wlroots~ packages below have since disappeared. For a
-new install I'd start with the [[https://wiki.archlinux.org/title/Installation_guide][ArchWiki]] and keep the notes on
-XWayland handy for the first application that looks blurry.
+This is a December 2021 migration log. Wayland and ~sway~ HiDPI workarounds from
+that era (~sway-hidpi-git~, ~wlroots-hidpi-git~, ~i915 fastboot=1~, and
+~trizen~) have been superseded upstream, while broken commands and misplaced
+kernel parameters below have been corrected in place.
 #+end_alert
 ** Background
-My [[https://grimoire.science/working-with-wayland-and-sway/][first attempt]] at switching [[https://wiki.archlinux.org/title/Wayland][to Wayland]] ended with me back on
-Xorg. Three years later I was given a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][ThinkPad X1 Carbon]] [fn:yeahright].
-I was curious how much of the fiddling from
-the last install I could dispense with.
+[[https://grimoire.science/working-with-wayland-and-sway/][Many years ago]], I found time to make an attempt to switch away from the X11
+Window system [[https://wiki.archlinux.org/title/Wayland][to Wayland]]. At the time, I ended up switching back to Xorg, but I
+did want to revisit it. Since I returned from home recently and was gifted a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][Gen 6 ThinkPad X1 Carbon]], I had a perfect opportunity to do so [fn:yeahright].
 
+Part of this post will be interspersed with generic non-Wayland observations,
+but it has been a few years since my last setup and things have changed. Rather
+than regurgitate the fantastic [[https://wiki.archlinux.org/title/installation_guide][ArchWiki installation guide]], a FAQ style
+short-doc seems more appropriate.
+
+As before, none of these configurations should be considered
+complete/recommended/normative; *use the installation guide* and _follow the Arch Way_. These are install notes, not tutorials.
 ** ArchLinux baseline
-- *Networking* :: On this install I chose [[https://lwn.net/Articles/770991/][iwd]] and used it with ~NetworkManager~.
-- *Input devices* :: ~loadkeys~ on the console. I set the ~libinput~ options in ~sway~.
-- *Audio* :: PipeWire on this install.
+- *Networking* :: The days of ~wifi-menu~ are gone. The new ~iwd~ interface ([[https://wiki.archlinux.org/title/Iwd][ArchWiki]]) is [[https://lwn.net/Articles/770991/][the newest, swankiest kid]] on the block [fn:potificate] and works great with ~NetworkManager~
+- *Input devices* :: ~loadkeys~ for the console, ~libinput~ configurations can be handled via the window manager under Wayland
+- *Audio* :: ~pulseaudio~ works well as always, though ~pipewire~ is pretty neat as well
 - *Nix* :: Via the [[https://nixos.org/download/][multi-user install]]
-- *Time* :: [[https://wiki.archlinux.org/title/Chrony][chrony]] for the laptop.
+- *Time* :: Being as this is a laptop configuration, it is best to configure ~chrony~ ([[https://wiki.archlinux.org/title/Chrony][described here]]) as the ~ntp~ client and server of choice
 - *AUR Helper* :: ~trizen~ at the time (since moved to ~paru~ / ~yay~)
 - *Portability* :: Details are presented concisely on [[https://wiki.archlinux.org/title/Laptop][the ArchWiki]]
 - *Device details* :: The ArchWiki [[https://wiki.archlinux.org/title/Lenovo_ThinkPad_X1_Carbon_(Gen_6)][has an entry]], which includes modem setup woes and also ~throttled~ details for better power management (I ended up using [[https://github.com/erpalma/throttled][throttled]] over ~thermald~)
 - *Window and login* :: ~sway~, and ~greetd~
 *** Configurations
-After an install I generally go through ~systemctl --type=service~
-to see how much I've managed to start up at boot.
+In general the idea is to run as few services as possible so ~systemctl
+--type=service~ is very helpful.
 #+begin_src bash
 systemctl --type=service
  UNIT                                                 LOAD   ACTIVE SUB     DESCRIPTION
@@ -17114,46 +17125,32 @@ systemctl --type=service
 ...
 #+end_src
 **** rEFInd Stanzas
-The two files are easy to confuse. In my installation the
-kernel lived in ~/boot~.
+Some things I forgot which I should not have, and which should be taken in more of a RTFM vein.
+- ~/boot/refind_linux.conf~ :: for kernel parameters used with auto-detected stanzas, e.g. enabling app-armor everywhere via ~lsm=landlock,lockdown,yama,apparmor,bpf~
+  - This *is not* where boot stanzas are to be defined
+- ~/boot/EFI/refind/refind.conf~ :: for manual stanzas, settings, themes and other things
 
-- ~/boot/refind_linux.conf~ :: Options for kernels rEFInd finds in that directory.
-- ~/boot/EFI/refind/refind.conf~ :: The menu, themes and any entries I write by hand.
-
-For a manual entry, ~volume~ tells rEFInd where to look for the
-kernel and the initramfs. The ~root=UUID=...~ on the kernel command
-line identifies the root filesystem. ~cat /proc/cmdline~ tells me
-which options actually reached the kernel.
-
-There is another way of getting this wrong. If ~/boot~ is a
-separate filesystem I need it mounted when I update the kernel.
-Otherwise the new files land in the directory underneath the mount
-and rEFInd still finds the old kernel. Hence the entry in
-~/etc/fstab~.
+Also random observations.
+- If ~/boot~ is a separate filesystem, ~/etc/fstab~ should mount it correctly otherwise updates get messed up
+- ~cat /proc/cmdline~ will dump the current kernel parameters
+- ~options "root=UUID=BLAH"~ or ~root=PARTUUID=BLAH~ selects the *arch* root partition, not the *boot* partition
+  - ~volume~ in a manual stanza selects the boot/ESP partition (or filesystem) where the kernel and initramfs live
 **** Network and Time
-For the [[https://wiki.archlinux.org/title/NetworkManager#Using_iwd_as_the_Wi-Fi_backend][iwd backend]] I put the following in
-~/etc/NetworkManager/conf.d/wifi_backend.conf~.
+Networking with ~iwd~ is very well [[https://wiki.archlinux.org/title/Iwd][described on the ArchWiki]], with the exception of its interaction with NetworkManager which essentially involves configuring it to use the IWD backend via ~/etc/NetworkManager/NetworkManager.conf~:
 #+attr_html: :title /etc/NetworkManager/NetworkManager.conf
 #+begin_src conf
 [device]
 wifi.backend=iwd
 #+end_src
-Both processes turn up in the listing above. With this backend
-NetworkManager starts ~iwd~ itself. There is no need to enable
-~iwd.service~ separately.
-I used the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
+With the [[https://wiki.archlinux.org/title/NetworkManager#Using_iwd_as_the_Wi-Fi_backend][iwd backend]], NetworkManager starts ~iwd~ itself.
+Personally I combine this with the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
 ***** Eduroam
-My notes for ~iwctl~ had a TTLS profile with a couple of
-placeholders for the username and domain. That leaves out how to
-check the authentication server's certificate and which server name
-to expect. Both depend on the university that issued the account.
-
-Pick your *home* institution in the [[https://cat.eduroam.org/][eduroam configuration tool]].
-If it isn't listed, get the profile from your own IT department.
+For the most part, auto configuration works. However, for ~eduroam~
+the certificate and server name need to match one's home institution.
+I have left out the incomplete example. The [[https://cat.eduroam.org/][eduroam configuration tool]]
+has the profiles for participating institutions.
 ***** Mobile broadband
-For the Fibocom L850-GL I used my fork of the experimental
-~xmm7360-pci~ driver. At the time I needed patches that
-hadn't made it upstream. The APN below is specific to the SIM.
+The Fibocom L850-GL hardware can be setup via the experimental native xmm7360-pci driver. Unfortunately, upstream has not processed a couple of important pull requests. So using my fork (install the Python dependencies through ~pacman~ rather than running ~sudo pip~ against the system Python, which Arch's PEP 668 policy blocks):
 #+begin_src bash
 git clone https://github.com/HaoZeke/xmm7360-pci.git
 cd xmm7360-pci
@@ -17162,84 +17159,91 @@ make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is # or whatever your apn is
 #+end_src
-I checked for the new interface with ~ip addr~.
+To test that everything is working, a new device should have shown up with ~ip addr~.
 #+begin_src bash
 6: wwan0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN group default qlen 1000
     link/none
 #+end_src
-I also looked for an ~inet~ address on ~wwan0~. I had to repeat
-the following steps whenever I needed mobile broadband.
+It should have some ~inet~ addresses as well. Unfortunately, the steps above need to be run every time, so whenever needed:
 #+begin_src bash
 make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is
 #+end_src
 **** Audio
-I still had one use for ~/etc/libao.conf~, namely
-[[https://github.com/PromyLOPh/pianobar][pianobar]]. I kept the [[https://grimoire.science/working-with-wayland-and-sway/][same settings]] with PipeWire.
+As [[https://grimoire.science/working-with-wayland-and-sway/][discussed earlier]], no special requirements need to be considered beyond
+setting up ~/etc/libao.conf~ which in itself is only needed for [[https://github.com/PromyLOPh/pianobar][pianobar]].
 #+attr_html: :title /etc/libao.conf
 #+begin_src conf
 default_driver=pulse
 # dev=default
 quiet
 #+end_src
-
+Actually this also holds true for ~pipewire~ and that's pretty much what I
+decided to go with this time around.
 **** Snap and AppArmor
-I had better luck with the Snap build of Telegram under Wayland.
-On this machine enabling ~apparmor.service~ added a few seconds
-to the boot time. I ended up building the applications I wanted
-on Arch and leaving ~snapd~ out of this install.
+In general, it seems that ~snap~ packages have better support for ~wayland~,
+like for Telegram. Setting this up involves working out ~apparmor~ as well via
+the kernel parameters. However, for me and some other people apparently,
+enabling ~apparmor.service~ corresponds to taking a few seconds of added boot
+time. Unacceptable for me at any rate. So no ~snapd~ either.
+
+Flatpak uses namespaces, but honestly on an ArchLinux machine it is always
+better to just build things.
 **** Intel graphics
-For [[https://wiki.archlinux.org/title/Intel_graphics][Intel graphics]] I checked which options the running driver saw.
+Following along the [[https://wiki.archlinux.org/title/Intel_graphics#Enable_GuC_/_HuC_firmware_loading][standard wiki page]], I ended up setting ~fastboot~ and ~enable_fbc~, verified with:
 #+begin_src bash
 sudo systool -m i915 -av
 #+end_src
-This was my ~/etc/modprobe.d/i915.conf~ in 2021. The
-~intel_iommu=on,igfx_off~ option belongs on the kernel command
-line. I'd check which parameters the installed kernel still
-accepts before reusing any of these settings.
+The ~i915~ module options go in ~/etc/modprobe.d/i915.conf~ (note that ~fastboot=1~ became the default and was deprecated on newer kernels; ~intel_iommu=on,igfx_off~ is a kernel command-line parameter for ~/boot/refind_linux.conf~, not a ~modprobe.d~ option):
 #+attr_html: :title /etc/modprobe.d/i915.conf
 #+begin_src conf
 options i915 enable_fbc=1 fastboot=1
 #+end_src
 ** Window / Session Management
-After years of X11 and its [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]]
-I was hoping to spend a bit less time with [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][xorg.conf]].
+Window and session managers are not exactly a dime a dozen. The X window system
+has served me well for many many years yet, for this post, of the X window
+system, the [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][less said the better]]. Wayland on the other hand, is fast, shiny, and
+doesn't as yet have [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]].
 ** Sway basics
-Coming from the tiling managers on macOS, I was surprised at
-how much of my old ~i3-gaps~ setup felt familiar in ~sway~.
+~Weston~ remains the reference implementation, and GNOME has continued
+championing the cause of Wayland which is great. However, since my foray
+in 2018; tiling window managers have come a long way. Migrating away from the
+MacOS' "tiling managers" was smooth and very reminiscent of my older ~i3-gaps~
+setup.
 *** High DPI
-I could already scale an output by a factor of 1.5 in ~sway~.
+An interesting quirk of ~sway~ in 2021 was that independent XWayland scaling was still [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][at the draft
+stage]]. For the most part this is becoming a non-issue as more applications
+support Wayland out of the box, or at least optionally.
 
-#+begin_src bash
-swaymsg output "$MON" scale 1.5
-#+end_src
-
-Here ~$MON~ is the output name from ~swaymsg -t get_outputs~.
-The trouble was what happened to an X11 window on that output.
-Scaling up the image of a small window gives me a bigger window
-with the same number of pixels in the original text. I'd much
-prefer to have the application draw the text at the size I need.
-
-In 2021 the [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][XWayland patches]] let me set ~xwayland force scale 2~
-separately. I tried the following AUR packages for the Java
-applications, particularly Cryptomator.
+However, certain applications were unusable without the HiDPI support patches,
+including most ~java~ packages like ~cryptomator~. At the time, that meant grabbing the
+patched AUR forks (now retired as upstream Wayland/XWayland scaling matured):
 #+begin_src bash
 # 2021 workaround; these patched AUR forks are retired
 trizen -S sway-hidpi-git wlroots-hidpi-git xorg-xwayland-hidpi-git
 #+end_src
 
-It worked up to a point. The icons were a mess and I was
-still setting environment variables in individual desktop files.
+Note that by default ~sway~ supports fractional scaling too via, ~swaymsg output
+$MON scale 1.5~ and also when in the configuration. However, the patches are
+required for ~xwayland force scale 2~ and sundry commands.
+
+#+begin_quote
+This turned out to be a dead end, even though it worked reasonably well, the scaling of icons was messy and it still necessitated a set of environment variables for Desktop entries
+#+end_quote
 
 *** Display management
-~WhyNotHugo~ [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][made the case for a display manager]]. I liked having
-one place to start the graphical session, with a greeter to come
-back to if the window manager died. ~agreety~ would do. I went
-with ~tuigreet~.
+A Reddit user ~WhyNotHugo~, has an excellent [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][line of reasoning]] for why a display
+manager is needed, rephrased to be:
+- Enough system users / applications expect the existence of a ~display-manager~ including ~systemd-logind~ and ~plymouth~
+- No special handling needs to be done to ensure only ~tty1~ spawns a graphical session
+- The DM is meant to ensure that window manager crashes don't yield an unlocked desktop
 
-I had ~greetd~ run =/usr/local/bin/sway-run.sh=. That put the
-[[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][session variables]] in one place.
+Anyway, the basic ~agreety~ should suffice for the most part; though a more
+pleasant setup is with ~greetd-tuigreet~.
+
+More importantly, the session itself should include the appropriate environment
+variables as [[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][described here]] and reproduced below. Essentially this involves using a runner script, ~/usr/local/bin/sway-run.sh~ which ensures the correct variables are setup.
 #+attr_html: :title /usr/local/bin/sway-run.sh
 #+begin_src bash
 #!/bin/sh
@@ -17254,7 +17258,7 @@ export XDG_CURRENT_DESKTOP=sway
 exec systemd-cat --identifier=sway sway "$@"
 #+end_src
 
-Here is ~/usr/local/bin/wayland_enablement.sh~.
+Where the sourced file is:
 #+begin_src bash
 #!/bin/sh
 export GDK_BACKEND=wayland,x11
@@ -17268,13 +17272,14 @@ export _JAVA_AWT_WM_NONREPARENTING=1
 export BEMENU_BACKEND=wayland
 #+end_src
 
-In ~/etc/greetd/config.toml~ the command for ~tuigreet~ was then
-~tuigreet --cmd /usr/local/bin/sway-run.sh~.
+Now instead of using ~tuigreet --cmd sway~ in ~/etc/greetd/config.toml~ we can
+use ~sway-run~ as the ~cmd~.
 
-The second half of ~GDK_BACKEND=wayland,x11~ mattered. Without
-the fallback, Zotero could give me ~Error: cannot open display: :0~.
-Enpass needed ~xcb~ so I gave it its own desktop entry in
-~$HOME/.local/share/applications/enpass-xcb.desktop~.
+It is important to optionally provide ~GDK_BACKEND~ with a fallback option
+otherwise ~zotero~ and others might fail with ~Error: cannot open display: :0~.
+
+This still breaks for a bunch of special cases for which I went with a
+specialized ~.desktop~ file in ~$HOME/.local/share/applications/enpass-xcb.desktop~. For example, consider the ~enpass~ file (since it only supports ~xcb~):
 
 #+attr_html: :title ~/.local/share/applications/enpass-xcb.desktop
 #+begin_src ini
@@ -17285,21 +17290,22 @@ Exec=env QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=2 enpass
 Icon=enpass
 #+end_src
 
-By then I was back to keeping a list of exceptions.
+However, this is still not ideal.
 
 ** XWayland proxies
-[[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] was working on isolating XWayland in a virtual
-machine. What interested me was the proxy. I could send a couple
-of X11 applications through it and leave the Wayland clients
-alone. One catch when debugging this setup is that ~xlsclients~
-on the original display won't list the clients on the second one.
+Rather than work with the patched ~sway~ and ~wlroots~ packages, a recent
+approach by [[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] based on isolating the XWayland setup works a lot
+better for high DPI screens and systems. There are some caveats and still
+requires modified desktop files, but it works a lot better and has fewer bugs
+than the standard XWayland setup with ~sway~. However, ~xlsclients~ does not
+track the X11 applications started in the manner described here.
 #+begin_src bash
 git clone https://github.com/talex5/wayland-proxy-virtwl.git
 cd wayland-proxy-virtwl
 opam install .
 # Installs to $HOME/.opam/default/bin/wayland-proxy-virtwl
 #+end_src
-On my screen I used ~Xft.dpi:150~ and ~--x-unscale=2~ together.
+For my system, the corresponding service required both a change in DPI, and the "unscaling".
 #+begin_src ini
 [Unit]
 Description=Wayland-proxy-virtwl
@@ -17311,21 +17317,18 @@ ExecStart=%h/.opam/default/bin/wayland-proxy-virtwl --tag="[my-vm] " --wayland-d
 WantedBy=default.target
 #+end_src
 
-In a systemd user unit ~%h~ expands to my home directory. With
-the service in place I could launch Enpass and GVim like so.
+Systemd's ~%h~ specifier expands to the user's home directory inside user units. Now any subsequent X11 applications can be used via:
 #+begin_src bash
 systemctl --user restart wayland-proxy-virtwl.service
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 enpass
 DISPLAY=":0" GDK_BACKEND="x11"  WAYLAND_DISPLAY="wayland-1" gvim
 #+end_src
-I kept the ~[my-vm]~ tag in the title bar so I could tell at a
-glance which window I was looking at. I still needed
-~xorg-xwayland~ and the occasional restart.
+When things work out, then the applications will have ~[my-vm]~ in the window title. This still requires that ~xorg-xwayland~ be installed, and in some situations it needs to be restarted, but by and large this is a smooth setup.
 ** Miscellaneous
 *** Terminal Emulators
-I liked ~foot~ for much the same reason I like ~emacsclient~.
-With ~foot -s~ running I could get another terminal with
-~footclient~.
+Though ~kitty~ and a few other stalwarts do support ~wayland~, foot seems to be
+the fastest, especially since it has a server client mode much like ~emacs~ with
+~foot -s~ and ~footclient~.
 *** Screenshots
 ~slurp~ and ~grim~ still function well together. This makes it mostly painless.
 #+begin_src bash
@@ -17333,57 +17336,60 @@ slurp | grim -g - - | wl-copy
 #+end_src
 Typically this is bound to ~WIN+O~ for me.
 *** Screen Recorders
-I couldn't [[https://github.com/swaywm/sway/issues/4358][share my screen]] from the Zoom client in ~sway~.
-Firefox with PipeWire passed the [[https://mozilla.github.io/webrtc-landing/gum_test.html][getUserMedia test]].
-For recordings I found a [[https://github.com/foxcpp/ssr-wlroots][fork of SimpleScreenRecorder]] that
-could record the Wayland desktop. Its own window needed XWayland.
+Unfortunately, the ~zoom~ desktop client [[https://github.com/swaywm/sway/issues/4358][does not support]] ~sway~ which is
+problematic. However, with pipewire setup, Firefox passes the [[https://mozilla.github.io/webrtc-landing/gum_test.html][gUM test]] for
+screen-sharing which is good enough. For recording stuff, OBS has a plugin, but
+[[https://github.com/foxcpp/ssr-wlroots][simplescreenrecorder has a fork]] which works out of the box, with XWayland
+required for the UI though.
 #+begin_src bash
 trizen -S simplescreenrecorder-wlroots-git
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" simplescreenrecorder
 #+end_src
 *** Reference Management
-I use Zotero with [[https://turtletech.us/zotero][WebDAV sync]]. Sending it through the proxy
-gave me errors. With the regular display I could at least adjust
-the scale in ~$HOME/.zotero/zotero/$PROFILE/user.js~.
+I've been a ~zotero~ user for many years now (with [[https://turtletech.us/zotero][WebDAV sync]]), however it suffers from the same
+UI scaling issues and cannot be fixed either by forcing ~xwayland~ execution nor
+by trying other scaling methods. The last resort is to set up a ~user.js~ file in ~$HOME/.zotero/zotero/$PROFILE/user.js~ with:
 #+attr_html: :title ~/.zotero/zotero/$PROFILE/user.js
 #+begin_src js
 user_pref('layout.css.devPixelsPerPx', '2');
 user_pref("extensions.zotero.fontSize", "0.3");
 #+end_src
 
-The toolbar and the preferences were still too big. The list
-of papers was usable.
+With this, the toolbar text is still too large, as are all the preference text elements, however it is still moderately usable.
+
+Somehow this does conflict and error out with the proxied XWayland, but the regular settings work alright.
 *** Mail Clients
-I [[Reclaiming Email with Astroid][like Astroid]]. I was also tempted by the idea of running
-Mailpile locally [fn:welldesc], though it still depended on
-Python 2 at the time. Thunderbird had the considerable advantage
-of working on Wayland as it stood.
+The mail client story is increasingly complicated on Linux machines in general.
+Since Thunderbird tanked with XUL ecosystem eons ago there haven't been many
+contenders. Given the situation with window management, a ~localserver~ approach
+to web-clients like Mailpile [fn:welldesc] would have been perfect... Except it
+is still based around ~python2~ and shows no sign of moving forward. I really
+[[Reclaiming Email with Astroid][like Astroid]], but it doesn't seem to have been updated in a while either. Thunderbird works fine too, and does not require XWayland which is a plus point.
 *** Electron
-For Electron 13 I used the following flags.
+Anything with a recent electron binary (around 13) will just need a few flags.
 #+begin_src bash
 code --enable-features=UseOzonePlatform --ozone-platform=wayland
 obsidian --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
 *** Browsers
-I stuck with Firefox.
-
+Personally I prefer ~firefox~ in spite of its shitty tendencies on the regular editions (e.g. not allowing unsigned extensions).
 **** Firefox
-Building the AUR package gave me enough trouble that I went
-with the developer edition and ~MOZ_ENABLE_WAYLAND=1~.
+Firefox's ~wayland~ build on the AUR remains a nightmare to compile and work
+with. The developer version can leverage the ~MOZ_ENABLE_WAYLAND=1~ to get
+reasonably good results.
 **** Chrome
-With Chrome in December 2021 I had to ask for Wayland explicitly.
+As of this post the stable branch of ~google-chrome~ does indeed support Wayland with a switch:
 #+begin_src bash
 google-chrome-stable --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
-For the development build on Arch I could leave the flags in
-~$XDG_CONFIG_HOME/chrome-dev-flags.conf~.
+The stable branch is rather boring anyway, on Arch Linux at least, the launchers support ~$XDG_CONFIG_HOME/chrome-dev-flags.conf~ or its equivalents.
 #+attr_html: :title $XDG_CONFIG_HOME/chrome-dev-flags.conf
 #+begin_src conf
 --enable-features=UseOzonePlatform
 --ozone-platform=wayland
 #+end_src
 *** RStudio
-For RStudio I forced XWayland and adjusted the fonts.
+No ~wayland~ support. Needs to be forced into ~xwayland~ and have the fonts scaled via:
 #+attr_shortcode: :group xwayland :label Start RStudio
 #+begin_code-tabs
 #+attr_shortcode: :label HiDPI setup :key hidpi
@@ -17400,111 +17406,152 @@ DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_SCALE_FACTOR=2 QT_QPA_PLATFORM=xcb 
 #+end_tab
 #+end_code-tabs
 ** Conclusions
-I kept ~sway~ this time. That may sound odd after all the
-paragraphs on XWayland, but most of those paragraphs are about
-the same handful of applications. Once I had their desktop files
-sorted out I could get on with things.
+Things have definitely improved in three years, however the overall aggravation
+and microaggressions which come with working around window manager issues seem
+to be too high a price for the potential battery / quality of life savings. In
+particular, as before, forcing programs to run in ~xwayland~ makes them
+effectively worse than their ~x11~ counterparts and requires far more
+maintenance load. It seems likely then, that in spite of great progress it is
+still probably best to stick to X11; especially for new users who might not
+immediately suspect the display server as a source of buggy UX elements (or
+screen-sharing woes).
 
-Would I have asked someone installing Arch for the first time
-to do all this? Probably not. If Zotero opens with an enormous
-toolbar and the next application looks fine, the display server
-is quite a way down the list of things I'd think to blame.
+Though the conclusions above are still valid, with the XWayland fixes, this is definitely viable and will remain my daily driver.
 
-[fn:yeahright] Naturally the colour of the bike shed and the wool of a llama took precedence over whatever I was meant to be doing.
+[fn:yeahright] This precludes any actual tasks I have, naturally, the color of the bike shed and the wool of a Llama take precedence
+[fn:potificate] Naturally I haven't really taken time to dive into why, as evidenced by the many many many adjectives
 [fn:welldesc] A good initial set of thoughts on this are provided by [[https://emeraldreverie.org/2018/10/03/first-impressions-of-mailpile/][this post]]
 * DONE Spack and PyTorch Development Workflows :@notes:@research:ramblings:pytorch:hpc:spack:
 CLOSED: [2022-04-24 Sun 19:16]
 :PROPERTIES:
 :EXPORT_FILE_NAME: spack-pytorch-dev-workflow
-:EXPORT_DESCRIPTION: Build a local PyTorch branch with Spack, check which copy Python imports and compare it with a release using the same CPU options.
+:EXPORT_DESCRIPTION: pytorch local development environments without tears, root access or spack dev-build
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("HPC")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
-I wanted to change a line in PyTorch and have Spack build the tree
-I was looking at.
+~pytorch~ local development environments without tears, root access or ~spack dev-build~
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*April 2022*
+*Historical Note*
 #+end_alert-heading
 The two patches below are for the [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py][recipe from 17 April 2022]].
-Spack now keeps its [[https://github.com/spack/spack-packages][packages in a separate repository]]. For an
-editable install of PyTorch today, see the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][contributing guide]].
+Since then, Spack replaced ~concretization: together~ with
+~concretizer: { unify: true }~, Spack 1.0 split built-in recipes into the
+~spack-packages~ repository, the ~+debug~ PR (#30267) was merged upstream, and
+PyTorch renamed ~master~ to ~main~ and moved from ~python setup.py develop~ to
+~pip install --no-build-isolation --no-deps -e .~.
 #+end_alert
 ** Background
-I spend a good deal of my time logged into machines with considerably
-more cores than my laptop. Where I can't use Nix I generally reach for
-micromamba. In this case I wanted to change the sources of one of the
-packages and keep the compiler and the libraries I had built it with.
+Build systems are a bit of a nightmare. I spend most of my time SSH'ed into more
+powerful CPU machines, and sometimes on machines with more exotic compute
+devices. ~micromamba~ is typically my poison of choice where ~nix~ is not
+an option.
 
-There are two places to look when an edit appears to have had no
-effect. Which tree did we build? Which copy did Python import?
+However, ~micromamba~ doesn't allow a whole lot in the way of setting up
+environments which do not use packages already on ~conda-forge~. [[https://spack.readthedocs.io/en/latest/getting_started.html][Spack]] fills a
+nice niche for such situations[fn:whatelse]. Additionally, it can be coerced
+into use for local development and the same cannot easily be said of ~conda~
+based workflows.
 ** Humble Origins
-The commit matters here. The day after I wrote this post the recipe
-gained one of the options we are about to add by hand.
-
+We'll start from scratch, grabbing ~spack~ and bootstrapping ~clingo~ for its
+dependency resolution as per [[https://spack.readthedocs.io/en/latest/getting_started.html][the documentation]].
 #+begin_src bash
 git clone -c feature.manyFiles=true https://github.com/spack/spack.git
 git -C spack switch --detach a405a6efe3f51ba15555bbaf6d631c2c30664d6b
-. spack/share/spack/setup-env.sh
-spack spec zlib
+. spack/share/spack/setup-env.sh # Assumes zsh || bash
+spack spec zlib # Or anything really
 #+end_src
 *** Environments and Purity
-I used a directory for my development environment and a named
-environment for the comparison. Both have a manifest, ~spack.yaml~,
-and a lock file, ~spack.lock~, once Spack has worked out the
-dependencies. I can keep the first manifest beside my changes.
-** Basic Anonymous Environments
-We can start with just IPython.
+Unlike ~nix~, ~spack~ does not offer strong guarantees of purity. There are
+primarily two approaches to using environments in ~spack~, somewhat analogously
+to the ~conda~ environment logic.
 
+- *Named Environments* :: These are essentially equivalent to ~conda~ environments, and can be activated and deactivated at will. However, the folder structure in this case, along with the dependencies are localized within ~$SPACK_ROOT/var/spack/environments/$ENV_NAME~
+- *Anonymous Environments* :: These can be setup inside any directory, and can be activated and deactivated (~despacktivate~ works on both named and anonymous environments). These are useful for development environments.
+
+We will use both kinds of environments. Additionally, ~spack~ supports multiple
+~variants~ which can be queried by ~spack info $PKG_NAME~. These are used to
+support various build configurations while providing a unified interface build
+through ~spack install~.
+** Basic Anonymous Environments
+For starters we will need to setup a development environment.
 #+begin_src bash
 mkdir spackPyTorch
 cd spackPyTorch
 spack env create -d .
-spack -e . add py-ipython
-spack -e . config edit
 #+end_src
-
-Here is my small ~spack.yaml~. I used ~together~ to ask the solver
-to consider the specs in one go. The corresponding setting in
-[[https://spack.readthedocs.io/en/latest/environments.html][recent Spack environments]] is ~concretizer: {unify: true}~.
-
+To ensure that the dependencies are resolved consistently, the ~concretization~
+option needs to be set to ~together~ (on Spack 0.18+, ~concretizer: { unify: true }~). We will start by adding some packages.
+#+begin_src bash
+spack -e . add py-ipython
+spack -e . config edit # Make changes
+#+end_src
+For ease of manual customization, it is best to lightly edit the ~spack.yaml~
+file to have each dependency on its own line. At this point a bare-minimum
+near-empty environment is ready.
+#+attr_html: :title spack.yaml
 #+begin_src yaml :hl_lines 5
 spack:
   specs:
     - py-ipython
   view: true
-  concretization: together
+  concretization: together # Spack 0.18+: concretizer: { unify: true }
 #+end_src
-
+To ensure dependencies are resolved simultaneously, ~concretization~ is set to
+~together~.
 #+begin_src bash
-spack -e . concretize
+spack -e . concretize # doesn't install
+spack -e . install
+spack env activate . # or spacktivate .
+# Can also use the fully qualified path instead of .
+#+end_src
+Recall that changes are propagated via:
+#+begin_src bash
+spack -e . concretize --force
 spack -e . install
 #+end_src
+This establishes baseline environments, but precludes setting up development
+workflows. Most packages can be included as described above, with the exception
+of compiler toolchains.
 *** Compiler Setups
-Suppose I also need a Fortran compiler for OpenBLAS. With the
-compiler outside the environment I can use it again for the baseline.
-
+Setting up compiler toolchains like a ~fortran~ compiler (perhaps for
+~openblas~) can take a bit more effort. Although this discussion will focus on
+obtaining a ~fortran~ compiler it is equally applicable to updating a version.
+For ~spack~, unlike many system package managers, ~gcc~ will install the ~C~,
+~C++~ and ~Fortran~ toolchains. Thus:
 #+begin_src bash
-spack install gcc@11.2.0
-spack compiler find "$(spack location -i gcc@11.2.0)"
-spack compilers
+spack env deactivate
+spack install gcc@11.2.0 # will take a while
 #+end_src
-
-A list of compilers under ~definitions~ does nothing until we use
-it. For a single compiler I can put the constraint on the spec
-itself, as in ~py-ipython%gcc@11.2.0~. We will do this for PyTorch.
+Now we need to let ~spack~ register this compiler.
+#+begin_src bash
+spack compiler find "$(spack location -i gcc@11.2.0)"
+spack compilers # should now list GCC 11.2.0
+#+end_src
+Finally we can edit our ~spack.yaml~ environment to reflect the new compiler toolchain.
+#+attr_html: :title spack.yaml
+#+begin_src yaml :hl_lines 3
+spack:
+  specs:
+    - py-ipython%gcc@11.2.0
+  view: true
+  concretization: together
+#+end_src
+One of the nicer parts of ~spack~ being an HPC environment management tool is
+that there is first-class support for proprietary compiler toolchains like Intel
+and families of compilers can also be specified with the ~%intel~ syntax as
+well. Much [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_configuration.html#yaml-format][more fine-tuning]] is also possible including registering system
+compilers if required.
 ** PyTorch Local Development
-My branch was called ~npeye~. I originally set the recipe's ~git~
-attribute to point at my fork. That also sent Spack to the fork for
-release tags. Try looking up ~v1.11.0~ there and then [[https://github.com/pytorch/pytorch/releases/tag/v1.11.0][upstream]].
-
-There is a smaller change. The [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/fetch_strategy.py#L1609-L1623][fetcher]] lets us set a Git URL for
-one version. We also need to keep the branch name out of
-~PYTORCH_BUILD_VERSION~. Save this as ~branch.diff~.
+One of the caveats of local development with ~spack~ is that changing the
+base URL in the recipe affects release tags as well. The [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/fetch_strategy.py#L1609-L1623][fetcher]] allows us
+to set the URL for a single version.
+The patch is minimally complicated, for a fork and a working branch like ~npeye~
+it would look like this diff:
 
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
@@ -17531,9 +17578,9 @@ diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/re
              env.set('PYTORCH_BUILD_NUMBER', 0)
 #+end_src
 
-I wanted to stop in the debugger. At the time I needed this second
-patch, ~debug.diff~. [[https://github.com/spack/spack/pull/30267][The debug variant]] went in on 25 April.
-
+However, in 2022 there was one rather important variant missing for local
+development, ~DEBUG~. At the time, the patch below added it ahead of
+[[https://github.com/spack/spack/pull/30267][upstream PR #30267]] (since merged):
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
 --- a/var/spack/repos/builtin/packages/py-torch/package.py
@@ -17561,53 +17608,56 @@ diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/re
          elif '~onnx_ml' in self.spec:
 #+end_src
 
-We can check both patches against the pinned tree before applying
-them. Run these from ~spackPyTorch/~.
+Save the two patches as ~branch.diff~ and ~debug.diff~ in ~spackPyTorch~.
 
 #+begin_src bash
 git -C "$SPACK_ROOT" apply --check "$PWD/branch.diff" "$PWD/debug.diff"
 git -C "$SPACK_ROOT" apply "$PWD/branch.diff" "$PWD/debug.diff"
 spack info py-torch
 #+end_src
-
+All together now the variants can be used in conjunction with the development
+branch.
 *** CPU
-I used to pass a long list of ~USE_~ variables to ~setup.py~. The
-recipe has variants for many of them. For instance, ~+debug~
-selects debug mode and =~cuda= leaves out CUDA.
-
+Normally, for a CPU build we would setup something like the following (modern
+PyTorch replaces ~python setup.py develop~ with ~pip install --no-build-isolation --no-deps -e .~):
+#+begin_src bash
+DEBUG=1 USE_DISTRIBUTED=0 USE_MKLDNN=0 USE_CUDA=0 BUILD_TEST=0 USE_FBGEMM=0 USE_NNPACK=0 USE_QNNPACK=0 USE_XNNPACK=0 BUILD_CAFFE2=0 USE_KINETO=0 python setup.py develop
+#+end_src
+The rationale behind the build flags can be found in the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][upstream contributing
+guide]]. For us, this translates to
+(with the patch added for ~debug~):
 #+begin_src bash
 spack env activate .
 cpu='py-torch@npeye%gcc@11.2.0+debug~cuda~fbgemm~mkldnn~nnpack~qnnpack~test'
 spack add "$cpu"
+#+end_src
+However, we need to also register this package for development (with the branch
+setup previously), which is accomplished by:
+#+begin_src bash
 spack develop py-torch@npeye
 spack concretize --force
-spack install
 #+end_src
-
-In this version of [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/cmd/develop.py][spack develop]], the default directory is the
-package name relative to the environment. If it doesn't exist Spack
-fetches the sources. The branch moved after April. Record the
-revision you actually have.
-
+This generates a sub-directory ~py-torch~ with the right branch checked out,
+along with the dependencies needed for the build. Additionally, the
+~python~ version is also localized to the ~spack~ installation spec.
 #+begin_src bash
+spack install
 git -C py-torch rev-parse HEAD
 python -c 'import torch; print(torch.__file__); print(torch.version.git_version)'
 #+end_src
-
-I run the Python command outside ~py-torch/~. Otherwise the source
-directory itself is on the import path. After editing the code in
-~py-torch/~ I run ~spack install~ again.
+If additional dependencies are required for testing or other purposes, they are
+easily obtained. After making changes ~spack install~ will rebuild with the
+appropriate flags.
 *** CUDA Setup
-The example uses CUDA 11.3. The version in the header of [[https://docs.nvidia.com/deploy/nvidia-smi/index.html][nvidia-smi]] tells us
-what the driver supports. To identify the compiler on the path I use
-~nvcc --version~. To see which toolkit Spack chose I look in the
-concretized spec.
+The good news is that updating the build system to use CUDA is very
+straightforward. To avoid having to clean the CPU build I use a separate
+directory for this one. The CUDA version in ~nvidia-smi~ refers to the
+driver. Check the toolkit with ~nvcc --version~.
+One caveat of CUDA installations (which cannot be dealt with here) is that
+~spack~ needs to have read/write access to ~/tmp/cuda-installer.log~ because of
+a [[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][ridiculous upstream bug]].
 
-The 2022 recipe also [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py#L86-L88][requires a compute capability]]. Here is a
-separate manifest for a device with compute capability 8.0. I would
-start in another directory for this build. There is no reason to
-clean out a tree containing local edits to change the build options.
-
+Finally we update the ~spack.yaml~ to reflect our new changes:
 #+attr_html: :title spack.yaml
 #+begin_src yaml
 spack:
@@ -17633,14 +17683,9 @@ spack develop
 spack concretize
 spack find -c
 #+end_src
-
-One detail on a shared machine was the toolkit installer writing to
-[[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][/tmp/cuda-installer.log]]. A log left by another user could prevent
-the installation.
 ** Baseline Environment
-For a comparison on the CPU I can now ask the same recipe for the
-release tag. I'll keep the switches and change the version.
-
+Finally, to test changes against the upstream release (~py-torch@1.11.0~),
+it is useful to define a named environment:
 #+begin_src bash
 spack env deactivate
 spack env create pytorchBaseline
@@ -17653,11 +17698,14 @@ python -c 'import torch; print(torch.__file__); print(torch.version.git_version)
 spack env deactivate
 #+end_src
 ** Conclusions
-The last two lines of Python output are the ones I want beside a
-bug report. They tell me which installation I imported and which
-revision it came from. A release and a moving branch can differ by
-many commits. To attribute a change to one patch I would run the
-same test on either side of that commit and compare the lock files.
+Dependency management is always painful. CUDA management doubly so. Better
+workflows with [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_developer_workflows.html][spack dev-build]] are available for some packages, [[https://github.com/kokkos/kokkos/blob/master/Spack.md][like KOKKOS]], but
+~spack dev-build~ doesn't work yet for ~pytorch~, and also appears to be removed
+from the present set of tutorials. Personally, I'd still prefer ~nix~, but where
+~micromamba~ falls short in terms of source builds, ~spack~ is a good
+alternative, if one has the resources to rebuild everything needed.
+
+[fn:whatelse] It also integrates nicely with typical HPC modular workflows like LMod and has reasonable support for Windows
 * DONE Supplements for SciPy 2022 :@conferences:@research:presentations:ramblings:fortran:python:posters:
 CLOSED: [2022-11-15 Tue 23:28]
 :PROPERTIES:
