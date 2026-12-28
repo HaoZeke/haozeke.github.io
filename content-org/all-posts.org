@@ -6917,50 +6917,53 @@ A lot has happened on the tooling end, even though the documentation itself has 
 CLOSED: [2026-02-02 Mon 08:26]
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-cpp-dox-sph-doxyrest
-:EXPORT_DESCRIPTION: How I get from C++ declarations to the Python manual. Doxygen writes XML, doxyrest uses Lua and reStructuredText, and Sphinx ties the two APIs together.
+:EXPORT_DESCRIPTION: Unifying C++ and Python documentation.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("C++ documentation practices")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/dot-doxyrest-workflow.png")
 :END:
 #+BEGIN_QUOTE
-I went looking for a C++ function in the Python manual.
-For once I would like to find it there.
+Unifying C++ and Python documentation.
 #+END_QUOTE
 ** Background
-I can usually find what to put in an [[https://eondocs.org][eOn]] input file.
-Finding the C++ function which uses it can take me a little longer.
-For [[https://docs.dseams.info][d-SEAMS]] and [[https://symengine.org/symengine/md_md_doc_guide.html][SymEngine]] I have used Doxygen directly.
-I have also [[Documenting C++ with Doxygen and Sphinx - Exhale][written about]] using ~exhale~ and ~breathe~ with Sphinx
-[fn:: See also [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]].].
-This time I want to look up the Python binding and its C++ implementation
-in the same index.
+For almost half a decade my C++ projects have been either scoped to where plain
+Doxygen works well enough [fn:: e.g. [[https://docs.dseams.info][d-SEAMS]], or [[https://symengine.org/symengine/md_md_doc_guide.html][Symengine]]], or largely
+undocumented at the C++ API level [fn:: e.g. [[https://eondocs.org][eOn]], which works out since
+computational chemists don't write C++ anyway, the user-docs and YAML are
+enough]. While integrating with Sphinx via ~exhale~ or ~breathe~ [[Documenting C++ with Doxygen and Sphinx - Exhale][shown earlier]] [fn:: or in [[https://chemfiles.org/chemfiles/0.10.4/classes/frame.html][Chemfiles]]] works well, it often
+fails to provide a smooth source code view or struggles with modern C++
+constructs.
 
-During the [[SymEngine and the Season of Docs][2020 Season of Docs for SymEngine]] I used Doxygen with
-[[https://github.com/HaoZeke/doxyYoda][doxyYoda]], a theme I have also used for Fortran projects
-such as [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: For Fortran there is also [[https://forddocs.readthedocs.io/en/stable/][FORD]].].
+For smaller, well formed libraries, the drawbacks of not being able to read the
+source are manifold, tending towards over-verbose documentation strings. Back in
+2020 during the [[SymEngine and the Season of Docs][season of docs for Symengine]], I
+stuck to pure ~doxygen~ with a [[https://github.com/HaoZeke/doxyYoda][custom theme, doxyYoda]], a setup which served me
+well for Fortran projects like [[https://haozeke.github.io/GaussJacobiQuad/][GaussJacobiQuad]] [fn:: before [[https://forddocs.readthedocs.io/en/stable/][FORD]] became popular
+as well], and continues to be attractive.
 
-With ~pixi~ I had an excuse to have another go at ~doxyrest~.
-I tried it on
-[[https://rgpot.rgoswami.me][rgpot]], a ~meson~ project which lets me ask for the forces and energy
-of a configuration of atoms over RPC. I also wanted much the same thing
-for [[https://docs.metatensor.org/metatomic/][metatomic]], which is considerably larger and doesn't use ~pixi~.
+Given the advent of ~pixi~, however, it is worth revisiting the ~doxyrest~ setup
+[fn:: a fantastic, if slightly under-documented code]. For the most part, the
+focus will be on implementation within a ~meson~ based project, [[https://rgpot.rgoswami.me][rgpot]], which
+defines an RPC interface for accessing forces and energies, typically for an
+atomistic calculation, before demonstrating the benefit for a much larger
+project, [[https://docs.metatensor.org/metatomic/][metatomic]].
 
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-The two pull requests have screenshots of the manuals before and after the change.
+For before/after images see:
 - [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot (gh-25)]]
 - [[https://github.com/metatensor/metatomic/pull/148][metatomic (gh-148)]]
 #+end_alert
 
 ** Baseline -- ~rgpot~
-Doxygen already knows about my C++ functions. Asking it for XML gives
-~doxyrest~ enough information to write the reStructuredText for Sphinx.
-I can then use the same theme, e.g. ~furo~ or ~pydata-sphinx-theme~, for
-the Python and C++ bits of the documentation.
+In general, the pipeline relies on Doxygen emitting XML, which ~doxyrest~ parses
+via Lua templates to generate reStructuredText, finally consumed by Sphinx. This
+allows the C++ API to sit naturally alongside Python documentation in a single
+Sphinx project, utilizing modern themes like ~furo~ or ~pydata-sphinx-theme~.
 
 #+BEGIN_SRC dot :file ./images/dot/dot-doxyrest-workflow.png :cmdline -Kdot -Tpng -Gdpi=200 :cache yes :eval never :exports none
 digraph G {
@@ -6993,11 +6996,13 @@ digraph G {
 #+caption: Overview of the ~doxyrest~ build process
 [[file:./images/dot/dot-doxyrest-workflow.png]]
 
-*** Where are the templates?
+*** The ~pixi~ task workflow
+For ~rgpot~, I opted to encapsulate the build complexity within ~pixi~ tasks.
+This avoids polluting the repository with git submodules for tooling that is
+essentially a build-time dependency, and has better support for managing
+dependencies.
 
-Installing the ~doxyrest~ executable gets me only part of the way. I
-also need some files from its source tree. I have quite enough git
-submodules as it is, so I put the checkout in a ~pixi~ task.
+The workflow is broken down into dependency retrieval, patching, and generation:
 
 #+begin_src toml
 [feature.docs.tasks.setup-doxyrest]
@@ -7010,13 +7015,11 @@ https://github.com/vovkos/doxyrest subprojects/doxyrest)
 """
 #+end_src
 
-~setup-doxyrest~ leaves a shallow checkout in ~subprojects/doxyrest~.
-If the directory already exists, the task reuses the checkout.
-
-*** From XML to reStructuredText
-
-~doxybuild~ runs in ~docs/source~, which is also where I keep both
-configuration files.
+The ~setup-doxyrest~ task handles the "shallow clone" approach to keep the
+checkout light.
+*** The Build Cycle
+With the infrastructure in place, the actual build is a two-step process defined
+in ~doxybuild~:
 
 #+begin_src toml
 [feature.docs.tasks.doxybuild]
@@ -7026,10 +7029,15 @@ depends-on = ["setup-doxyrest"]
 cmd = "doxygen Doxyfile_potlib.cfg && doxyrest -c doxyrest-config.lua"
 #+end_src
 
-What I wanted out of the checkout was the C-family /frames/. A frame is
-a reStructuredText template with bits of Lua in ~%{ ... }~ and variables
-such as ~$var~. I could change the output by writing my own. Here I
-have pointed ~FRAME_DIR_LIST~ at the ones that come with ~doxyrest~.
+We first generate the XML blobs with Doxygen. Immediately after, ~doxyrest~ is
+invoked with a Lua configuration file, which defines the files used to map the
+generated XML into frames. Internally, ~doxyrest~ relies on *Lua Frames* which
+are templates that mix standard ~reStructuredText~ with injected Lua logic
+(delimited by ~%{ ... }~) and variable substitution (via ~$var~).
+
+In principle, one could write custom frames to radically alter the output, for
+C++ projects we simply point ~FRAME_DIR_LIST~ to the standard "C-family" frames
+provided by the repo we cloned earlier.
 
 #+begin_src lua
 INPUT_FILE = "xml/index.xml"
@@ -7046,11 +7054,13 @@ ESCAPE_ASTERISKS = true
 ESCAPE_TRAILING_UNDERSCORES = true
 #+end_src
 
-*** Sphinx configuration
-
-One more use for that checkout. The Sphinx extensions live under
-~subprojects/doxyrest/sphinx~, so in ~docs/source/conf.py~ I add that
-directory to the Python search path.
+With this, ~doxyrest~ digests the Doxygen XML into RST files that Sphinx
+can ingest.
+*** Sphinx Configuration
+For ~Sphinx~ to process the generated RST correctly, it needs to load the
+~doxyrest~ extension. Since we are downloading/cloning this into a local
+subdirectory, we must explicitly update the python path in ~docs/source/conf.py~ so
+Sphinx can find it.
 
 #+attr_html: :title docs/source/conf.py
 #+begin_src python
@@ -7069,7 +7079,7 @@ extensions = [
 ]
 #+end_src
 
-I have called the task I run in CI ~docbld~.
+Finally, the standard Sphinx build can pick up the artifacts (exposed as ~docbld~ for CI):
 
 #+begin_src toml
 [feature.docs.tasks.sphinxbld]
@@ -7080,7 +7090,10 @@ cmd = "sphinx-build docs/source/ docs/build"
 depends-on = ["sphinxbld"]
 #+end_src
 *** CI deployment
-When a build fails I can copy the last line of the workflow into my terminal.
+The primary advantage of encapsulating the build logic within ~pixi~ tasks lies
+in the simplification of Continuous Integration (CI) pipelines. Since the
+environment and build steps reside within ~pixi.toml~, the CI configuration need
+only setup ~pixi~ and invoke the target task.
 
 #+begin_src yaml
       - uses: prefix-dev/setup-pixi@v0.11.4
@@ -7091,20 +7104,30 @@ When a build fails I can copy the last line of the workflow into my terminal.
         run: pixi r docbld
 #+end_src
 
-A broken layout can still give me a successful build.
-I use [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to put a link to the rendered manual on the pull request.
+This reduces the friction of maintenance significantly, as local reproduction of
+CI failures becomes a matter of running ~pixi r docbld~, and integrates easily
+with other actions, like the [[https://github.com/HaoZeke/doc-previewer][doc-previewer]] to post artifact links directly on
+Pull Requests. This helps with easier review of the generated output without
+digging through Action logs.
+** Metatomic integration
+For larger projects like [[https://github.com/metatensor/metatomic][metatomic]] which do not use ~pixi~, the process requires a
+bit more manual orchestration. Here, the challenge is replacing the declarative
+task runner with a reliable script that ensures dependencies (like the ~doxyrest~
+~lua~ frames) are present before invoking the build.
 
-** Metatomic
+While a ~Makefile~ or ~bash~ script is the traditional route, using [[https://www.nushell.sh/][nushell]]
+provides a nice balance of readability and cross-platform handling without the
+foot-guns of strict POSIX shell scripting, which are best avoided, despite my
+[[Back to ~bash~][return to bash]].
 
-In [[https://github.com/metatensor/metatomic][metatomic]] the documentation builds with ~tox~.
-I still need the executable and the Lua frames before I get to ~tox~.
-Despite my [[Back to ~bash~][return to bash]], for manipulating paths on different platforms
-I like [[https://www.nushell.sh/][Nushell]].
+*** The ideal orchestrator script
+Instead of relying solely on ~tox~ and file driven configurations to do the
+heavy lifting of environment setup, we use a ~nu~ script to bootstrap the
+documentation build.
 
-*** Finding ~doxyrest~
-
-I would prefer to use the ~doxyrest~ on my ~PATH~ if I have one. The
-remaining files go into ~docs/subprojects~.
+First, we define our environment and ensure the local directory structure exists.
+We check if ~doxyrest~ is available in the path (useful for local development)
+or if we need to fetch it.
 
 #+name: setup-env
 #+begin_src nushell
@@ -7117,8 +7140,9 @@ remaining files go into ~docs/subprojects~.
     if not ($deps_dir | path exists) { mkdir $deps_dir }
 #+end_src
 
-Otherwise I fetch a binary release. Building a C++ program to document
-another C++ program seemed a little excessive.
+Next, if the binary is missing, we download the pre-compiled release. This avoids
+the complexity of setting up a C++ build chain in the CI environment just for a
+doc tool.
 
 #+name: dl-binary
 #+begin_src nushell
@@ -7128,19 +7152,17 @@ another C++ program seemed a little excessive.
         let target = "linux-amd64"
         let archive = $"doxyrest-($version)-($target).tar.xz"
         let url = $"https://github.com/vovkos/doxyrest/releases/download/doxyrest-($version)/($archive)"
-
-        cd $deps_dir
-        http get $url | save $archive
-        tar -xJf $archive
-        
-        if ($install_dir | path exists) { rm -rf $install_dir }
-        mv $"doxyrest-($version)-($target)" $install_dir
-        rm $archive
-        cd $root
+        let stage = (mktemp -d -p $deps_dir 'doxyrest-XXXXXXXX')
+        http get --raw $url | ^tar -xJf - --strip-components=1 -C $stage
+        if not ($stage | path join "bin" "doxyrest" | path exists) {
+            error make {msg: "The archive has no bin/doxyrest"}
+        }
+        ^mv --no-target-directory --no-clobber $stage $install_dir
     }
 #+end_src
 
-I need the frames in either case.
+Even with the binary, we still need the Lua frames (themes/templates) from the
+source repository. We clone this shallowly.
 
 #+name: clone-frames
 #+begin_src nushell
@@ -7150,8 +7172,8 @@ I need the frames in either case.
     }
 #+end_src
 
-~with-env~ limits the change to ~PATH~ to the call to ~doxyrest~.
-By the time ~tox~ starts I have my usual ~PATH~ back.
+Finally, we run the pipeline. Note that we prepend the local install directory
+to the ~PATH~ only for the ~doxyrest~ execution block, and only if ~doxyrest~ is missing from the original ~PATH~.
 
 #+name: run-pipeline
 #+begin_src nushell
@@ -7161,7 +7183,12 @@ By the time ~tox~ starts I have my usual ~PATH~ back.
     doxygen Doxyfile.metatomic
 
     print "Generating RST with local Doxyrest..."
-    with-env { PATH: ($env.PATH | prepend ($install_dir | path join "bin")) } {
+    let paths = if $has_doxyrest {
+        $env.PATH
+    } else {
+        $env.PATH | prepend ($install_dir | path join "bin")
+    }
+    with-env { PATH: $paths } {
         doxyrest -c doxyrest-config.lua
     }
 
@@ -7169,8 +7196,8 @@ By the time ~tox~ starts I have my usual ~PATH~ back.
     tox -e docs
 #+end_src
 
-The [[https://github.com/metatensor/metatomic/pull/148][pull request]] has the Sphinx and CI configuration and a ~bash~
-version of the script.
+Sphinx and CI configurations are similar to the previous project, with the
+complete setup, including a ~bash~ orchestrator, in the [[https://github.com/metatensor/metatomic/pull/148][PR here]].
 
 #+begin_details
 #+begin_summary
@@ -7194,14 +7221,12 @@ def main [] {
 #+end_src
 #+end_details
 ** Conclusions
-For rgpot I had to [[https://github.com/OmniPotentRPC/rgpot/pull/25][change a few things]] to get the output to work with
-[[https://shibuya.lepture.com/][Shibuya]].
-What I wanted for [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]] was the same index for a Python function
-and its C++ counterpart.
-
-/Update, June 2026./ The [[https://github.com/metatensor/metatomic/pull/148][metatomic pull request]] was closed without a merge.
-The screenshots there show the proposed manual.
-The [[https://github.com/OmniPotentRPC/rgpot/pull/25][rgpot changes]] went in on 2 February.
+Personally, I like the look of Doxygen still, and for some themes like [[https://shibuya.lepture.com/][shibuya]],
+manual patches are required (e.g. [[https://github.com/OmniPotentRPC/rgpot/pull/25][monkeypatch @ rgpot]]). Nevertheless there are
+multi-language projects [fn:: like [[https://docs.metatensor.org/metatomic/latest/index.html][metatomic]]] which benefit from having a
+consistent style across languages, so this works out quite well. Probably the
+next step would be consistency across even more languages and esoteric builds, like
+those in [[https://metatensor.org/][Metatensor]].
 * TODO Adding Tutorials to Sphinx Projects :@programming:documentation:tutorials:sphinx:
 :PROPERTIES:
 :EXPORT_FILE_NAME: doc-tut-sph
