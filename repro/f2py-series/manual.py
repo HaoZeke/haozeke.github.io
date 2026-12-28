@@ -1,6 +1,7 @@
 """Extract and run named examples in Bridging Fortran & Python (parts 1–10, 12)."""
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -53,7 +54,8 @@ class Example:
 
     def meson(self):
         self.run("meson", "setup", "build")
-        self.run("meson", "compile", "-C", "build", "-j", "2")
+        jobs = os.environ.get("SLURM_CPUS_PER_TASK", "2")
+        self.run("meson", "compile", "-C", "build", "-j", jobs)
 
     def fortranobject(self):
         from numpy.f2py import get_include

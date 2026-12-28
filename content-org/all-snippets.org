@@ -209,17 +209,14 @@ CLOSED: [2021-11-24 Wed 16:20]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: docker-dev-envs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Build NumPy in a Debian container and run its f2py tests. Files written in the checkout keep the same numeric owner on the host.
+:EXPORT_DESCRIPTION: Very quick set of ugly commands to grab an interactive build container.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Most of the time I want the compiler from Debian and the NumPy
-checkout I have open in my editor. I also want to be able to remove
-a build directory afterwards without asking root.
+Very quick set of ugly commands to grab an interactive build container.
+A much better approach is a custom ~Dockerfile~ or ~nix~ / ~pixi~.
 
-I install the tools before mounting the checkout. Here is the
-image for my [[https://numpy.org/devdocs/dev/development_environment.html][NumPy development environment]].
-
+However, it does work in a pinch:
 #+begin_src bash
 docker build -t f2py-debian - <<'DOCKERFILE'
 FROM debian:trixie
@@ -328,24 +325,36 @@ that ~gmi~ use that interpreter.
 This particular example is a little unfair to [[/posts/mach-nix-niv-python/][mach-nix]]. When I
 wrote the snippet I was using ~mkPython~ from 3.0.2 to obtain all
 three from a requirements string. The [[https://github.com/DavHau/mach-nix][project]] is no longer maintained.
-** DONE Registering test programs with Meson :meson:cpp:build:testing:
+** DONE Auto-discovering ~meson~ tests :meson:cpp:build:testing:
 CLOSED: [2023-03-22 Wed 13:59]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: auto-disc-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A table of test executables and working directories, plus a way to feed a BLAS test from a file without building a shell command.
+:EXPORT_DESCRIPTION: One of the things I missed when I migrated from CMake to Meson was the ease at which CMake discovers tests.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-When I moved a project from CMake to Meson I missed
-[[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]]. I also gave the first version of this note a
-rather misleading title. There are two different things we might
-want to list.
+One of the things I missed when I migrated from ~cmake~ to ~meson~ was the ease
+at which ~cmake~ discovers tests.
 
-- CMake can ask a GoogleTest binary for the names of the cases inside it.
-- In my ~meson.build~ I wanted a list of the binaries and a directory
-  in which to run each one.
+#+begin_src cmake
+# Tests
+option(PACKAGE_TESTS "Build the tests" OFF)
+if(PACKAGE_TESTS)
+  find_package(GTest REQUIRED)
+  enable_testing()
+  include(GoogleTest)
+  add_subdirectory(gtests)
+endif()
+#+end_src
+
+Thankfully, ~meson~ can kind of emulate this behavior, even in its restricted
+syntax. The key concept is *arrays* and their iterators.
+
+An important distinction. In the ~CMakeLists.txt~ under ~gtests~ we can
+use [[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]] to list individual test cases. Below we register
+one program per entry in the array.
 
 Suppose ~ImpDimerTest.cpp~ defines eight cases. With the following
 arrangement ~meson test --list~ still gives me one entry for the
@@ -374,15 +383,20 @@ and its dependencies here. The last field is the useful bit. A dimer
 test that opens a file by name can keep doing so if we give
 [[https://mesonbuild.com/Reference-manual_functions.html#test][test]] the absolute path of the directory holding that file.
 
+This is rather satisfying. Combined with some ~wraps~, it is also pretty
+portable.
+
 *** Addendum: Tests with arguments
 
-Some work on OpenBLAS turned up a different problem. Here is the
-line I wanted to translate from a Makefile.
-
+Recently, some ~openblas~ work made me rethink how ~meson~ handles tests and arguments. It turns out something relatively simple in ~make~:
 #+begin_src makefile
+xblat2s: sblat2.o $(BLASLIB)
+	$(FC) $(FFLAGS) $(LDFLAGS) -o $@ $^
 run: xblat2s
 	./xblat2s < sblat2.in
 #+end_src
+
+is rather complicated to emulate directly within ~meson~.
 
 The executable receives *no* arguments. The shell opens the input
 file and connects it to standard input before starting ~xblat2s~.
@@ -446,24 +460,19 @@ CLOSED: [2025-07-26 Sat 19:58]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: catch2-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Catch2 test program needs one main. Here is how I pick the right Catch2 v3 dependency in Meson with pkg-config or CMake.
+:EXPORT_DESCRIPTION: Linking Catch2 with and without its own main, via pkg-config and CMake.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-The part I keep having to look up is which of the two Catch2 libraries
-supplies ~main~. For Catch2 v3 I include
-~<catch2/catch_test_macros.hpp>~ in my test files. If I have written
-my own ~main~, I use the following with ~pkg-config~. Here ~_deps~
-holds the dependencies of the code under test.
+With Catch2 v3, pkg-config ships lowercase ~catch2~ (custom ~main~) and ~catch2-with-main~ (bundled ~main~), using ~<catch2/catch_test_macros.hpp>~:
 #+begin_src meson
 test_deps = _deps + [dependency('catch2', method: 'pkg-config', version: '>=3')]
 #+end_src
-More often I want Catch2 to supply ~main~, in which case I use this instead.
+To link the bundled ~main~ via pkg-config:
 #+begin_src meson
 test_deps = _deps + [dependency('catch2-with-main', method: 'pkg-config', version: '>=3')]
 #+end_src
-On a machine with only the [[https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html][CMake configuration]], the equivalent of
-the second example is
+When pkg-config files are absent (or on systems that only ship CMake configs), use the CMake method instead:
 #+begin_src meson
 test_deps = _deps + [dependency(
   'Catch2',
@@ -472,10 +481,8 @@ test_deps = _deps + [dependency(
   modules: ['Catch2::Catch2WithMain'],
 )]
 #+end_src
-For a custom ~main~ the CMake target is ~Catch2::Catch2~. Pick one
-of these definitions of ~test_deps~ and pass it to ~executable~ via
-~dependencies~. I use the same list for each test binary in the
-[[https://rgoswami.me/snippets/auto-disc-meson-tests/][test discovery example]].
+For a custom ~main~ the CMake target is ~Catch2::Catch2~.
+The rest of the tests can be set up via auto-discovery [[https://rgoswami.me/snippets/auto-disc-meson-tests/][as discussed before]].
 ** DONE Zotero Connector and Blog Posts :zotero:references:
 CLOSED: [2023-08-23 Wed 00:17]
 :PROPERTIES:
@@ -670,13 +677,12 @@ CLOSED: [2023-11-15 Wed 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: oshelf-ocr-dl
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I used one program to recover a TeX equation from an image and another to extract the text of a scanned PDF. Here is the short Python script I used in 2023.
+:EXPORT_DESCRIPTION: Extracting text and equations from scans. A few additions to my ScanTools workflow.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I use [[https://detexify.kirelabs.org/][Detexify]] when I can draw a symbol and want its TeX name.
-For a whole equation on a page from [[https://rgoswami.me/posts/managing-scanned-books/][my scanner]], I wanted to try
-recognising the expression in one go.
+In general, ~detexify~ ([[https://detexify.kirelabs.org/][here]]) and [[https://rgoswami.me/posts/managing-scanned-books/][my ScanTools workflow]] are great. However,
+sometimes more can be done.
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
@@ -695,10 +701,10 @@ pip install python-doctr
 pip install nougat-ocr
 #+end_src
 
-For a single equation I used [[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]] from the terminal. For a
-PDF I wanted plain text that I could search. Here is my ~doctr~
-script. It writes a text file next to the input, so check that the
-name is free first.
+The ~TeX~ tool ([[https://lukas-blecher.github.io/LaTeX-OCR][LaTeX OCR]]) works great even via the terminal. The ~doctr~
+library is a bit more finicky, but can be a decent way to extract plain text when regular OCR tools fail (e.g. ~ocrmypdf~).
+The script below writes to a file with the same basename and a ~.txt~ extension.
+Check that there isn't already a file by that name.
 #+begin_src python
 import argparse
 from pathlib import Path
@@ -731,8 +737,7 @@ def main():
 if __name__ == "__main__":
     main()
 #+end_src
-With ~python doctr_runner.py blah.pdf~ I get ~blah.txt~. This leaves
-the PDF alone. It doesn't add a searchable layer to the scanned pages.
+Which is alright, called via ~python doctr_runner.py blah.pdf~.
 
 I also tried the following command. It was slower on my documents,
 though I preferred the formatting of the output.
@@ -748,19 +753,12 @@ CLOSED: [2023-11-19 Sun 23:34]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: manual-tests-popd-spin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: In Bash I can run spin shell in a NumPy checkout and use cd - to get back to the reproducer. I check which build Python imports before retesting.
+:EXPORT_DESCRIPTION: Subshells from spin shell drop the directory stack but keep OLDPWD, so cd - jumps straight to a NumPy or SciPy reproducer directory.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I tend to keep a small reproducer outside the NumPy checkout. I
-change into the checkout to build, then want to go straight back to
-the reproducer with the new build on ~PYTHONPATH~.
-
-The trick in Bash is to make that trip in one ~cd~. The new Bash
-process that ~spin shell~ starts has its own directory stack, so
-~popd~ has nothing to pop. It inherits the exported ~OLDPWD~.
-Provided my shell startup hasn't changed directories, ~cd -~ takes
-me back to the reproducer.
+Both NumPy and SciPy use ~spin~ as a frontend to call ~meson~ and set up an interactive subshell (~spin shell~, or ~spin run "$SHELL"~).
+Because a subshell does not inherit the parent shell's directory stack (~DIRSTACK~), ~popd~ inside ~spin shell~ is empty unless you pushed inside that subshell -- whereas ~OLDPWD~ *is* exported, so ~cd -~ jumps straight back to your reproducer directory and ~exit~ returns you to the NumPy/SciPy checkout:
 #+begin_src bash
 # Generate reprex for bug
 cd ~/Git/Github/BuggyNP/gh2322/
@@ -781,10 +779,7 @@ spin shell
 cd -
 # and so on...
 #+end_src
-When I only need to run the script once, I can use
-~spin run python ~/Git/Github/BuggyNP/gh2322/whatever.py~ from the
-checkout. I still use the interactive version for a script that opens
-a data file relative to the current directory.
+For one-off commands without opening a subshell, ~spin run python ~/Git/Github/BuggyNP/gh2322/whatever.py~ avoids switching shells altogether.
 ** DONE Jupyter ~data~ helpers :devenv:jupyter:python:
 CLOSED: [2024-04-15 Mon 00:44]
 :PROPERTIES:
@@ -834,19 +829,19 @@ CLOSED: [2024-06-15 Sat 20:55]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rm2-ss
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: My 2024 reMarkable 2 setup used reStream to mirror the tablet on Linux. The tablet ran the ARM binary and the desktop ran the shell script.
+:EXPORT_DESCRIPTION: Screen sharing with reStream on my reMarkable 2.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/snippets/rm2-ss/images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png")
 :END:
-I used [[https://github.com/rien/reStream][reStream]] to show my reMarkable 2 screen on Linux in June 2024.[fn:notoltec] These notes describe the software on my tablet at the time. Check the project's supported devices and firmware before using them.
-- Got the SSH root password and IP from ~Settings > Help > Copyrights and licenses > General information (scroll to the bottom)~
+Basically followed along the directions for [[https://github.com/rien/reStream][reStream]] [fn:notoltec].
+- Enabled SSH on the tablet and noted its address.
 - Added the IP to the pass store via ~pass insert REMARKABLE_IP~
   + Queried via ~pass REMARKABLE_IP~
 - Added an ~ecdsa~ key, ~ssh-keygen -t ecdsa -C "MYMAIL" -f ~/.ssh/remarkable~
   + ~ssh-copy-id -i ~/.ssh/remarkable.pub root@"$(pass REMARKABLE_IP)"~
 
-I kept the desktop script in my ~chezmoi~ setup.[fn:alldots]
+The only slight point of deviation was using ~chezmoi~ to grab the local script [fn:alldots]:
 #+begin_src sh
 {{ if ne .chezmoi.os "windows" -}}
 zinit ice from"gh-r" as"program" bpick"*.sh" mv"restream.sh -> reStream"
@@ -854,38 +849,38 @@ zinit light rien/reStream
 {{ end -}}
 #+end_src
 
-The ARM binary went on the tablet. I followed the project's instructions for that part.
+Setting the actual binary on the reMarkable was also by the book (very thorough
+instructions):
 #+begin_src sh
 scp restream.arm.static root@"$(pass REMARKABLE_IP)":/home/root/restream
 ssh root@"$(pass REMARKABLE_IP)" 'chmod +x /home/root/restream'
 #+end_src
 
-This is the command I ran on the desktop to get the window in Figure [[fig:remarkSSHView]].
+With this, finally getting the shared window is a snap, as seen in Figure [[fig:remarkSSHView]]:
 #+begin_src sh
 REMARKABLE_IP=$(pass REMARKABLE_IP) reStream -p
 #+end_src
 
 #+DOWNLOADED: screenshot @ 2024-06-15 21:00:21
 #+NAME: fig:remarkSSHView
-#+CAPTION: The tablet mirrored on my desktop. I have no idea what I was scribbling.
+#+CAPTION: Success!!! No clue what I was scribbling though..
 #+ATTR_HTML: :alt Screenshot of a reMarkable tablet screen mirrored live on a Linux desktop via reStream over SSH.
 [[file:images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png]]
 
 
 [fn:alldots] All my dotfiles [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][are here]]
-[fn:notoltec] I was using the 3.x firmware. At the time [[https://github.com/toltec-dev/toltec/discussions/673][support in Toltec was still under discussion]].
-** DONE Dual-boot BitLocker drives :config:archlinux:encryption:dualboot:windows:
+[fn:notoltec] Unfortunately, ~toltec~ didn't support the 3.x firmware I had on the tablet [[https://github.com/toltec-dev/toltec/discussions/673][at the time]].
+** DONE Dual-boot Bitlocker Drives :config:archlinux:encryption:dualboot:windows:
 CLOSED: [2024-07-28 Sun 14:33]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: db-btl-drives
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: cryptsetup 2.7.3 reported a partially decrypted BitLocker volume on my dual-boot machine. These are my notes on mounting the Windows filesystem read-only.
+:EXPORT_DESCRIPTION: My notes on a partially decrypted BitLocker volume on a dual-boot machine.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I needed a file on the Windows partition of my dual-boot machine. The
-useful bit of the error from ~cryptsetup~ was /partially decrypted/. This
-was the version and the partition I had at the time.
+~cryptsetup~ has partial support for ~bitlocker~ encrypted drives. In my case
+~cryptsetup~ 2.7.3 reported a partially decrypted volume.
 
 #+begin_src bash
 cryptsetup --version
@@ -894,7 +889,7 @@ sudo cryptsetup --type bitlk open /dev/nvme0n1p3 windows
 # Activation of partially decrypted BITLK device is not supported.
 #+end_src
 
-I used ~dislocker~ and mounted the NTFS filesystem inside it. Both mounts
+I used ~dislocker~ [fn:1] and mounted the NTFS filesystem inside it. Both mounts
 are read-only. The second one needs the file provided by the first.
 
 Check the volume against the device list on your own machine. The example
@@ -909,24 +904,25 @@ sudo dislocker -r -V "$BTLDRIVE" -p -- /media/bitlocker
 sudo mount -t ntfs-3g -o loop,ro /media/bitlocker/dislocker-file /media/Windows/
 #+end_src
 
-I unmount them in reverse order so NTFS is finished with ~dislocker-file~ first.
+Cleanup is equally straightforward: unmount the inner filesystem before the outer FUSE mount.
 
 #+begin_src bash
 sudo umount /media/Windows && sudo umount /media/bitlocker
 #+end_src
 
 [fn:1] From this [[https://www.baeldung.com/linux/bitlocker-encrypted-device][reference article]] and the Kali Linux [[https://www.kali.org/tools/dislocker/][page]].
-** DONE Pairing a Bluetooth mouse on a dual-boot machine :dualboot:config:windows:
+** DONE Sharing Bluetooth Keys :dualboot:config:windows:
 CLOSED: [2024-07-28 Sun 14:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: share-db-bluetooth-keys
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Bluetooth mouse paired in Windows can stop reconnecting in Linux. On a mouse with several slots we can keep one pairing for each system.
+:EXPORT_DESCRIPTION: Re-pairing bluetooth devices in Windows and Linux is annoying.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-What I found tedious about dual booting was having to pair my
-Bluetooth devices again.
+Re-pairing bluetooth devices in Windows and Linux is annoying. [fn:1]
+
+For the other half of this setup see [[Dual-boot Bitlocker Drives]].
 
 On a mouse with a selector for several computers, we can give Windows one
 slot and Linux another. Pick the slot before pairing in
@@ -937,18 +933,19 @@ switch after a reboot.
 For a single-slot device the pairing may need to be repeated. I have
 withdrawn the registry export from this note. It copied pairing secrets
 and could overwrite the settings for every other device on the machine.
+
+[fn:1] Often pairing devices is easier in Windows anyway
 ** DONE Extending ~sway~ monitors :sway:config:wayland:archlinux:
 CLOSED: [2024-08-13 Tue 07:25]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: sway-mon-ext
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: To place a screen on the left in Sway I need its own logical width. To place it on the right I need the width of the laptop panel.
+:EXPORT_DESCRIPTION: Placing a second monitor to the left or right of the laptop panel in sway.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I take the top left corner of the laptop panel as the origin.
-The panel on this machine is ~eDP-1~ and the external monitor
-is ~DP-1~. To get the names and set the origin I use
+For a laptop, assuming the primary screen is always the one it comes with, an
+easy approach to position screens left or right of the built-in panel is:
 #+begin_src bash
 # Get display names, -p for plain text
 swaymsg -t get_outputs -p | grep Output
@@ -957,9 +954,7 @@ swaymsg -t get_outputs -p | grep Output
 # Anchor the primary display at the origin
 swaymsg 'output eDP-1 position 0 0'
 #+end_src
-Suppose the external display has 3840 pixels across and a scale
-of two. Its left edge belongs at ~-1920~ in logical coordinates.
-The [[https://man.archlinux.org/man/sway-ipc.7.en][IPC reply]] already gives us that width in ~rect.width~.
+Query logical layout widths via ~.rect.width~ (not ~.current_mode.width~, which ignores HiDPI scaling and would create gaps or overlaps), and use the external monitor's own width when placing it to the left:
 #+begin_src bash
 outputs=$(swaymsg -t get_outputs -r)
 panel=$(jq -er '.[] | select(.active and .name == "eDP-1") | .rect.width' <<< "$outputs")
@@ -975,6 +970,7 @@ swaymsg "output DP-1 position -${external:?} 0"
 # On the right, it starts where the laptop panel ends
 swaymsg "output DP-1 position ${panel:?} 0"
 #+end_src
+This can be wrapped into a small helper script; for interactive layout or automatic per-profile switching, ~wdisplays~ and ~kanshi~ handle the same job cleanly.
 ** TODO Using ~pixi~ with ~R~ packages
 The ~conda~ compilers cause some oddities during ~check~ even if ~.pixi~ is
 ignored via ~use_build_ignore~. However it is sufficient to simply ~touch~ the
@@ -1215,13 +1211,17 @@ CLOSED: [2024-07-26 Fri 19:56]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mamba-colab-usage
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I wanted LFortran in a Colab notebook. Running it with micromamba in a Bash cell lets me keep the notebook's Python kernel as it is.
+:EXPORT_DESCRIPTION: I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I wanted to try ~lfortran~ on Colab. I had a snippet for
-Miniconda which assumed that activating an environment in one cell
-would carry over to the next one. This is rather easy to check.
+I am not particularly fond of web-based programming workflows.
+They feel ephemeral to my dated sensibilities.
+However, Google Colaboratory is often the only source I have access to in order to use GPU resources at a reasonable cost without long wait times on an HPC cluster.
+Many packages in computational physics and chemistry rely on ~conda-forge~, which Colab does not ship out of the box.
+
+I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
+For manual setups I prefer ~micromamba~.
 
 #+begin_src bash
 %%bash
@@ -1240,6 +1240,7 @@ We get ~unset~. Each [[https://ipython.readthedocs.io/en/stable/interactive/magi
 Files, on the other hand, are still there. That is enough if what
 I need is a compiler.
 
+For my example, I wanted to try out ~lfortran~:
 I use the [[https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html][standalone micromamba binary]] in ~bin/~ under the notebook's
 working directory. Here is the setup cell for a Linux x86-64 runtime.
 
@@ -1313,26 +1314,22 @@ For getting started with Zotero (including WebDAV sync and migrating from Mendel
 - zotext
 - Zotero LibreOffice Integration
 - [[https://github.com/northword/zotero-format-metadata][Zotero Linter]] for adding italics and other HTML tags to titles and more easily
-** DONE HyRead Color E-Ink ~adb~ rules :adb:ereaders:
+** DONE Hyread Color E-Ink ~adb~ rules :adb:ereaders:
 CLOSED: [2024-08-26 Mon 19:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: hyread-adb-rules
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I compare lsusb before and after plugging in my HyRead reader, then use the two IDs in a udev rule for the logged-in user.
+:EXPORT_DESCRIPTION: Getting adb to pick up my HyRead reader on Linux.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I run ~lsusb~ twice, once with the HyRead unplugged and once with
-it connected. The line I want is the one that appears the second
-time. The bus and device numbers can change when I reconnect it.
+Plug in the reader with USB debugging enabled and run ~lsusb~ to find its ~<vendor_id>:<product_id>~ pair (e.g. comparing ~lsusb~ output before and after connecting so you do not match another USB device such as a built-in webcam):
 #+begin_src bash
 lsusb
 # Bus 003 Device 005: ID <vendor_id>:<product_id> ...
 #+end_src
 
-The two hexadecimal numbers on either side of the colon go into
-the rule below, without the angle brackets. On a desktop using
-~systemd-logind~, ~uaccess~ gives the active local user access.
+Place a local udev rule using those IDs (with ~TAG+="uaccess"~ so the active console user gets access):
 #+attr_html: :title /etc/udev/rules.d/52-hyread-adb.rules
 #+begin_src bash
 SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", TAG+="uaccess"
@@ -1378,7 +1375,7 @@ CLOSED: [2025-07-26 Sat 19:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-unmerged-cycle
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: During a rebase I open the first unmerged file in Emacs, stage it and repeat. Here are the Bash and Nushell versions, including filenames with a newline.
+:EXPORT_DESCRIPTION: During a rebase I often only want the first of the unmerged files.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
@@ -1412,9 +1409,8 @@ fi
 same thing again to get the next one. With no conflicts there is nothing
 to open.
 
-Git can quote a filename containing a tab or a newline. With ~-z~ we
-get the name as it stands, followed by a NUL. A newline is then part of
-the name.
+The slightly long winded business with ~-z~ is for filenames containing
+a tab [fn:: Or, for that matter, a newline.].
 ** DONE Search and merge with ~git~ filtered repositories :git:cmdline:
 CLOSED: [2025-09-04 Thu 02:10]
 :PROPERTIES:
@@ -1530,36 +1526,25 @@ CLOSED: [2025-07-26 Sat 19:43]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: cold-storage-compression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: For a local copy of a simulation archive I use tar and lrzip. Here is how I check the compressed file and list its contents before unpacking it.
+:EXPORT_DESCRIPTION: Local copies of the data accompanying my publications, compressed with lrzip.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I like to keep a local copy of the data I deposit with a paper.
-With a directory of related calculations there are often long
-stretches of text in common, several files apart. This is the sort of
-thing [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][lrzip]] is meant for. I give it one tarball to work on.
-
+Recently some of my older publications were accepted and naturally were archived
+on the Materials Archive. That being said, local copies are also nice to have.
+The best compression I know of is via [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][Lzma RZIP]] (~-L 9~ sets the compression level).
 #+begin_src bash
 lrzdir=gprd_sella_bench
 tar -cf "${lrzdir}.tar" "$lrzdir" &&
     lrzip -L 9 "${lrzdir}.tar" &&
     lrzip -t "${lrzdir}.tar.lrz"
 #+end_src
-
-The last command tests the compressed file. To see what I put in
-it, I can also ask ~tar~ for a listing without writing out the
-intermediate tarball.
-
+The last command tests the compressed file. To unpack it in an empty directory,
 #+begin_src bash
-lrunzip -o - gprd_sella_bench.tar.lrz | tar -tf -
+lrunzip -o - gprd_sella_bench.tar.lrz | tar xvf -
 #+end_src
 
-To unpack my copy I run the same pipeline with ~tar -xf -~ in an
-empty directory. I keep the original until I've compared the files.
-
-A small correction to the flags I used here. ~-L 9~ sets the
-compression level. ~-U~ lets the compression window grow beyond the
-available RAM. I've left the latter out.
+Though I do hear good things about ~7z~ [[https://softwarerecs.stackexchange.com/questions/49019/which-compression-utility-should-i-use-for-an-extremely-large-plain-text-file][too]].
 ** TODO Local TeX Configurations :@personal:workflow:tools:tex:
 Although ~tectonic~ has gotten better at compiling arbitrary ~TeX~ snippets, for
 my local Linux machines I still prefer to keep the possibility of getting full
@@ -1572,14 +1557,12 @@ CLOSED: [2025-07-19 Sat 19:54]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: gui-tmux-desktop
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: OVITO ran from a login shell but failed from the launcher. My desktop entry gives Bash one command and lets tmux own the session until OVITO exits.
+:EXPORT_DESCRIPTION: I was having trouble launching OVITO from a desktop file without a login shell environment.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-OVITO ran from a terminal but failed when I clicked its icon. I
-wanted my login shell to set up the environment in both cases.
-The desktop launcher parses the
-[[https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html][Exec line]] before Bash sees any of it.
+I was having trouble launching ~ovito~ from a desktop file without a login shell environment.
+Running it inside a detached ~tmux~ session (which exits automatically once ~ovito~ closes) does the trick cleanly:
 #+begin_src desktop
 [Desktop Entry]
 Name=OVITO
@@ -1591,12 +1574,9 @@ StartupNotify=false
 Categories=Science;
 Comment=Open Visualization Tool
 #+end_src
-The double quotes keep the last argument together. [[https://man.openbsd.org/tmux.1][tmux]] passes
-that argument to ~bash -lc~, which expands the tilde. I use ~exec~
-so that closing OVITO also closes the only pane in the session.
+Because ~tmux~ tears down the session as soon as the command exits, there is no need for process substitution or an explicit ~tmux kill-session~.
 
-I've named the session ~ovito~. To allow a second instance, drop
-~-s ovito~ and let ~tmux~ choose a name.
+One caveat is that the fixed session name (~-s ovito~) only allows a single instance at a time.
 ** TODO ~noweb~ idiosyncrasies :@programming:tools:emacs:workflow:orgmode:
 
 ~noweb~ allows for the expansion of snippets in place, so something like this
@@ -1662,24 +1642,18 @@ CLOSED: [2025-01-26 Thu 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mesa-sway-bugs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: After a Mesa upgrade Sway stopped at EGL initialization on my Intel laptop. Trying pixman helped separate the renderer problem from access to the render node.
+:EXPORT_DESCRIPTION: Recently upgraded my system only to have sway crash with an EGL error, which was odd, given that I'm on an Intel GPU.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments false
 :END:
-I upgraded the laptop and ~sway~ stopped with an EGL
-error. Going through the Sway issue tracker I first suspected
-~glvnd~. The problem on this Intel machine turned out to be in
-Mesa.
+Recently upgraded my system only to have ~sway~ crash with an ~egl~ error, which
+was odd, given that I'm on an Intel GPU. At first it seemed to be a ~glvnd~ bug,
+as noted from the ~sway~ issue tracker, but it turned out to be a ~mesa~ bug.
+Can be worked around with ~WLR_RENDERER=pixman sway~ which uses software only
+rendering.
 
-#+begin_src bash
-WLR_RENDERER=pixman sway
-#+end_src
-
-That gave me a desktop with software rendering while I looked
-into it. There was a second complication on this machine.
-~ls -l /dev/dri/renderD128~ showed ~vglusers~ as the group.
-I'd installed VirtualGL. That explains the rather odd group name
-for anyone comparing notes with a stock installation.
+Another issue was group permissions on ~/dev/dri/renderD128~. On this machine
+VirtualGL had switched the render node's group to ~vglusers~.
 ** DONE Replacing ~git-subrepo~ with ~josh-filter~ :workflow:tools:git:
 CLOSED: [2025-08-12 Tue 03:28]
 :PROPERTIES:
@@ -1736,17 +1710,11 @@ CLOSED: [2025-08-06 Wed 16:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: caching-accel-meson
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I keep the choice of linker and compiler cache in separate Meson native files. This lets me try mold with or without ccache in a mixed C, C++ and Fortran build.
+:EXPORT_DESCRIPTION: Using mold and ccache with Meson native files.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-After changing one C++ file in a Python extension, I have to recompile
-that file and relink the extension. A compiler cache can help with the
-former if I've built the same file before. I still have to wait for the
-linker.
-
-For the linker I have the following in ~nativeFiles/mold.ini~. With GCC,
-Meson supplies ~-fuse-ld=mold~ from the entries under ~[binaries]~.
+~mold~ is an easy win, with the following native file (~c_ld = 'mold'~ already makes Meson pass ~-fuse-ld=mold~, so only extra linker flags need to go in ~*_link_args~):
 #+begin_src conf
 [binaries]
 c_ld = 'mold'
@@ -1759,40 +1727,33 @@ on account of [[https://github.com/rui314/mold/issues/1017][this problem with GS
 libraries the executable keeps. I'd leave it out unless the problem
 actually turns up.
 
-For a single build I can tell Meson exactly which commands to use.
-I put ~ccache~ in front of the two C family compilers and leave
-~gfortran~ alone.
+~ccache~ can be used to cache and rebuild C/C++ quicker as well (Meson auto-detects ~ccache~ when installed, and ~ccache~ does not cache Fortran ~gfortran~ compilations, so keep ~FC~ unwrapped):
 #+begin_src bash
 CC="ccache gcc" CXX="ccache g++" FC="gfortran" meson setup b2dir --native-file nativeFiles/mold.ini
 #+end_src
-For repeated use this becomes ~nativeFiles/ccache_gnu.ini~.
+Or in another native file:
 #+begin_src conf
 [binaries]
 c = ['ccache', 'gcc']
 cpp = ['ccache', 'g++']
 fortran = 'gfortran'
 #+end_src
-I can then pass both files to ~meson setup~ in a fresh directory.
+This can be called in a cascade:
 #+begin_src bash
 meson setup b3dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
 #+end_src
-
-~meson compile -C b3dir -v~ shows the actual commands. Look for
-~ccache~ on the compilation lines and ~-fuse-ld=mold~ on the link
-line. ~ccache -s~ tells us whether any of those compilations were
-cache hits.
-** DONE Skipping sccache under ~act~ :cmdline:build:ci:github:
+Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
+single binary extension, [[https://github.com/mozilla/sccache][sccache]].
+** DONE ~act~ locally for ~sccache~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: act-local-caching
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: When testing a workflow locally with act, skip both the sccache installation and the step that tells CMake and Cargo to use it.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Skipping sccache when trying out a workflow locally with act.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Skip the [[https://github.com/mozilla/sccache][sccache]] setup step and Cargo will still try to run
-~sccache~. The second step sets ~RUSTC_WRAPPER~ and the two CMake
-launchers. Both steps need the [[https://nektosact.com/usage/][same condition]] when running under ~act~.
+Cache helpers like [[https://github.com/mozilla/sccache][sccache]] tend to break local ~act~ usage, necessitating:
 #+begin_src diff
       - name: Setup sccache
 +        if: ${{ !env.ACT }}
@@ -1813,14 +1774,12 @@ CLOSED: [2025-07-19 Sat 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: environments-cibuildwheel
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A before-build hook can tell me which Python will build a wheel. To set an environment variable for the build itself, I put it in pyproject.toml.
+:EXPORT_DESCRIPTION: A note on before-build and the environment in cibuildwheel.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I came across this while reading [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy's wheel build script]]. At that
-revision they needed to distinguish free-threaded builds. Here's the
-bit I tend to reuse, cut down to printing what we found.
-
+As kanged from [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy]] (pinned to the commit where this helper lived).
+Here I have only kept the check for a free-threaded build.
 #+attr_html: :title tools/wheels/cibw_before_build.sh
 #+begin_src bash
 set -eu
@@ -1830,22 +1789,18 @@ import sysconfig
 print("Free-threaded build", bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
 PY
 #+end_src
-
-I run this once per wheel with [[https://cibuildwheel.pypa.io/en/stable/options/#before-build][before-build]].
-
+Which works quite nicely, just from within ~pyproject.toml~:
 #+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.cibuildwheel]
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh"
 
+# Note: exports inside before-build run in a subshell and do not persist to the wheel build;
+# declare OS-specific environment variables in pyproject.toml instead:
 [tool.cibuildwheel.linux]
 environment = { OPENBLAS_VERBOSE = "0" }
 #+end_src
-
-There's a small trap here. If I ~export OPENBLAS_VERBOSE=0~ in the
-script, the setting disappears along with the shell that ran it.
-Putting it under ~tool.cibuildwheel.linux~ makes it available to the
-wheel build as well.
+Because ~before-build~ executes in its own shell process, use it for filesystem prep or pre-installing build dependencies, and use per-OS ~[tool.cibuildwheel.<os>]~ ~environment = { ... }~ tables when you need environment variables propagated into the build step.
 ** DRAFT Handling ~gh~ auth
 #+begin_src bash
 BROWSER=false gh auth login
@@ -1855,12 +1810,11 @@ CLOSED: [2025-07-26 Sat 19:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: terminal-slack-pidgin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A correction to my note on Pidgin and Finch, and how to sign out of a Slack session you no longer control.
+:EXPORT_DESCRIPTION: Slack is unusable. Pidgin and Finch are marginally better.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I wanted Slack in a terminal.
-Pidgin and Finch were the clients I tried.
+Slack is unusable. Pidgin and Finch are marginally better.
 
 I've withdrawn the recipe I had here.
 It depended on handing a second program access to a signed-in browser
@@ -1880,21 +1834,18 @@ mp3splt -S 49 output.mp3
 # or, native but might cut frames
 split -b 49M output.mp3 49mb_part_ --additional-suffix=.mp3
 #+end_src
-** DONE Debugging from a remote shell on macOS :debugging:macos:
+** DONE Remote ~lldb~ on MacOS :debugging:macos:
 CLOSED: [2025-07-25 Fri 19:51]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: lldb-macos-remote
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Launching a program under LLDB and attaching to one already running are separate checks. I had conflated the two in my notes on macOS.
+:EXPORT_DESCRIPTION: A note on running lldb over SSH on macOS.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I had bundled two quite different problems together here.
-One was running ~lldb~ on a Mac over SSH.
-The other was whether the debugger could attach to my program.
+Didn't look into why too much, but:
 
-I would first check that I can launch my own debug build from a
-terminal on the Mac.
+For a local debug build, from the remote shell,
 
 #+begin_src bash
 lldb ./my_program
@@ -1906,26 +1857,23 @@ Apple describes the [[https://support.apple.com/en-gb/guide/mac-help/mchlc5fb7f9
 
 I've taken out the machine-wide authorisation change I had here.
 I hadn't established that my example needed it.
-** DONE Links between ~ox-hugo~ posts in the same Org file :orgmode:hugo:emacs:
+** DONE Refactoring an ~ox-hugo~ site for newer ~orgmode~ :orgmode:hugo:emacs:
 CLOSED: [2025-08-29 Fri 00:01]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: refactoring-ox-hugo-orgmode
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: What broke when I exported two posts from the same Org file, the relref macro I used, and why I went back to ordinary Org links.
+:EXPORT_DESCRIPTION: I ended up starting with a manual conversion, which was very tedious. A note on links between subtrees and undoing the conversion.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Most of the posts here are subtrees of the same Org file.
-With Org 9.7 I could follow a link from one heading to another in
-Emacs and still get a broken link between the two exported posts
-[fn:: See [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][the discussion on the exporter]].].
-I have since gone back to ordinary Org links.
-Here is what I did in the interim.
+On newer versions of ~orgmode~ (i.e. anything ~9.7~ or newer) something upstream
+breaks the manner in which ~ox-hugo~ handles links for sub-tree exports[fn::
+xref [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][this comment]]]. The most robust workaround is to stop using native Org links
+and switch to a manual Hugo short-code via an Org macro.
 
 The process has two parts. First, we need the ~relref~ macro in the Org file with ~#+macro: relref @@hugo:[$1]({< relref "$2" >})@@~ [fn:: Wrap the single braces in a second pair of braces so Hugo sees the standard double-brace shortcode syntax (shown with single braces here so Hugo does not expand it inside this snippet)].
 
-For each link I needed the slug of the post and, on occasion,
-the anchor of a heading within it.
+Then every internal link needs to be refactored using the target file slug, optionally appending the anchor if required.
 #+begin_quote
 Before:
 #+begin_example
@@ -1938,62 +1886,65 @@ As I mentioned in my {{{relref(last post,scp-onboarding)}}}, I'm leading a secti
 #+end_example
 #+end_quote
 
-Typing the slugs out by hand got old fairly quickly.
-I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] for most of the conversion.
-Titles with inline code still needed a look.
+I ended up starting with a manual conversion, which was very tedious, but does
+result in a more stable site with links that are properly managed by Hugo's
+content engine, insulating the site from future Org mode changes.
+
+Eventually I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] to generate most of the ~relref~ changes, with the
+exception of titles with code snippets:
 #+begin_src bash
 pixi s
 python ./scripts/convert_links.py content-org/all-posts.org all-posts-converted.org
 #+end_src
 
 *** Update [2026-07-10]
-The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/setup/vendor/ox-hugo.el][exporter I use here]] separates the file name from the search
-option and puts the ~file:~ prefix back when it reconstructs the link.
-That distinction matters when both headings belong to the same file.
-I ran [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_relref_to_org_links.py][the conversion in reverse]] on ~all-posts.org~.
-I can once again follow the first of the two examples above in Emacs.
+The ~ox-hugo~ same-file cross-post failure under Org 9.7+ is fixed in the
+exporter (path/search-option split + restoring ~file:~ after interpret). This
+site loads that fix from ~setup/vendor/ox-hugo.el~. Internal post links in
+~content-org/all-posts.org~ were converted back to normal Org links
+(~[[Post title][description]]~); reverse of the ~relref~ macro conversion above
+via ~scripts/convert_relref_to_org_links.py~. The historical workaround text in
+this snippet is unchanged.
 
-** DONE One R formatter for Doom Emacs with ~pixi~ :tools:R:pixi:
+** DONE ~pixi~ global environments consistent formatting :tools:R:pixi:
 CLOSED: [2025-09-25 Thu 15:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-global-consistent
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I keep one copy of styler for Doom Emacs. A Pixi environment exposes R as pixiR, leaving each project's R installation alone.
+:EXPORT_DESCRIPTION: Formatting R code managed in per-project environments can be annoying, since I do not keep R installed system-wide.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I don't keep a system-wide installation of R.
-I do, however, like to have ~apheleia~ format an R buffer even when
-the project doesn't use ~styler~.
-I give the formatter its own R.
+Formatting ~R~ code managed in per-project environments can be annoying [fn:: since I do not keep ~R~ installed system-wide].
+Defining a dedicated global environment with ~pixi~ isolates the formatter cleanly:
 #+begin_src bash :eval never
 pixi global install --environment r_env r-styler --expose pixiR=R
 #+end_src
-The part I tend to forget is ~--expose pixiR=R~.
-The name on my ~PATH~ is ~pixiR~ and the executable in ~r_env~ is ~R~.
-This is what I have in Doom Emacs.
+Use ~pixi global install~ to create ~r_env~ (~pixi global add --environment r_env <pkg>~ adds further packages once the environment exists).
+The declaration lands in ~~/.pixi/manifests/pixi-global.toml~ so another machine can reproduce it with ~pixi global sync~.
+This globally managed renamed ~R~ executable can then be used for ~apheleia~ in ~doom~ or in scripts:
 #+begin_src emacs-lisp :eval never
 (set-formatter!
   'rstyler
   '("pixiR" "-s" "--no-save" "--no-restore" "-e" "styler::style_text(readLines(file('stdin')))")
   :modes '(ess-r-mode))
 #+end_src
-On another machine I can take the same ~pixi-global.toml~ along with
-my dotfiles and run ~pixi global sync~.
-** DONE Co-authoring GitHub commits with ~pixi~ :git:pixi:workflow:
+Which works well, isolating the formatting logic from transient per-project states and fragile global state.
+** DONE Co-authoring Github commits with ~pixi~ :git:pixi:workflow:
 CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-shebang-ghcoauth
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: How I get a co-author's GitHub noreply address from their login, with pixi supplying jq for the duration of the script.
+:EXPORT_DESCRIPTION: Seth Larson's suggestion for co-authoring commits on GitHub, with pixi in the shebang.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Seth Larson has a [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on getting a co-author's ~noreply~ address
-from their GitHub login with ~jq~.
+Seth Larson has a nice [[https://sethmlarson.dev/easy-github-co-authored-by][short post]] on handling co-authors on GitHub without
+public emails, basically using ~jq~ to generate the ~noreply~ email address.
 
-Given ~curl~ and ~bash~, I can have ~pixi~ supply ~jq~ by putting it in the
-[[https://github.com/awesomebytes/pixibang][shebang]] [fn:: I keep ~ghcoauthby~ with [[https://rgoswami.me/posts/mig-dots-chezmoi/][my dotfiles]].].
+For systems without ~jq~ or administrative access, augmenting this with ~pixi~
+in the [[https://github.com/awesomebytes/pixibang][shebang]] works well [fn:: I manage ~ghcoauthby~ with ~chezmoi~ as part of
+[[https://rgoswami.me/posts/mig-dots-chezmoi/][my dotfiles]].]. I have assumed ~curl~ and ~bash~ are available.
 
 #+begin_src bash
 #!/usr/bin/env -S pixi exec --spec jq -- bash
@@ -2027,19 +1978,16 @@ make for a rather unhelpful co-author.
 
 Check the [[https://docs.github.com/en/account-and-profile/reference/email-addresses-reference][address]] with the co-author. Some of the older accounts have
 ~USERNAME@users.noreply.github.com~ without the numeric prefix.
-** DONE A notification when the PDF compiles :tex:orgmode:cmdline:
+** DONE Notify on ~pdf~ compilation :tex:orgmode:cmdline:
 CLOSED: [2025-10-04 Sat 01:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: notify-pdf-compilation
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I let watchexec watch the TeX and BibTeX files and have Tectonic tell me when to look at the PDF or the compiler log.
+:EXPORT_DESCRIPTION: Watching a pdf render from org-mode generated tex files is an exercise in futility. A simple watchexec command with a notifier is much nicer.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I edit the Org file.
-Once I've exported it, the files I want ~watchexec~ to watch are
-the ~.tex~ and ~.bib~ files.
-Watching the PDF itself would be a little optimistic on a failed build.
+Watching a ~pdf~ render from ~org-mode~ generated ~tex~ files is an exercise in futility. A simple ~watchexec~ command with a notifier is much nicer.
 #+begin_src bash
 watchexec \
   --exts tex,bib \
@@ -2053,95 +2001,92 @@ watchexec \
       notify-send \
         -u normal \
         -i document-save \
-        "TeX compiled" \
+        "✅  TeX compiled" \
         "$pdf ready"
     else
       notify-send \
         -u critical \
         -i document-save-as \
-        "TeX compilation failed" \
+        "❌  TeX compilation failed" \
         "Check terminal for error messages"
     fi
   '
 #+end_src
-The PDF from a successful run can still be open in the viewer after
-the next run fails.
-Hence the second notification.
-** DONE Three lines in ~compile_flags.txt~ for clangd :cpp:config:
+Could become a more full-fledged script later.
+** DONE Lightweight C++ config with ~compile_flags.txt~ :cpp:config:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: compile-flags-txt
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: For a small C++ project with the same options in every source file I can give clangd the include paths and OpenMP flag directly.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: A rather simpler alternative to generating compile_commands.json for a mixed language project.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-While working on mini-metatomic I wanted Emacs to find the Python
-and metatomic headers. I needed all of three lines in
-~compile_flags.txt~ at the root of the project.
+For CMake driven C/C++ projects, ~compile_commands.json~ generation can be
+slightly painful, especially for mixed language projects [fn:: like [[https://metatensor.org][metatensor]]].
+A simpler route involves [[https://clangd.llvm.org/installation.html][~clangd~]] support for ~compile_flags.txt~, which
+includes simple newline-separated list of flags.
+
+For my recent contributions to the mini-metatomic project, the file looked like
+this:
 #+begin_src text
 -I/usr/include/python3.13/
 -I./metatomic-core/include
 -fopenmp
 #+end_src
-[[https://clangd.llvm.org/installation.html][clangd]] reads one argument per line and uses the same flags for
-every file. The first line here is specific to the Python installation
-on my machine. Once two targets need different include directories
-or preprocessor definitions I'd use ~compile_commands.json~.
+Which allows LSP support in ~emacs~ to function correctly without a
+~compile_commands.json~.
+The same set of flags applies to every file.
 
 ** DONE Disabling Rust auto-formatting in Emacs per-project :emacs:rust:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: dir-locals-formatting-rust
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: How to stop a one-line Rust edit from reformatting the rest of a file on save, using directory variables in Emacs.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Disabling automatic formatting on a per project basis with .dir-locals.el.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-A one-line change is rather hard to review if saving the Rust
-buffer reformats the rest of the file. I ran into this working on
-[[https://metatensor.org][metatensor]].
+Sometimes aggressive auto-formatting (via ~apheleia~ or ~rustic~) happens to be
+unwelcome for certain projects which prefer a more artisanal approach to
+semantics [fn:: like [[https://metatensor.org][metatensor]]]. Disabling this generally requires setting
+directory-local variables.
 
-In my Doom configuration I had to check three places, ~rustic~,
-~apheleia~ and the language server. I can leave the settings alone
-in other projects by putting the following in ~.dir-locals.el~.
+I found it necessary to inhibit ~apheleia~ and disable LSP formatting to prevent
+the editor from mangling the code on save.
 #+attr_html: :title .dir-locals.el
 #+begin_src emacs-lisp
 ((rustic-mode . ((rustic-format-on-save . nil)
                  (apheleia-inhibit . t)
                  (+format-with-lsp . nil))))
 #+end_src
-The scope here is ~rustic-mode~. I use ~M-x normal-mode~ to reread
-the directory variables in an open buffer, then look at the diff
-after saving.
+Probably ought to be a nicer way, perhaps something in the ~doom~ local
+configuration.
 ** DONE Using ~pixi~ environments for orgmode notebooks :pixi:orgmode:workflow:emacs:
 CLOSED: [2026-01-29 Thu 08:20]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-orgmode-notebooks
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Bash session, a Python interpreter and an ESS process can each use a pixi environment without changing the search path for all of Emacs.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Keeping the shell, Python and ESS sessions in the right pixi environments for an Org notebook.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 *** Shell
-I tend to have several notebooks open in Emacs. The one in which I
-plot eOn trajectories needs a particular version of Python. It would
-be rather inconvenient to change ~PATH~ for all the others as well.
+To ensure shell blocks recognize project-specific paths and variables, use a named session and initialize the environment once. This allows subsequent blocks to inherit the state without repetitive boilerplate.
 
 #+begin_src org
 ,#+PROPERTY: header-args:bash :session vizSH :results silent
 #+end_src
 
-The name ~vizSH~ lets the Bash blocks share a shell. In the first
-block I activate the environment in that shell.
+Initialize the environment within the session:
 #+begin_src bash :session vizSH
 export GITROOT=$(git rev-parse --show-toplevel)
 eval "$(pixi shell-hook -s bash -e eon)"
 #+end_src
 *** Python
-The Python process has its own session. I start it through ~pixi~
-and use the ~+~ on subsequent lines to [[https://orgmode.org/manual/Property-Syntax.html][append to the property]]. The
-last line would otherwise undo the settings on the first three.
+Basically the executable must be set to the right environment ~:python
+"pixi run -e eon python"~. This means
+a working setup for a per-file notebook can be (note the ~+~ suffix so subsequent ~#+PROPERTY:~ lines accumulate instead of overwriting earlier ones):
 
 #+begin_src org
 ,#+PROPERTY: header-args:python :session onePy
@@ -2150,13 +2095,9 @@ last line would otherwise undo the settings on the first three.
 ,#+PROPERTY: header-args:python+ :python "pixi run -e eon python"
 #+end_src
 
-I check ~sys.executable~ in the first block. If ~onePy~ was already
-running when I changed the file, I need to restart it.
+This also handles ~subprocess~ calls without monkeying around with ~prologue~.
 *** R
-For R I want the interactive ESS session and the Babel blocks to
-use the same installation. In this project the pixi workspace starts
-at the root of the repository and the environment is called ~rviz~.
-I set the following variables in the notebook buffer.
+For ~R~, the integration via ~ess~ (Emacs Speaks Statistics) requires a bit more care to ensure the interactive session and the babel execution engine stay in sync. Setting the local path and updating buffer-local ~exec-path~ and ~process-environment~ ensures that library lookups stay scoped to the buffer instead of mutating Emacs's global ~PATH~.
 
 #+begin_src emacs-lisp :results none
 (let* ((root (vc-root-dir))
@@ -2183,13 +2124,12 @@ CLOSED: [2025-11-22 Sat 19:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: trivial-llms-old-hardware
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: The editor runs on my laptop and the calculation on an older machine. I forward one port over SSH to keep the server on loopback.
+:EXPORT_DESCRIPTION: R1 represents the remote machine. L1 denotes the local machine. Tailscale connects the two.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Apropos nothing, the GPU I want to use is in another machine.
-I'll call that machine R1 and my laptop L1.
-The two are on the same Tailscale network.
+Apropos nothing. R1 represents the remote machine. L1 denotes the local machine.
+Tailscale connects the two.
 
 On R1 I have the server listen on ~127.0.0.1:11434~.
 #+attr_shortcode: :group gpu :label Install Ollama on R1
@@ -2218,8 +2158,8 @@ ollama run MODEL_NAME
 gpustat -i 1
 #+end_src
 
-On L1, ~$R1_HOST~ is the name I use to log in to R1.
-I leave the first command running in its own terminal.
+~$R1_HOST~ is the name of R1 on the network.
+On the local machine (L1), open the SSH tunnel first, verify the forwarded API, and point your client at it:
 #+begin_src bash
 # L1: forward local 11434 -> R1 loopback 11434
 ssh -N -L 11434:127.0.0.1:11434 "$R1_HOST"
@@ -2230,38 +2170,34 @@ pixi global install --environment llmlocal aider-chat
 aider --model ollama_chat/MODEL_NAME blah.py
 #+end_src
 
+Tunneling the API port over SSH via Tailscale keeps the connection private without exposing the service on LAN or public interfaces.
+
 The two instances of ~11434~ either side of ~127.0.0.1~ in the
 ~ssh~ command needn't be the same.
 If the port is in use on L1, change the first one and the port in
 the client on L1.
 The server on R1 can stay as it is.
-** DONE Writing a Carpentries Workbench lesson in Org :workflow:orgmode:emacs:
+** DONE ~orgmode~ for workbench lessons :workflow:orgmode:emacs:
 CLOSED: [2026-02-10 Tue 16:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-workbench
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A short Emacs command for turning an Org lesson into Markdown for the Carpentries Workbench, with fenced divs and level-two headings.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Lesson planning with org and the Carpentries workbench
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I write [[https://pydissem.rgoswami.me][the Python lessons]] in Org. The Carpentries Workbench reads
-Markdown. The bit I kept having to fix by hand was the first heading.
-In the Markdown for an episode it has to start at level two.
-
-For a single file ~pandoc~ can do the conversion directly.
+#+begin_quote
+Lesson planning with ~org~ and the Carpentries workbench
+#+end_quote
+To export with fenced blocks consider:
 #+begin_src bash
 pandoc episode.org -f org -t markdown-smart+fenced_divs \
   --shift-heading-level-by=1 -o episode.md
 #+end_src
 
-The [[https://pandoc.org/MANUAL.html#option--shift-heading-level-by][shift]] takes care of the headings. The fenced divs let me write a
-discussion as a ~#+begin_discussion~ block. There's one wrinkle. I
-occasionally want a different name for the episode, which I set with
-~#+EXPORT_FILE_NAME: episodes/first.md~. I want Emacs to read that
-line and Pandoc to leave it out.
-
-I use the following command on a saved lesson. The output directory
-has to exist.
+While this works for exporting to the same file name, with only the extension
+changed, using the ~EXPORT_FILE_NAME~ ends up trying to export an ~orgmode~
+block containing the variable, so a bit more effort is needed.
 
 #+begin_src emacs-lisp :eval never
 (defun export-as-workbench-md ()
@@ -2290,9 +2226,9 @@ has to exist.
     (message "Exported to %s" out)))
 #+end_src
 
-For instance, the following produces a discussion with its own
-heading. I use Pandoc's inline Markdown escape for that heading.
+Where the shift heading is because the workbench prefers having ~##~ for all lesson headings.
 
+For the challenge heading, ~### Details~ goes inside the ~begin_discussion~ block.
 #+begin_src org
 ,#+begin_discussion
 @@markdown:### Details@@
@@ -2300,31 +2236,31 @@ heading. I use Pandoc's inline Markdown escape for that heading.
 Which interpreter ran the example?
 ,#+end_discussion
 #+end_src
-
-Once the function is in my Emacs configuration I can run it with
-~M-x export-as-workbench-md~. For a lesson I edit often I put the
-hook in that file.
+and a helper to export on save:
 #+begin_src org
 # Local Variables:
 # eval: (add-hook 'after-save-hook 'export-as-workbench-md nil t)
 # End:
 #+end_src
-I check the result with ~Rscript -e 'sandpaper::serve()'~. It's
-worth opening the discussion as well as looking at the table of
-contents. A heading at the wrong level can end up in the latter.
+Which together, correctly render lessons for ~Rscript -e "sandpaper::serve()"~ as [[https://pydissem.rgoswami.me][seen here in this Python lesson]].
 ** DONE ~conda-smithy~ notes for off-brand ~conda~ packages :build:packaging:conda:
 CLOSED: [2026-02-01 Sun 06:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: off-brand-conda
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: The migration file for a GROMACS build pins libtorch and pytorch together. Running conda smithy rerender applies it to the build variants.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Using conda-smithy migrations for a PyTorch update outside conda-forge.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 *** Migrations
-I wanted to build [[https://github.com/metatensor/gromacs-metatomic-feedstock/blob/bbb11412bd6b1db5c2c9654399210b035d1f8da1/.ci_support/migrations/pytorch29.yaml][GROMACS with metatomic]] against PyTorch 2.9.
-Two packages have to move together here, ~libtorch~ and ~pytorch~.
-Even outside conda-forge we can write the [[https://conda-forge.org/docs/maintainer/knowledge_base/#migrators-and-migrations][migration]] by hand.
+For dependency resolution and CI workflow snippet generation, rather than
+hard-code dependencies, often we prefer "migration" files, as discussed in [[https://conda-forge.org/docs/maintainer/knowledge_base/#migrators-and-migrations][the
+knowledge base]]. Most commonly these define version constraints, and are ~conda
+smithy rerender~'d to ensure maximum compatibility.
+
+Instead of using the upstream variants, these may also be defined by hand. For
+instance, consider handling an update to PyTorch 2.9 (e.g. from this [[https://github.com/metatensor/gromacs-metatomic-feedstock/blob/bbb11412bd6b1db5c2c9654399210b035d1f8da1/.ci_support/migrations/pytorch29.yaml][GROMACS
+metatomic package]]):
 #+attr_html: :title .ci_support/migrations/pytorch29.yaml
 #+begin_src yaml
 __migrator:
@@ -2337,34 +2273,25 @@ pytorch:
 - '2.9'
 #+end_src
 
-Save this as ~.ci_support/migrations/pytorch29.yaml~ and rerender
-from the root of the feedstock.
+Which can be applied to a package outside the ~conda-forge~ ecosystem via:
 #+begin_src bash
 conda smithy rerender
 git diff -- .ci_support
 #+end_src
-
-I check the two entries in the resulting variants before starting
-a build. For a smaller collection of recipes I also use [[/posts/sane-custom-forge/][a custom forge]].
-** DONE Julia, OpenLibm and the executable stack :julia:packaging:conda:
+** DONE ~julia~ and the ~conda~ libraries :julia:packaging:conda:
 CLOSED: [2026-02-17 Tue 19:06]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: julia-conda-libopenlibm
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Diagnosing a Julia startup failure on glibc 2.41 by checking which copy of libopenlibm the pixi environment actually loads.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: On getting Julia to load libopenlibm from a pixi environment with glibc 2.41.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Before looking at the packages in ~Pkg.instantiate()~, have a look
-at the path in the error.
-#+begin_src bash
+Conda/pixi environments with older ~julia~ or ~libopenlibm4~ builds fail during ~Pkg.instantiate()~, ~Pkg.add()~, or startup on systems with ~glibc >= 2.41~:
+#+begin_example
 ERROR: Unable to load dependent library /path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so
 Message:/path/to/project/.pixi/envs/docs/bin/../lib/julia/libopenlibm.so: cannot enable executable stack as shared object requires: Invalid argument
-#+end_src
-
-This process is loading the copy of ~libopenlibm~ in the ~docs~
-environment. Updating Julia in the default environment would leave it
-where it was.
+#+end_example
 
 With glibc 2.41, loading a shared object which asks for an executable
 stack can fail at ~dlopen~. See [[https://github.com/JuliaLang/julia/issues/57250][JuliaLang/julia#57250]]. To inspect the
@@ -2377,21 +2304,16 @@ readelf -W -l .pixi/envs/docs/lib/julia/libopenlibm.so | grep GNU_STACK
 The extra ~E~ in ~RWE~ is the clue here. I prefer to update the
 affected environment to a build of OpenLibm which no longer requests
 it, then check the same file and start Julia in that environment.
-A change made by hand to the installed library disappears on a fresh
-install.
-** DONE Which PyTorch headers did the compiler find? :pytorch:packaging:conda:
+** DONE PyTorch woes across ~conda~ and ~pip~ :pytorch:packaging:conda:
 CLOSED: [2026-02-17 Tue 23:11]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-conda-pip
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Check which PyTorch headers a C++ extension uses when a conda installation and a Python wheel share a pixi environment.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: A pixi environment with two copies of the PyTorch headers.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Which copy of ~torch/extension.h~ did the compiler pick up? When a
-~pip~ wheel and the conda headers are both on the include path,
-~import torch~ only answers half the question.
-
+When a ~pixi~ environment mixes conda ~libtorch~ or ~pytorch~ headers with a ~pip~ ~torch~ wheel, duplicate ~torch~ include trees can break C++ extension builds.
 From the environment in which I build the extension I can ask
 [[https://docs.pytorch.org/docs/main/utils/cpp_extension.html][PyTorch for its include directories]].
 
@@ -2410,35 +2332,26 @@ invocation. If the conda headers come first and the build links
 against the wheel, use a separate environment with a single provider
 of the headers and libraries. Reconfigure the build there. CMake can
 otherwise carry the old paths over in its cache.
-
-Deleting the offending directory in ~.pixi~ also removes headers
-which a conda build using ~TorchConfig.cmake~ expects to find.
-** DONE Double-checked locking for Slurm container tasks :hpc:ci:slurm:containers:
+** DONE Double-checked locking for SLURM container tasks :hpc:ci:slurm:containers:
 CLOSED: [2026-02-27 Fri 11:40]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: slurm-double-checked-locking
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Run ldconfig once per shared cache in a Slurm step. A lock keeps the ranks apart and a marker records which update succeeded.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: A rather expensive way of running ldconfig once per rank and how to get away with running it once per cache.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-On [[https://github.com/metatensor/metatrain/pull/1056][one of the CSCS jobs for metatrain]] we needed to run ~ldconfig~
-in the container entrypoint. With 128 tasks that can give us 128
-writers for ~/etc/ld.so.cache~.
+When a SLURM job launches N tasks from the same container image, every rank runs the entrypoint in parallel. Commands like ~ldconfig~ [fn:: Needed for a [[https://github.com/metatensor/metatrain/pull/1056][CSCS workaround on metatrain]]] that write to shared paths (~/etc/ld.so.cache~) collide: multiple tasks try to write the same file simultaneously, and the job step can fail.
 
-We could put a [[https://man7.org/linux/man-pages/man1/flock.1.html][lock]] around the command. Suppose the site provides a
-fresh, private ~SLURM_TMPDIR~ for the job on each node.
+One slightly naive fix involves serialization with ~flock~:
 #+begin_src yaml
 - flock "${SLURM_TMPDIR:?}/ldconfig.lock" ldconfig
 #+end_src
 
-We still run ~ldconfig~ 128 times, once for each rank.
+This stops the crash, but now every rank queues up and runs ~ldconfig~ in sequence. On a 128-task job, that would add up.
 
-The useful question to ask after acquiring the lock is whether the
-rank we were waiting for has already updated the cache. The CI
-workaround allowed ~ldconfig~ to fail. Here I want to distinguish an
-attempt from a successful update.
+I just needed two things: mutual exclusion (no concurrent writes) and execute-once (only the first rank does the work). ~flock~ alone gives the first; a per-job/step marker file scoped to the current user (under ~${SLURM_TMPDIR:-/tmp}~ so shared ~/tmp~ nodes never collide across users or steps) gives the second, with an outer check so already-initialized ranks skip the lock completely:
 #+begin_src yaml
 - |
   base="${SLURM_TMPDIR:?need a private job directory}"
@@ -2454,9 +2367,9 @@ attempt from a successful update.
   fi
 #+end_src
 
-The outer test saves us taking the lock. The inner one is essential.
-Two ranks can both find the marker missing before either has opened
-the lock file. If ~ldconfig~ fails, the rank exits with an error and
+The first task acquires the lock, runs ~ldconfig~, and writes the marker. Every subsequent task either short-circuits on the outer ~test -f "$marker"~ or checks the marker once inside the lock and exits immediately. Two layers because each solves a different problem: ~flock~ prevents the race, the marker prevents redundant work.
+
+If ~ldconfig~ fails, the rank exits with an error and
 there is no marker to mislead the second rank.
 
 The [[https://slurm.schedmd.com/srun.html][job and step numbers]] tell us when to start afresh. Where we put the
@@ -2470,20 +2383,13 @@ CLOSED: [2026-02-24 Mon 12:00]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: tikz-tectonic-pixi
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I keep the PDF for the paper and make a PNG for slides from the same one-page TikZ figure with Tectonic and pdftoppm.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Using tectonic and pdftoppm to get PNGs out of standalone TikZ figures.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I generally draw diagrams in Graphviz and let Org look after
-the export. For a figure in a paper I'd rather typeset the symbols
-as I have them in the equations. TikZ saves me having to find the
-corresponding glyphs in the font I use for headings.
+For blog posts and slides I normally embed Graphviz DOT directly in ~orgmode~ and let the export handle rendering. That works well until a paper schematic needs inline math or a font family that does not cover enough Unicode glyphs [fn:: [[https://indestructibletype.com/Jost.html][Jost]], for instance, is wonderful for headings but lacks the math operators and Greek letters a pipeline diagram inevitably requires.]. At that point, TikZ in a ~standalone~ document class is the path of least resistance: full LaTeX math rendering, arbitrary fonts through the TeX ecosystem, and tightly cropped output without manual trimming.
 
-I put each picture in a ~standalone~ document. This gives me a
-cropped, single-page PDF. I keep that for LaTeX and use ~pdftoppm~
-from Poppler for the PNG. The ~-singlefile~ matters here. It turns
-~path.tex~ into ~path.png~ instead of ~path-1.png~ and only writes the
-first page.
+The build script loops over every ~.tex~ in a directory, compiles to PDF via ~tectonic~, then rasterizes with ~pdftoppm~ (poppler):
 #+begin_src bash
 #!/usr/bin/env bash
 set -euo pipefail
@@ -2502,8 +2408,7 @@ for texfile in "${TIKZDIR}"/*.tex; do
 done
 #+end_src
 
-Here is the corresponding part of my ~pixi.toml~. The versions are
-in ~pixi.lock~.
+Wiring this into ~pixi~ keeps the dependencies pinned and the invocation trivial:
 #+begin_src toml
 [tasks]
 tikz-figs = { cmd = "bash v1/pccp/imgs/tikz/build_tikz.sh" }
@@ -2516,29 +2421,19 @@ poppler = "*"
 texbuild = {features = ["texbuild"]}
 #+end_src
 
-I run ~pixi run -e texbuild tikz-figs~ from the project root.
-For twice as many pixels along each edge I use
-~DPI=600 pixi run -e texbuild tikz-figs~. The PDF stays the same
-size on the page.
-** DONE Repeating a training run in PyTorch :pytorch:testing:python:
+Then ~pixi run -e texbuild tikz-figs~ rebuilds everything. Override the resolution with ~DPI=600 pixi run -e texbuild tikz-figs~ for print quality. The same figures can live as ~#+begin_export latex~ blocks in the ~orgmode~ paper source for native export, with the standalone PNGs serving as quick-reference copies or targets for non-TeX workflows.
+** DONE Deterministic PyTorch regression tests :pytorch:testing:python:
 CLOSED: [2026-03-11 Wed 12:00]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pytorch-deterministic-regression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: How we checked a training regression in metatrain, from the CPU thread count and data loader to the tolerance on the predicted energy.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Some notes on getting the same numbers out of two runs of the metatrain regression tests.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Suppose I get the same bad answer twice. I can at least start looking
-for the commit which changed it. What does one do with a test which
-passes on the second run?
+PyTorch has a surprising amount of non-determinism baked into operations that look like they should be exact. The order of the additions in ~index_add_~ matters for floating point arguments.
 
-In the [[https://github.com/metatensor/metatrain/pull/1070][PHACE tests in metatrain]] we have two rather different comparisons
-to make. First we repeat a training run on the same machine. A sum in
-~index_add_~ need only change order for the last few bits to differ.
-The next optimisation step gets to use that slightly different number.
-
-We can factor the change to the CPU thread count out into a fixture.
+For these CPU tests I clamp the thread count before each test:
 #+begin_src python
 import pytest
 import torch
@@ -2560,34 +2455,26 @@ also runs in the test process. We still need to fix the random seeds
 and check the order in which we visit the training data. There are
 [[https://docs.pytorch.org/docs/stable/notes/randomness.html][separate considerations for CUDA]].
 
-Then we compare the energy with a saved value. For this particular
-test the difference between the CI runner and the local machine could
-be as large as 0.02 in absolute value. Here is the comparison for
-~mtt::U0~.
+Training amplifies cross-hardware float differences (different SIMD paths, math libraries) through backprop and optimizer steps. For ~mtt::U0~ the CI runner and the local machine differed by up to 0.02. The tolerances end up reflecting that:
 #+begin_src python
 torch.testing.assert_close(result, expected, rtol=5e-3, atol=0.05)
 #+end_src
 
-For a reference value of 2 the [[https://docs.pytorch.org/docs/stable/testing.html][permitted absolute difference]] is
-~0.05 + 0.005 * 2~, or 0.06. For a reference value of zero it is
-still 0.05. This is worth working out once for the quantity being
-tested. I'd be rather unhappy with the same test for a barrier of 0.01
-in the same units.
-** DONE Review comments in an Org manuscript :orgmode:tex:workflow:
+For a reference value of 2 this allows an absolute difference of 0.06.
+
+See [[https://github.com/metatensor/metatrain/pull/1070][metatensor/metatrain#1070]] for the full changeset.
+** DONE Togglable inline review comments in ~orgmode~ LaTeX export :orgmode:tex:workflow:
 CLOSED: [2026-03-27 Thu 17:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-inline-review-comments
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: How we keep a question about the dimer axis and its answer beside an equation in Org, then hide both in the PDF we submit.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: On toggling inline review comments when exporting to LaTeX from Org mode.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Suppose I send a co-author a draft on Overleaf and get back a
-question about the vector in an equation. My copy of the paper is
-in Org. The next export will wipe out the comment in the LaTeX file.
+When co-authoring a paper in ~orgmode~ while collaborators edit the LaTeX on Overleaf, the review loop gets awkward: comments live in the ~.tex~, changes happen in the ~.org~, and neither side sees the other's annotations. A togglable inline comment system bridges this gap: each collaborator gets a colored command, and a single boolean flag strips all comments for submission.
 
-We can keep both the question and the reply in the Org file. I put
-the two sets of initials in the preamble.
+In the ~orgmode~ preamble, define a conditional block:
 #+begin_src org
 ,#+LATEX_HEADER: \usepackage{xcolor}
 ,#+LATEX_HEADER: \newif\ifshowreviewnotes
@@ -2601,11 +2488,9 @@ the two sets of initials in the preamble.
 ,#+LATEX_HEADER: \fi
 #+end_src
 
-Each command has two definitions. If a third person joins in,
-remember to add a definition in the ~\else~ branch as well.
+Adding a new reviewer is just another ~\newcommand~ inside the ~\ifshowreviewnotes~ block -- pick a color and a two-letter prefix.
 
-Here is the question, just after the sentence it refers to. The
-~@@latex:...@@~ tells Org to pass the contents through to LaTeX.
+Then scatter comments inline using ~orgmode~'s ~@@latex:...@@~ syntax:
 #+begin_src org
 The reflector inverts the force component along $\hat{\mathbf{d}}$.
 @@latex:\mg{what is d here? the dimer axis or the NEB tangent?}
@@ -2613,30 +2498,35 @@ The reflector inverts the force component along $\hat{\mathbf{d}}$.
 Added a sentence defining the notation.}@@
 #+end_src
 
-The question appears in cyan, the answer in green. In this case
-there's a change to make to the paper as well. The reader will have
-the same question about the dimer axis once we hide the comments.
+This renders as colored bracketed text in the PDF:
+- =[MG: what is d here?]= in cyan
+- =[RG: Clarified: ...]= in green
 
-For the submission PDF I change one line in the preamble.
+The comment and reply sit right next to the text they refer to, so the conversation is spatially grounded. When a collaborator pastes their Overleaf ~\mg{...}~ comments, you can drop them into the ~.org~ with the response and the actual fix all in the same spot.
+
+For submission, flip the flag:
 #+begin_src diff
 - \showreviewnotestrue
 + \showreviewnotesfalse
 #+end_src
 
-The argument of each command is still in the exported ~.tex~ file.
-This matters if the journal asks for the source. I remove the
-comments from the copy I send and keep them in the Org file.
+All ~\mg~, ~\rg~, etc. become no-ops -- zero output, no stale comment text leaking into the published PDF, and no need to hunt through the source deleting annotations. The comments remain in the ~.org~ as a permanent record of the review conversation.
+
+The arguments are still present in the exported ~.tex~ file.
+
+This pairs well with ~latexdiff~ for generating the highlighted-changes PDF that journals want alongside the clean submission.
 ** DONE Continuing numbered Org lists across intervening paragraphs :orgmode:tex:workflow:
 CLOSED: [2026-06-12 Fri 20:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: orgmode-enumerate-counter-cookies
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Why the fourth item in an Org list can come out as 1 in LaTeX, and where to put the counter cookie if a paragraph interrupts the list.
-:EXPORT_HUGO_LASTMOD: 2026-12-26
+:EXPORT_DESCRIPTION: Continuing an Org mode list across a couple of paragraphs and getting LaTeX to agree on the numbering.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I have numbered these three items. Why do I get three ones in the
-PDF?
+Org mode numbered lists can mislead when ordinary paragraphs sit between items.
+This often appears when each numbered item has a short explanatory paragraph.
+The source can look numbered:
 
 #+begin_src org
 1. *[First item]* ...
@@ -2650,13 +2540,11 @@ Extra notes for the second item.
 3. *[Third item]* ...
 #+end_src
 
-The unindented paragraphs end the lists. The LaTeX exporter quite
-reasonably gives me three ~enumerate~ environments. I can indent
-each paragraph under its item if it belongs there.
+but Org emits a fresh ~enumerate~ block after each intervening paragraph, so
+LaTeX prints each later item as ~1.~.
 
-Sometimes I do want to interrupt the list. Org calls the ~[@2]~
-in the following example a [[https://orgmode.org/manual/Plain-Lists.html][counter cookie]]. It goes /after/ the
-list marker.
+The fix uses an Org counter cookie. Place the cookie after a real ordered-list
+marker:
 
 #+begin_src org
 1. [@2] *[Second item]* ...
@@ -2670,15 +2558,16 @@ Extra notes for the third item.
 1. [@4] *[Fourth item]* ...
 #+end_src
 
-It is tempting to write the fourth item as follows.
+The tempting shorthand fails:
 
 #+begin_src org
 [@4]. *[Fourth item]* ...
 #+end_src
 
-Without the ~1.~ there is no list item to renumber. With Org 9.7 I
-get a literal ~[@4].~ in the PDF. With ~1. [@4]~ I get the following
-LaTeX.
+That line lacks an ordered-list marker. With Org mode 9.7 it exports literally
+as ~[@4].~ in the LaTeX/PDF path.
+
+The corrected export carries an explicit LaTeX counter before each item:
 
 #+begin_src tex
 \begin{enumerate}
@@ -2687,8 +2576,8 @@ LaTeX.
 \end{enumerate}
 #+end_src
 
-Why 3? The next ~\item~ increments ~enumi~ before printing it. For
-a document called ~document.org~ I check both ends of the export.
+For a quick regression check, inspect both the intermediate ~.tex~ and the
+rendered PDF text:
 
 #+begin_src bash
 # After exporting document.org to LaTeX and PDF
@@ -2697,7 +2586,8 @@ pdftotext -layout document.pdf - \
   | rg '^[[:space:]]*4\. \[Fourth item'
 #+end_src
 
-The first check looks for the three, the second for the four.
+That catches both failures: no LaTeX counter, and a PDF that prints another
+~1.~ where the fourth item belongs.
 ** DRAFT Keeping a laptop responsive under ~rust-analyzer~ memory pressure :linux:rust:systemd:zram:cgroups:oomd:chezmoi:
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rust-laptop-freeze-mitigation

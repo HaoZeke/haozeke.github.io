@@ -11,8 +11,7 @@
 CLOSED: [2026-12-20 Sun 11:55]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-polymorphic-proc-ptrs
-:EXPORT_DESCRIPTION: Why do c and c%shape give different areas? I pass both to the same Fortran routine, then call a procedure pointer from Python.
-:EXPORT_HUGO_LASTMOD: 2026-12-27
+:EXPORT_DESCRIPTION: I seem to have managed to get zero for the area of a circle of radius five. Unfortunately, the program is correct.
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -30,7 +29,8 @@ Unfortunately, the program is correct.
 In the [[https://rgoswami.me/posts/f2py-inheritance-operators/][last post]] I
 went to some lengths to establish that an electron was a particle and promptly
 neglected to pass it to a routine expecting a particle.
-For this one I am sticking to plane geometry[fn:dimensions].
+For the sake of my sanity I am going to stick to plane geometry for this
+one[fn:dimensions].
 
 Consider the following two calls in Fortran.
 
@@ -51,8 +51,10 @@ I find it rather amusing that to use a feature of Fortran 2003 from Python I
 have ended up looking at how one went about implementing inheritance in Fortran
 90 [@decykHowSupportInheritance1998].
 
+*** Scope
+
 As with the [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointers]],
-I have written out the Fortran and C wrappers by hand first.
+we will go from Fortran to C and then to Python by hand.
 The [[https://github.com/HaoZeke/haozeke.github.io/tree/104bc9c3b8ef74270fb605dd2a23704ccc97412e/repro/f2py-polymorphic-proc-ptrs][files for this example]]
 can be built independently of NumPy.
 I use ~gfortran~ 16.2.1, Python 3.13 and ~meson~ 1.12.1 here.
@@ -131,7 +133,8 @@ c%shape   0.000000
 c        78.539816
 #+end_src
 
-In the first call I have passed ~c%shape~, the parent component of the circle.
+In the first call I have rather helpfully picked out the parent component of the
+circle and passed it along.
 I haven't provided a ~type is (shape)~ block.
 Neither of the guards matches, so the area retains the value I initialized it
 to.
@@ -176,7 +179,7 @@ For one, ~gfortran~ doesn't particularly like this.
 Error: FPTR argument at (1) to C_F_POINTER shall not be polymorphic
 #+end_example
 
-Which type should the pointer have?
+Much as I would like to blame the compiler, it is right.
 The argument to ~c_loc~ in this example is a pointer associated with a
 noninteroperable scalar, say a ~circle~ (F2018 18.2.3.6).
 Have a look at case (ii) in 18.2.3.3.
@@ -295,11 +298,11 @@ contains
 end module
 #+end_src
 
-Why do we need both ~select case~ and ~select type~?
-In the wrapper, ~select case~ lets me recover a pointer of the right type from
-the address and the tag.
-The routine I set out to wrap already had a ~select type~ in it.
-I can pass that pointer straight to the routine.
+I now have a ~select case~ to decide which pointer to pass to a routine which
+starts off with a ~select type~.
+A little ridiculous at first sight.
+Except that I need the ~select case~ to get a suitably declared pointer and the
+~select type~ was in the Fortran code I wanted to wrap in the first place.
 
 *** Using the handle
 
@@ -339,7 +342,8 @@ Calling ~release(&a)~ clears ~a.ptr~.
 It does absolutely nothing to ~b.ptr~.
 I should neither try to measure ~b~ nor release it.
 
-In ~check_handles.c~ I allocate a second object, a rectangle.
+For ~check_handles.c~ I have therefore taken the liberty of creating a rectangle
+as well.
 
 #+attr_html: :title check_handles.c
 #+begin_src c
@@ -374,7 +378,9 @@ It pays to leave the construction of the handles to Fortran.
 
 ** A capsule for a handle
 
-Here is all I want to write in Python.
+For the heck of it, let's see how little work we can get away with on the Python
+side.
+I would be quite happy with
 
 #+begin_src python
 import pygeometry as g
@@ -731,9 +737,11 @@ digraph dispatch {
 7.0
 #+end_src
 
-I put seven in the parent so that I could tell whether the default case left it
-alone.
-Had I initialized the area to zero again I wouldn't have been any the wiser.
+I rather like the last result.
+The value seven has absolutely nothing to do with the area of any of the
+figures.
+It is the value I put into the parent, which is precisely what I expect to get
+back from the default case.
 As for the last few digits of the first result, converting a single precision
 number to a Python ~float~ is a little late in the day to recover the precision
 we lost in Fortran.
@@ -773,9 +781,10 @@ Consider this bit of [[https://github.com/HaoZeke/numpy/blob/post/f2py-polymorph
   end type with_proc_ptr
 #+end_src
 
-Notice that I haven't needed a ~contains~ here.
-~func~ is a /component/ (F2018 7.5.4.1, R741 and R742), so each instance has its
-own ~func~.
+Where is the ~contains~?
+There isn't one.
+~func~ is a /component/ (F2018 7.5.4.1, R741 and R742).
+Each instance has its own ~func~.
 
 In this module I have the option of squaring a number or doubling it.
 To square it I would do the following.
@@ -942,10 +951,8 @@ TypeError: procedure pointer component step of named_counter is not associated
 7 3 1 0
 #+end_src
 
-Incidentally ~arm~ takes a ~class(counter)~ argument and I have given it a
-~named_counter~.
-We are back to passing an extension of the declared type, as we did with the
-circle.
+We have managed to get back to the first example as well.
+~arm~ takes a ~class(counter)~ argument and I have given it a ~named_counter~.
 
 ** Two odds and ends
 
@@ -970,8 +977,10 @@ I can generate a getter for ~visible_z~.
 Attempting to read ~obj%hidden_x~ from a wrapper outside the module is going to
 upset the compiler.
 
-Within ~private_member_mod~ I can read and write both components.
-I have done so in ~get_hidden~ and ~set_hidden~.
+I can quite happily read and write both components from within
+~private_member_mod~ though.
+Which is precisely what the two module procedures ~get_hidden~ and ~set_hidden~
+do.
 
 #+begin_src python
 >>> import private_member as access
@@ -983,7 +992,7 @@ I have done so in ~get_hidden~ and ~set_hidden~.
 (42, (3, 1.5))
 #+end_src
 
-Suppose we make ~visible_z~ private as well.
+For the heck of it, make ~visible_z~ private as well.
 I would still like to be able to construct ~a~ and pass it to ~get_hidden~.
 
 *** How big is an integer?
