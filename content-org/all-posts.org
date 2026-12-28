@@ -18572,38 +18572,47 @@ We will need a simple example. For our purposes, ~pybind11~ will suffice.
 CLOSED: [2023-04-30 Sun 15:22]
 :PROPERTIES:
 :EXPORT_FILE_NAME: customizing-archlinux-im
-:EXPORT_DESCRIPTION: I put the wireless driver on the bootable USB stick. A small package repository let me keep the Arch Linux image separate from the machine building it.
+:EXPORT_DESCRIPTION: A short plug for hzArchiso, and general thoughts on archiso
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("ArchLinux Chronoscope")
 :END:
 #+begin_quote
-I could download the Wi-Fi driver on every machine except the one
-that needed it.
+A short plug for ~hzArchiso~, and general thoughts on ~archiso~
 #+end_quote
 ** Background
-After a string of hardware failures during some work on the house,
-I had to replace my server. The new one came without
-a wireless card. I had a Realtek 88XXau adapter, but in 2023 the Arch
-Linux image I had couldn't use it. I could get the module from the
-AUR on a machine that was already online.
+I recently had to switch server boxes, due to a cascade of hardware errors
+stemming from a remodeling of my home. The new box, however, did not see fit to
+include a WiFi card, which meant I had to add one of my own, a Realtek 88XXau,
+the out-of-tree kernel module for which (~rtl88xxau-aircrack-dkms-git~) was on
+the AUR at the time (since removed; newer kernels support many Realtek 88xx
+adapters via the in-tree ~rtw88~ driver).
 
-I could have carried packages across on a USB stick. Instead I put
-the packages on the stick I was going to boot from. That was as good
-an excuse as any to dust off [[https://github.com/HaoZeke/hzArchiso/][hzArchiso]], which I'd been tinkering with
-since 2018.
+This meant the official ArchLinux ISO would not be able to connect to the
+internet, and short of copying over files from PC to PC manually with a USB
+stick, my only option was to build my own installation media.
+
+This then snowballed a little into a customized live-USB project called
+[[https://github.com/HaoZeke/hzArchiso/][hzArchiso]] with a bunch of bells and whistles I need [fn:kindavague]. This post
+is not meant to supplant [[https://wiki.archlinux.org/title/Archiso][the ArchWiki]] and does not provide an in-depth
+introduction to using ~archiso~ [fn:whydisclaim].
 ** Makepkg tweaks
-I used ~mold~ and parallel builds on the machine making the image.
-A detail worth remembering if you build on a fast desktop and install
-on an old laptop is to leave ~-march=native~ out of the package
-flags. The processor that runs the package may be quite different
-from the one that compiled it. The [[https://wiki.archlinux.org/title/Makepkg#Parallel_compilation][makepkg notes]] cover the build settings.
+When building system images, I tend to modify my ~/etc/makepkg.conf~ to use all
+cores and also use the faster ~mold~ linker (detailed on the [[https://wiki.archlinux.org/title/Makepkg#Parallel_compilation][ArchWiki]]):
+#+attr_html: :title /etc/makepkg.conf
+#+begin_src bash
+MAKEFLAGS="-j$(nproc)"
+LDFLAGS+=" -fuse-ld=mold"
+RUSTFLAGS+=" -C link-arg=-fuse-ld=mold"
+#+end_src
 
+- *Do not use* ~-march=native~ or other processor specific flags.
 ** Managing AUR packages
-I kept a small local package repository for the image. [[https://github.com/cassava/repoctl][repoctl]]
-looked after it. The part I found convenient was being able to give
-the [[https://wiki.archlinux.org/title/Archiso][archiso profile]] its own ~pacman.conf~. I didn't have to make the
-repository a permanent part of the machine building the image.
+~repoctl~ ([[https://github.com/cassava/repoctl][repo]]) is a fantastic tool for setting up local repositories of
+packages, which make it pretty trivial to add to an installation media as well.
+Since the repository is meant only for use with the installation media, it is
+sufficient to define it only within the project, as discussed on the
+~archiso~ [[https://wiki.archlinux.org/title/Archiso][ArchWiki entry]].
 
 I used two lists from the [[https://github.com/HaoZeke/hzArchiso][repository]]. I used ~aurpkgs.txt~ to
 collect the packages I had to build myself. The list for the image
@@ -18621,13 +18630,19 @@ build. I also checked the kernel version on the image. A wireless
 module for the kernel on my desktop would have been of little use
 on the USB stick.
 ** Kernel modifications
-A separate example from my notes concerns an Intel Killer 1675.
-The [[https://bbs.archlinux.org/viewtopic.php?pid=2103599#p2103599][forum discussion]] led me to a patch adding a device ID to
-~iwlwifi~. It had been a while since I last built a kernel [fn:sincewhen].
-Here is the addition to the source list in my
-~PKGBUILD~ at the time.
+The following patch was for a different card, an Intel Killer 1675. I haven't
+compiled a kernel for several years now[fn:sincewhen]. The process was
+gratifyingly simplistic, following some discussion threads on the [[https://bbs.archlinux.org/viewtopic.php?pid=2103599#p2103599][Archlinux
+Forums]].
+
+Essentially:
+- Grab the relevant patchset
+- Add it to the ~PKGBUILD~
+- Build (optionally add to local repo)
+- Profit
 
 #+begin_src bash
+# The patch I used in 2023
 source+=(
     "v2-wifi-iwlwifi-pcie-add-device-id51F1-for-killer-1675.patch::https://lore.kernel.org/linux-wireless/20230608082725.353150-1-yi@yikuo.dev/raw"
 )
@@ -18636,67 +18651,82 @@ b2sums+=(
 )
 #+end_src
 
-The build also has to apply the patch in ~prepare()~. Check that
-your kernel still needs it before doing that. I built ~linux-nitrous~
-at the time. The hours it took on an older laptop were much as I
-remembered them.
+The build also has to apply the patch in ~prepare()~. Check that the kernel
+still needs it. I was building the ~nitrous~ kernel at the time.
 
+Building kernels takes around as long as I remember, several hours on an older
+laptop.
 ** Using ~hzArchiso~
-After booting the stick I could follow the [[https://wiki.archlinux.org/title/Installation_guide][installation guide]] or
-use my ~offlineInst.sh~ to copy over the live environment. I took
-the second route on the [[Laptop setup notes ~btrfs~ subvolumes][laptop]]. That got me the packages I wanted,
-along with a live user and a few other things I then had to remove.
+The general idea is to follow along with the ArchWiki [[https://wiki.archlinux.org/title/Installation_guide][installation steps]]
+(perhaps augmented by the [[https://wiki.archlinux.org/title/Dual_boot_with_Windows][dual-booting]] instructions). For some users, the
+~archinstall~ script ([[https://archinstall.archlinux.page/][docs]]) might be a better option. There's also an
+~offlineInst.sh~ script which can be used to replicate the environment on the
+live-USB.
+** Conclusions
+Modifying ArchLinux installation media is fun. Even if the exact set of packages
+bundled with ~hzArchiso~ isn't for most, it is a useful blueprint for
+branching out into their own ISOs. Pull requests and other issues /
+contributions are always welcome as well, and more detailed build information is
+[[https://github.com/HaoZeke/hzArchiso][on the repo]] and [[https://wiki.archlinux.org/title/Archiso][on the ArchWiki]]. Personally, I expect to update the ~iso~ every now and then with
+more of my configuration / defaults / every time I get a new machine. I've also
+been using ~btrfs~ for almost a decade without any trouble [fn:why], which is anecdotal
+but nice.
 
-[fn:sincewhen] Since I largely retired from Android [[LineageOS Maintainer Appreciation][custom kernel and ROM work]].
+[fn:why] Transparent compression is a rather neat feature
+[fn:kindavague] My first attempts at modifying the installation media date back to [[https://github.com/HaoZeke/hzArchiso/commits/main?after=7fe66527b0029053398ca3a97039d29cb786db5f+69&branch=main&qualified_name=refs%2Fheads%2Fmain][2018 though]]
+[fn:sincewhen] Since I largely retired from Android [[LineageOS Maintainer Appreciation][custom kernel / ROM work]]
+[fn:whydisclaim] Seriously, *always* read the [[https://wiki.archlinux.org/][ArchWiki]] over blog posts, sometimes the [[https://bbs.archlinux.org/][ArchLinux forums]] are useful too
 
 * DONE Laptop setup notes ~btrfs~ subvolumes :@notes:ramblings:setup:archlinux:linux:
 CLOSED: [2023-05-01 Mon 15:22]
 :PROPERTIES:
 :EXPORT_FILE_NAME: laptop-setup-btrfs-notes
-:EXPORT_DESCRIPTION: Which parts of my laptop should survive a rollback? My Btrfs layout keeps home, logs, virtual machines and swap separate from the root snapshot.
+:EXPORT_DESCRIPTION: Thoughts on laptop configurations for ArchLinux in 2023, with btrfs and sway
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("ArchLinux Chronoscope")
 :END:
 #+begin_quote
-A rollback is more useful if I can still read the logs that explain
-why I had to do it.
+Thoughts on laptop configurations for ArchLinux in 2023, with ~btrfs~ and ~sway~
 #+end_quote
 
 #+attr_html: :class warning-alert
 #+begin_alert
 #+begin_alert-heading
-*Laptop notes from May 2023*
+*Warning*
 #+end_alert-heading
-My notes stop short of configuring the boot loader. The date is
-approximate. For a new machine start with the [[https://wiki.archlinux.org/title/Installation_guide][Arch Linux installation guide]].
+This post is a little less complete than most, it has been dated to roughly the correct time chronologically.
+The notes stop short of setting up the boot loader.
 #+end_alert
 ** Background
-I split these notes off from [[Customizing ArchLinux Installation Media][the post on my live USB]]. I used GParted
-to make space beside the other OS and left the new partition
-unformatted. The order on this machine was a LUKS container, a single
-Btrfs filesystem inside it and several subvolumes in that filesystem.
+I split this post from the [[Customizing ArchLinux Installation Media][previous one]], to make each more self contained.
+Since the installation media has more features one might perhaps use ~gparted~
+for resizing disks, use the GUI for managing networks, etc. Personally I
+generally allocate a chunk from whatever other OS is present in ~gparted~, and
+format it as unformatted. This is so I can use [[https://wiki.archlinux.org/title/Dm-crypt/Encrypting_an_entire_system][encrypted]] BTRFS
+[[https://wiki.archlinux.org/title/Btrfs#Subvolumes][subvolumes]][fn:anysources].
 ** Input variants with ~sway~
 
-For Colemak on the live USB I used two commands in the running Sway session.
+Instead of setting up a configuration, I typically use:
 
 #+begin_src bash
 swaymsg input type:keyboard xkb_layout us
 swaymsg input type:keyboard xkb_variant colemak
 #+end_src
 
-** Btrfs layout
+** Setup Encryption
+
 The commands below start with a new filesystem on the *open*
 mapping ~/dev/mapper/luks~. I left partitioning and formatting out of
 the listing. Check the disk and partition with ~lsblk -f~, verify a
 backup and follow the [[https://wiki.archlinux.org/title/Dm-crypt/Encrypting_an_entire_system][encryption guide]] for your layout. Formatting
 the wrong partition can cost you its contents.
 
-I wanted a snapshot of ~@~ to include the system but leave my home
-directory, logs and virtual machines alone. Each sits beside ~@~ in
-the top level of the filesystem. Mounting ~@home~ at ~/home~ doesn't
-make its contents part of a [[https://btrfs.readthedocs.io/en/latest/Subvolumes.html][snapshot]] of ~@~. It needs its own backup.
-My starting point was [[https://github.com/archlinux/archinstall/issues/781][this archinstall discussion]].
+** BTRFS Layout
+
+The logic behind the flat ~btrfs~ layout is to separate things which should
+remain untouched during rollbacks of the system. I use a variant of a layout
+from [[https://github.com/archlinux/archinstall/issues/781][this issue]] (more on layouts [[https://github.com/lnussel/lnussel.github.io/blob/fs/_posts/2020-12-16-fslayout.md][here]] and [[https://www.jwillikers.com/btrfs-layout][here]]):
 #+begin_src bash
 mount /dev/mapper/luks /mnt
 # Root
@@ -18718,9 +18748,7 @@ btrfs subvolume create /mnt/@usr_local # /usr/local
 umount /mnt
 #+end_src
 
-Here is how I mounted them. Most Btrfs [[https://btrfs.readthedocs.io/en/latest/Administration.html][mount options]] apply to the
-whole filesystem. Leaving ~compress~ out of a second mount doesn't
-turn off compression for that subvolume.
+These can then be mounted with reasonable defaults ([[https://www.jwillikers.com/btrfs-mount-options.html][detailed here]]):
 
 #+begin_src bash
 OPTS="noatime,compress=zstd,space_cache=v2,ssd"
@@ -18745,7 +18773,7 @@ name and mount point depend on the machine and boot loader.
 
 *** Handling ~swap~
 An active [[https://btrfs.readthedocs.io/en/latest/Swapfile.html][swap file]] prevents snapshots of the subvolume containing
-it. That is why I put ~@swap~ beside ~@~. With ~btrfs-progs~ 6.1 or
+it. That is why I put ~@swap~ beside ~@~ [fn:whereswap]. With ~btrfs-progs~ 6.1 or
 later, ~mkswapfile~ allocates the file without copy-on-write or
 compression. The last command prints the value for ~resume_offset~
 if you use a swap file for hibernation.
@@ -18756,17 +18784,18 @@ swapon /mnt/swap/swapfile
 btrfs inspect-internal map-swapfile -r /mnt/swap/swapfile
 #+end_src
 ** System setup
-I wanted the packages on the live USB, so I used the ~offlineInst.sh~
-from my image. That left me with a copy of the live environment. My
-list for ~arch-chroot /mnt~ included setting the hostname, time zone
+I like the live USB packages, so I tend to use the ~./offlineInst.sh~ instead of ~pacstrap~. Some additional configuration is needed:
+My list for ~arch-chroot /mnt~ included setting the hostname, time zone
 and locale, setting a root password and creating my own account.
 For Colemak on the console I used ~KEYMAP=colemak~ in ~/etc/vconsole.conf~.
 
 ** Cleaning up ~archiso~
-A couple of details were peculiar to installing from my own image.
-I removed the local repository from ~/etc/pacman.conf~ and retired
-the live account. I used ~pacman~ to remove ~mkinitcpio-archiso~ and
-restored the kernel preset in ~/etc/mkinitcpio.d/~.
+Some cruft is copied over if the ~offlineInst.sh~ script is used. We will need to:
+- Remove the local repository from ~/etc/pacman.conf~
+- Replace the ~archiso~ preset for ~mkinitcpio~ with the standard kernel preset (e.g., reinstall the kernel package or restore ~/etc/mkinitcpio.d/linux.preset~ before running ~mkinitcpio -P~)
+
+I removed the live user and ~mkinitcpio-archiso~ from the installed system.
+The latter is a package, so use ~pacman~.
 
 ** Kernel setup
 This was my hook list for the BusyBox initramfs. I needed the
@@ -18779,33 +18808,41 @@ regenerating the image with ~mkinitcpio -P~.
 HOOKS=(base keyboard udev kms autodetect modconf block keymap encrypt btrfs filesystems resume)
 #+end_src
 
-I also rebuilt my ~nitrous~ kernel with ~mperformance~ in the
-~PKGBUILD~. That was my choice of kernel. The ~rtl88xxau~ driver
-needed a change as well. It passed ~-mhard-float~ and Clang objected
-to the unused argument.
+Additionally, since I was using the ~nitrous~ variant, this time I recompiled with ~mperformance~ in
+the ~PKGBUILD~ and this meant modifying the ~rtl88xxau~ kernel driver a bit as
+it passes ~-mhard-float~ and ~clang~ will fail with unused arguments.
 
 ** Setup notes
-I built from source with Clang and used SDDM with Weston.
+With the skeletal system setup, I needed only to add my customizations. Namely:
+- All ~clang~ source builds
+- SDDM display management (with ~weston~ for Wayland)
 *** Nix
-My dotfiles use Nix, and SDDM offered to log me in as each of the
-~nixbld~ users. This cutoff hid them on my machine. Check the UIDs
-of the people who use the laptop before copying it.
+My dotfiles expect ~nix~ for a variety of additional reasons.
+With ~sddm~ however, the default installation adds all ~nixbld~ users to the
+login screen. To prevent this, it is best to set the ~MaximumUid~, for
+example in ~/etc/sddm.conf.d/08_nix_uid.conf~:
 #+attr_html: :title /etc/sddm.conf.d/08_nix_uid.conf
 #+begin_src conf
 [Users]
 MaximumUid=30000
 #+end_src
 *** Wayland notes
-- I used Thunar under Wayland. I had trouble with Caja and ran into
-  [[https://bugs.launchpad.net/ubuntu/+source/file-roller/+bug/1923033][this File Roller bug]]. PeaZip was another option.
-- Installing ~kdialog~ got printing and attachments working in Chromium.
+- ~caja~ isn't compatible with ~wayland~ out of the box (but my favorite ~thunar~ is)
+- Thanks to a [[https://bugs.launchpad.net/ubuntu/+source/file-roller/+bug/1923033][very old]] archive-manager (file-roller) bug, there aren't any really good native options for compression
+  + ~peazip~ is a native file and archive manager though
+- ~kdialog~ turned out to be really useful for handling issues with Chromium browsers
+  + Wasn't able to print or attach files or anything otherwise
 *** Laptop Tweaks
-I started with the [[https://wiki.archlinux.org/title/Laptop][ArchWiki laptop page]] and the ~logind.conf~ and
-~sleep.conf~ I had in ~etckeeper~. Fingerprints worked with ~fprintd~
-and ~lxpolkit~. I used ~gnome-keyring~ and ~wl-clipboard~.
+Mostly garnered from the [[https://wiki.archlinux.org/title/Laptop][Archwiki Laptop page]]. I generally setup ~/etc/systemd/{logind,sleep}.conf~ with defaults from my older ~etckeeper~ configuration.
 
-My notes stop there. The bit I'd carry over to a different laptop is
-the list of things I want to keep when I roll the system back.
+- Fingerprints worked natively with ~fprintd~ and a polkit (I used ~lxpolkit~)
+- For keyring management ~gnome-keyring~ is fine (with ~wl-clipboard~)
+
+[fn:anysources] Based on the setup described [[https://nerdstuff.org/posts/2020/05/31/installing-arch-btrfs-luks/][here]].
+[fn:whereswap] This is derived from [[https://nerdstuff.org/posts/2020/05/31/installing-arch-btrfs-luks/][this post]], which in turn references the ArchWiki for [[https://wiki.archlinux.org/title/Btrfs#Swap_file][Btrfs]] and [[https://wiki.archlinux.org/title/Swap#Swap_file][swap]].
+** Conclusions
+At this point, my notes came to an abrupt end. Presumably this meant I was able
+to cobble together the rest of the system using the pointers there.
 * DONE Handling Legacy Fortran Code :@notes:@research:fortran:f2py:
 CLOSED: [2023-04-27 Thu 16:09]
 :PROPERTIES:
