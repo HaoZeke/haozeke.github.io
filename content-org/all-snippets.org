@@ -209,39 +209,56 @@ CLOSED: [2021-11-24 Wed 16:20]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: docker-dev-envs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Ad-hoc commands to start an interactive Debian build container with a non-root user matching host UID and GID so mounted files keep ownership
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build NumPy in a Debian container and run its f2py tests. Files written in the checkout keep the same numeric owner on the host.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Very quick set of ugly commands to grab an interactive build container.
-A much better approach is a custom ~Dockerfile~ or ~nix~ / ~pixi~.
+Most of the time I want the compiler from Debian and the NumPy
+checkout I have open in my editor. I also want to be able to remove
+a build directory afterwards without asking root.
 
-However, it does work in a pinch:
+I install the tools before mounting the checkout. Here is the
+image for my [[https://numpy.org/devdocs/dev/development_environment.html][NumPy development environment]].
+
 #+begin_src bash
-IMG="debian:trixie"
-docker pull "$IMG"
-sudo docker run --rm -it \
-    -v "$PWD:/work" -w /work \
-    -e DEVUSER="$USER" -e DEVUID="$(id -u)" -e DEVGID="$(id -g)" \
-    "$IMG" bash
-
-# Inside the container: do not stay root for long
-apt-get update
-apt-get install -y sudo vim zsh
-# Match host UID/GID so mounted files keep sane ownership
-groupadd -g "$DEVGID" "$DEVUSER"
-useradd -m -u "$DEVUID" -g "$DEVGID" -s /bin/zsh "$DEVUSER" -G sudo
-printf '%s ALL=(ALL:ALL) NOPASSWD:ALL\n' "$DEVUSER" > "/etc/sudoers.d/$DEVUSER"
-chmod 0440 "/etc/sudoers.d/$DEVUSER"
-visudo -cf "/etc/sudoers.d/$DEVUSER"
-su - "$DEVUSER"
-
-# Example NumPy build dependencies (spin replaced the old runtests.py script;
-# python3-distutils was removed in Python 3.12+)
-sudo apt-get install -y gcc gfortran libopenblas-dev python3-dev python3-dbg \
-    git build-essential pkg-config python3-pip python3-pytest python3-hypothesis
-cd /work && spin test -s f2py
+docker build -t f2py-debian - <<'DOCKERFILE'
+FROM debian:trixie
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates git gfortran libopenblas-dev \
+    pkg-config python3-dev python3-venv
+DOCKERFILE
 #+end_src
+
+From the top of a NumPy checkout, including its submodules, on a
+Linux host with the usual Docker UID mapping,
+
+#+begin_src bash
+docker run --rm -it --user "$(id -u):$(id -g)" \
+    --mount "type=bind,source=$PWD,target=/work" \
+    --workdir /work f2py-debian bash
+#+end_src
+
+I get a shell with the right numeric IDs and no entry for my login
+in the image. Give the tools a writable home. The virtual environment
+can go away with the container. The two build directories stay under
+~/work~, so give them names of their own.
+
+#+begin_src bash
+HOME=$(mktemp -d)
+export HOME
+python3 -m venv "$HOME/venv"
+. "$HOME/venv/bin/activate"
+python -m pip install -r requirements/build_requirements.txt \
+                      -r requirements/test_requirements.txt
+export SPIN_BUILD_DIR=build-debian
+spin build -j "${JOBS:-2}"
+spin test --no-build numpy/f2py
+stat -c '%u:%g %n' build-debian
+#+end_src
+
+Compare the last line with ~stat -c '%u:%g %n' build-debian~ on
+the host. A [[https://docs.docker.com/engine/storage/bind-mounts/][bind mount]] is writable by default. Changes to my
+sources in this shell survive ~exit~ just as the build does.
 ** DONE SSH Port Forwarding :ssh:
 CLOSED: [2021-11-24 Wed 16:20]
 :PROPERTIES:

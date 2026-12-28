@@ -62,6 +62,21 @@
 (use-package lua-mode)
 (org-reload) ;; Fixes the issue with collect-keywords
 (use-package ox-hugo)
+
+;; Each batch export scans the sibling Org files. Two exports can run at
+;; once without locking the same index or writing the editor's list of IDs.
+(defvar rg-export--id-file nil)
+(when (and noninteractive (not rg-export--id-file))
+  (setq rg-export--id-file (make-temp-file "org-export-ids-" nil nil "nil\n")
+        org-id-locations-file rg-export--id-file
+        org-id-locations nil
+        org-id-files nil)
+  (add-hook 'kill-emacs-hook
+            (lambda ()
+              (when (file-exists-p rg-export--id-file)
+                (delete-file rg-export--id-file)))
+            100))
+
 ;; Prefer the in-tree exporter (Org 9.7+ same-file cross-post link fix) over the
 ;; MELPA copy until upstream merges. MELPA still supplies ox-blackfriday and
 ;; companions; this reloads only ox-hugo.el.

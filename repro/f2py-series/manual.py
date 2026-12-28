@@ -39,7 +39,7 @@ class Example:
         for filename, code in files.items():
             (self.path / filename).write_text(code, encoding="utf-8")
 
-    def run(self, *argv, contains=()):
+    def run(self, *argv, contains=(), expected_lines=None):
         print(self.path.name, *argv, flush=True)
         result = subprocess.run(argv, cwd=self.path, stdout=subprocess.PIPE, text=True)
         print(result.stdout, flush=True)
@@ -47,6 +47,8 @@ class Example:
         for line in contains:
             if line not in result.stdout:
                 raise AssertionError(f"{argv[0]} did not print {line!r}")
+        if expected_lines is not None and result.stdout.splitlines() != expected_lines:
+            raise AssertionError(f"{argv[0]} printed {result.stdout!r}, expected {expected_lines!r}")
         return result.stdout
 
     def meson(self):
@@ -138,15 +140,26 @@ def cartesian(root, get):
         v.run("gfortran", "vec.f90", "vecfc.o", "-o", "move")
         v.run("./move", contains=["4.000000 3.500000 7.200000"])
 
+    method = Example(root, "type-bound", {
+        "vec_typeb.f90": get("bind-method"),
+        "vecfc.h": get("bind-header"),
+        "vecfc.c": get("bind-c"),
+    })
+    method.run("gcc", "-std=c11", "-c", "vecfc.c")
+    method.run("gfortran", "-c", "vec_typeb.f90")
+    method.run("gfortran", "vec_typeb.o", "vecfc.o", "-o", "gf_vec")
+    method.run("./gf_vec", expected_lines=[
+        "3.000000 2.500000 6.200000",
+        "4.000000 3.500000 7.200000",
+    ])
+
     v = Example(root, "cartesian", {
         "vec.f90": get("cart-source"),
         "main.f90": get("cart-fortran"),
         "vecfc.h": get("cart-header"),
         "veccyf.pyx": get("cart-cython"),
         "eucli.c": get("cart-extension"),
-        "meson.build": get("cart-meson") + """
-py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
-""",
+        "meson.build": get("cart-meson", "cart-capi-meson"),
     })
     v.run("gfortran", "vec.f90", "main.f90", "-o", "cart")
     v.run("./cart", contains=["Modifying the derived type"])
@@ -155,6 +168,19 @@ py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
 import eucli
 assert opoint == {'x': 5.3, 'y': 3.6, 'z': 7.4}
 assert eucli.unitinc(point) == opoint
+assert point == {'x': 4.3, 'y': 2.6, 'z': 6.4}
+""" + get("cart-reordered") + """
+for move in (veccyf.unitmv, eucli.unitinc):
+    assert move(coords) == {'x': 4.3, 'y': 6.2, 'z': 3.6}
+    assert coords == {'z': 2.6, 'x': 3.3, 'y': 5.2}
+    assert move({'y': -1, 'z': -2, 'x': -3}) == {'x': -2, 'y': 0, 'z': -1}
+for bad, error in (({'x': 0, 'z': 1}, KeyError), ({**coords, 'y': None}, TypeError)):
+    try:
+        eucli.unitinc(bad)
+    except error:
+        pass
+    else:
+        raise AssertionError(f"expected {error.__name__} for {bad}")
 """)
 
 

@@ -13040,27 +13040,30 @@ The school was an enriching experience, as I mentioned in passing to one of the 
 CLOSED: [2021-09-23 Thu 05:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: numpy-meson-f2py
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build a Fibonacci extension with f2py and Meson. Compare what ctypes, Cython and the NumPy C API pass to Fortran and what comes back.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-Exploring ~meson~ for interfacing ~fortran~ and ~python~ via ~f2py~ and standard techniques, with benchmarks.
+I wanted to know what ~f2py -c~ had done by the time I could
+type ~import fib~. So I took the build apart.
 #+end_quote
 ** Background
-A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][recent post]] gauging community interest in ~f2py~ brought to light (among other
-aspects) the fact that the build systems of ~f2py~ are rather opaque to the end
-user. There are good reasons for this, since many of the tools discussed in this
-post were not around / in any shape to be used during the active development of
-~f2py~[fn:whynomake].
+A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][discussion on Fortran Discourse]] got me thinking about the
+files ~f2py~ leaves behind. If I already have a project that
+builds a Fortran library, which of those files do I need to
+compile to get at it from Python?
 
-An update for those of you who simply want to compile ~fib1.f~. The rather
-convoluted business of assembling a Meson project by hand below is what I
-wanted to understand in 2021. With [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] we can ask
-~f2py~ to do it for us. I've kept the ~numpy.distutils~ build tree and the
-timings for comparison.
+If you have ~fib1.f~ handy, skip to [[*Compiling with Meson][the one-line build]].
+In 2021 I had to put the Meson project together by hand. With
+[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] I can now ask ~f2py~ to do it. I'd still
+like to see what goes into that extension, so we'll build it
+both ways.
 ** The Fibonacci example
-Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
+I'll borrow the Fibonacci subroutine from the [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][f2py guide]].
+Seven numbers are quite enough to tell whether we've passed
+the length correctly.
 #+name: fib-fixed-source
 #+attr_html: :title fib1.f
 #+begin_src fortran
@@ -13085,11 +13088,9 @@ C
 C END FILE FIB1.F
 #+end_src
 
-I had left the declaration of ~I~ to the compiler. This works
-quite nicely with a bare ~gfortran fib1.f main.f~. Somewhat less
-so with the ~meson.build~ below, which gives me ~-fimplicit-none~
-with ~gfortran~ at warning level 3. Hence the rather innocuous
-~, I~ in the declaration above.
+I left out the declaration of ~I~ the first time round. With
+implicit typing that's an integer. With ~implicit none~ it is a
+compiler error. I've written out the declaration in both versions.
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+name: fib-free-source
@@ -13114,7 +13115,9 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-Note that this program in its current form is not really an executable, as it is essentially a subprogram; and needs to be coupled to a ~main~ program to work from ~fortran~. This does not concern us really since we will be primarily using ~python~ to drive user interaction. However, for completeness (~gfortran main.f fib1.f~):
+Before bringing Python into the picture I like to have a small
+Fortran caller. For the fixed form files run
+~gfortran fib1.f main.f -o fixed~ and then ~./fixed~.
 #+name: fib-fixed-test
 #+attr_html: :title main.f
 #+begin_src fortran
@@ -13126,7 +13129,9 @@ Note that this program in its current form is not really an executable, as it is
       END PROGRAM
 #+end_src
 
-Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
+For the free form files use ~gfortran fib1.f90 main.f90 -o free~
+and ~./free~. Compile the module first so that ~main.f90~ can
+~use~ it.
 #+name: fib-free-test
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -13142,8 +13147,9 @@ end program main
 
 ** Compiling with Meson
 
-With the fixed form file above, a C compiler, a Fortran compiler, Meson
-and Ninja on the path, the entire exercise boils down to
+Start with ~fib1.f~ in a directory of its own. I have NumPy,
+Meson and Ninja in the Python environment, and a C and a Fortran
+compiler on the path.
 
 #+begin_src bash
 python -m numpy.f2py -c fib1.f -m fib --backend meson
@@ -13164,17 +13170,23 @@ form file instead, the extra ~module fib1~ is visible in Python. The call
 is ~fib.fib1.fib(a)~.
 
 ** NumPy Distutils
-The following is the build with Python 3.9 and the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils backend]] I used
-for the timings.
+For comparison, here's the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils build]] I timed in
+2021 with Python 3.9. This section records what I saw then.
+The commands from [[*Meson and F2PY][the next section]] work with a current NumPy.
 #+begin_src bash
 f2py -m fib -c fib1.f
-python -c "import fib; import numpy as np; a=np.zeros(7); fib.fib(a); print(a); exit();"
+python -c "import fib, numpy as np; a=np.zeros(7); fib.fib(a); print(a)"
 #+end_src
-This is good enough, and there are standard extensions to expose more information to the binding, detailed [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][in the documentation]]. That, however isn't the point. The ~-c~ flag, convenient in many ways though it is, is a proxy for a rather more involved set of files.
+There are [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][directives]] I can put in the Fortran source to
+change the interface. Here I want to see what the build has
+already done with the file as it stands.
 #+begin_src bash
 mkdir blah
 f2py -m fib -c fib1.f --build-dir blah
 tree blah
+#+end_src
+
+#+begin_example
 blah
 ├── blah
 │   └── src.macosx-10.9-x86_64-3.9
@@ -13193,7 +13205,7 @@ blah
     └── fibmodule.c
 
 7 directories, 8 files
-#+end_src
+#+end_example
 
 The corresponding ~setup.py~ was
 #+attr_html: :title setup.py
@@ -13205,20 +13217,23 @@ if __name__ == "__main__":
     setup(name = 'fib', ext_modules = [ fibby ])
 #+end_src
 
-Which can then be built simply with:
+I could then find the shared library with
 #+begin_src bash
 python setup.py build
 ag -g .so
 # build/lib.macosx-10.9-x86_64-3.9/fib.cpython-39-darwin.so
 #+end_src
 
-However this does not scale very well with more general build systems, though a
-custom command approach for ~CMake~ and ~scikit-build~ is a [[https://github.com/Nicholaswogan/skbuild-f2py-examples][nice workaround by
-Nick Wogan]].
+For a project that already uses CMake, [[https://github.com/Nicholaswogan/skbuild-f2py-examples][Nick Wogan's examples]]
+show how to put the generation step in a custom command.
 ** Meson and F2PY
-As ~scipy~ [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moves towards meson]] mainly driven by [[https://rgommers.github.io/][Ralf Gommers]], it makes sense to look into its use to drive the compilation of an extension module as well. We start by generating the files for the interface.
-#+begin_src bash
-f2py fib1.f -m fib
+[[https://rgommers.github.io/][Ralf Gommers]] was working on [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moving SciPy to Meson]]. That gave
+me a good excuse to try it on a considerably smaller project.
+
+Dropping ~-c~ from ~f2py fib1.f -m fib -c~ left me with this
+output in 2021. Look at the case of ~FIB~.
+
+#+begin_example
 Reading fortran codes...
 	Reading file 'fib1.f' (format:fix,strict)
 Post-processing...
@@ -13230,10 +13245,12 @@ Building modules...
 		Constructing wrapper function "FIB"...
 		  FIB(A,[N])
 	Wrote C/API module "fib" to file "./fibmodule.c"
-#+end_src
-I had originally suggested editing ~fibmodule.c~. Rather silly, since the
-first thing I do on changing ~fib1.f~ is regenerate the file. Have ~f2py~
-[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]] instead. In a directory with just ~fib1.f~,
+#+end_example
+
+I had suggested editing ~fibmodule.c~. The first thing I do
+when I change ~fib1.f~, of course, is regenerate ~fibmodule.c~.
+It makes more sense to ask ~f2py~ to [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]]. Start
+again with just ~fib1.f~.
 
 #+begin_src bash
 python -m numpy.f2py --lower -m fib fib1.f
@@ -13258,7 +13275,7 @@ py3 = py_mod.find_installation()
 py3_dep = py3.dependency()
 
 incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
+  ['-c', 'import numpy; print(numpy.get_include())'],
   check : true
 ).stdout().strip()
 
@@ -13274,24 +13291,24 @@ py3.extension_module('fib',
            install : true)
 #+end_src
 
-Now we're all set.
+Now I can build the extension and try the import in the build
+directory. The parentheses leave my shell in the source tree.
 #+begin_src bash
 meson setup builddir
 meson compile -C builddir
-cd builddir
-python -c "import fib; import numpy as np; a=np.empty(7); fib.fib(a); print(a); exit();"
+(cd builddir && python -c "import fib, numpy as np; a=np.empty(7); fib.fib(a); print(a)")
 #+end_src
-This makes for a far more pleasant experience, since ~meson~ works well with larger projects as well. However, note the sizes (and complexities) of the ~C~ portions.
-#+begin_src bash
-wc -l fortranobject.c fortranobject.h fibmodule.c
-    1107 fortranobject.c
-     132 fortranobject.h
-     372 fibmodule.c
-    1611 total
-#+end_src
-Not something we'd probably like to mess around with. Standardization reduces the burden of user-code, as we will see in the next section.
+
+Of the C files, ~fibmodule.c~ depends on our subroutine.
+~fortranobject.c~ and its header come with NumPy. That distinction
+is useful when I change the arguments to ~fib~. I have to
+regenerate the first file. I can use the same two support files
+for the other subroutines in the library.
 ** Standard Bindings
-The standard compliant approach was aptly covered almost a decade ago by [[https://ondrejcertik.com/][Ondřej Čertík]] and codified in his [[https://www.fortran90.org/src/best-practices.html#python-interface][fortran90 best practices guide]]. We start by updating our free-form code to be compliant with newer ~ISO_C_BINDING~ guidelines.
+Let's try the interface in [[https://www.fortran90.org/src/best-practices.html#python-interface][Ondřej Čertík's guide]]. From here on
+~fib1.f90~ refers to the version below. Keep it and the relevant
+~meson.build~ in a separate directory for each wrapper, since
+two of them use the same Python module name.
 #+name: fib-bind-source
 #+attr_html: :title fib1.f90
 #+begin_src f90
@@ -13315,7 +13332,10 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~ attribute. Also, to reduce the number of pointers for easy to copy types, we used ~value~; which causes behavior similar to the pass-by-value model. With this, the a ~C~ driver can be as simple as:
+~bind(c, name='c_fib')~ gives us the label to use in C. The
+~value~ attribute on ~n~ is why the prototype below takes an
+~int~. We pass the address of the first element for ~a~. The
+kinds ~c_int~ and ~c_double~ are supplied by ~iso_c_binding~.
 #+name: fib-c-test
 #+attr_html: :title fibby.c
 #+begin_src C
@@ -13324,18 +13344,19 @@ The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~
 
 void c_fib(double *a, int n);
 
-int main(int argc, char* argv[argc+1]) {
+int main(void) {
     puts("Fortran fib from C:");
     int n=7;
     double a[n];
     c_fib(a, n);
     for (int i=0; i<n; i++) {
         printf("%f ",a[i]);
-    };
+    }
+    putchar('\n');
     return EXIT_SUCCESS;
 }
 #+end_src
-This can now be built via:
+To link the two object files I use the Fortran driver.
 #+begin_src bash
 gfortran -c fib1.f90
 gcc -c fibby.c
@@ -13343,14 +13364,13 @@ gfortran fibby.o fib1.o -o fibby
 ./fibby
 #+end_src
 *** ~ctypes~ Wrapper
-Which brings me to a rather amusing bit. What exactly did we need
-~cfib.c~ for? The declaration ~void c_fib(double *a, int n)~ tells the C
-compiler how to call ~c_fib~. The symbol itself is in ~fib1.o~, so on Linux
-we can get away with just
+What did I need ~fibby.c~ for? It gave me a caller. The symbol
+~c_fib~ itself is in the Fortran object file. So on Linux I can
+make a shared library from the Fortran source alone.
 #+begin_src bash
 gfortran -fPIC -shared -o libfib.so fib1.f90
 #+end_src
-We can work with this in ~python~ as:
+We still need to tell ~ctypes~ what that function takes.
 #+name: fib-ctypes
 #+begin_src python
 from ctypes import CDLL, POINTER, c_int, c_double
@@ -13359,12 +13379,18 @@ fibby = CDLL("./libfib.so")
 fibby.c_fib.argtypes = (POINTER(c_double), c_int)
 fibby.c_fib.restype = None
 a = np.zeros(7)
-fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(7))
+fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(a.size))
 print(a)
 #+end_src
-I rather like the fact that the entire C file has disappeared[fn:wherecomplexity].
-Remember to set [[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back from a
-function. What we get back from our subroutine is in ~a~.
+I rather like the fact that the C file has disappeared. Its
+prototype has moved to the two lines setting ~argtypes~ and
+[[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back. Our
+subroutine returns nothing and writes to ~a~.
+
+That pointer doesn't carry the array's length, strides or type.
+Here I made ~a~ myself, so I know it's a contiguous vector of
+seven doubles. Taking a slice like ~a[::2]~ would break that
+assumption.
 
 *** Cython wrapper
 
@@ -13391,7 +13417,7 @@ def fib(double[::1] a):
     return out
 #+end_src
 
-This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html][Cython is supported]].
+[[https://mesonbuild.com/Cython.html][Meson can run Cython]] as part of the build.
 #+name: fib-cython-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13411,30 +13437,31 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-As before.
+Use the ~fib1.f90~ with the C binding alongside ~fibby.pyx~.
 #+begin_src bash
 meson setup bdircython
 meson compile -C bdircython
-cd bdircython
-python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
+(cd bdircython && python -c "import fibby, numpy as np; print(fibby.fib(np.empty(7)))")
 #+end_src
 
-Note the difference in the calling semantics here. Also, recall that ~.pyx~ files are actually used to generate ~C~ code.
+This time ~fibby.fib~ returns the result. If I had used the
+same call as in the first example and then printed ~a~ I'd be
+looking at the uninitialised contents of ~np.empty~.
+
+To look at the C generated from ~fibby.pyx~ I give it a name of
+its own. ~fibby.c~ is already the name of the C driver above.
 
 #+begin_src bash
-cython fibby.pyx
-wc -l fibby.c
-    6376 fibby.c
+cython -o generated-fibby.c fibby.pyx
+wc -l generated-fibby.c
 #+end_src
 
-This is vastly more code compared to the ~f2py~ generated wrapper code; which
-seems pretty unattractive.
-
 *** Python-C API
-Incidentally, a Fibonacci sequence is a particularly poor example of a
-~ufunc~. Split the vector in two and run the same loop on each half. We
-have two zeroes, two ones, and a fairly unhappy mathematician. NumPy can
-quite legitimately call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more than once.
+Fibonacci numbers make a poor ~ufunc~. Imagine splitting the
+output after four elements. Starting the recurrence afresh on
+the second chunk gives us $0,1,1,2,0,1,1$. We wanted
+$0,1,1,2,3,5,8$. NumPy is free to call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more
+than once.
 
 I find it easier to ask [[https://numpy.org/doc/stable/reference/c-api/array.html][NumPy]] for the space and call the subroutine once
 from ~fibbyhand.c~. ~c_int~ on the Fortran side is why I have to bother
@@ -13482,7 +13509,8 @@ PyMODINIT_FUNC PyInit_fibby(void)
     return PyModule_Create(&module);
 }
 #+end_src
-Compiling this with ~meson~ is a snap.
+This file includes ~numpy/arrayobject.h~, so Meson needs to
+know where NumPy keeps its headers.
 #+name: fib-extension-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13497,7 +13525,7 @@ py3 = py_mod.find_installation()
 py3_dep = py3.dependency()
 
 incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
+  ['-c', 'import numpy; print(numpy.get_include())'],
   check : true
 ).stdout().strip()
 
@@ -13510,31 +13538,36 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-We can compile this much the same as the others.
+From the directory with ~fibbyhand.c~ and ~fib1.f90~,
 #+begin_src bash
 meson setup bdircythonhand
 meson compile -C bdircythonhand
-cd bdircythonhand
-python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
+(cd bdircythonhand && python -c "import fibby, numpy as np; print(fibby.fib(np.empty(7)))")
 #+end_src
 One mildly annoying detail here is the conversion of the array dimension,
 an ~npy_intp~, to an ~int~. Changing the cast alone does nothing for an
 array whose length does not fit.
 
 ** Benchmarks
-I have left the timings from 2021 in, including the run with my original
-handwritten loop. The listings above have changed.
-We can use [[https://lib.rs/crates/hyperfine][hyperfine]] for basic benchmarks.
+These are my timings from 2021. I've changed the listings since
+then, including the hand-written loop. I used [[https://lib.rs/crates/hyperfine][hyperfine]] to time
+a whole invocation of Python. The 155.4 ms in this sample output
+doesn't match any of the five means in the table.
+
 #+begin_src bash
-hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"' --warmup 5 -s full -r 25
+hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b)"' --warmup 5 -s full -r 25
+#+end_src
+
+#+begin_example
 Benchmark #1: python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
   Time (mean ± σ):     155.4 ms ±   9.7 ms    [User: 133.1 ms, System: 40.2 ms]
   Range (min … max):   145.6 ms … 190.4 ms    25 runs
-#+end_src
-Results for the various approaches are collected below in Table [[tbl:bench]].
+#+end_example
+
+The means in Table [[tbl:bench]] are the ones I recorded for the comparison.
 
 #+name: tbl:bench
-#+caption: The results are for 25 runs with 5 warmup for ~np.empty(7)~ as the input
+#+caption: Elapsed time in 2021 for ~np.empty(7)~, with five warmups and 25 measured runs per command.
 | *Command*                   | *Mean [ms]* | *Min [ms]* | *Max [ms]* |
 |-----------------------------+-------------+------------+------------|
 | Handwritten NumPy-C-Fortran | 126.0 ± 3.9 |      119.8 |      136.8 |
@@ -13551,31 +13584,19 @@ call I would move the imports and the allocation out of the loop and
 leave ~print~ well alone.
 
 ** Conclusions
-The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
-~a~. There I want to pass the three coordinates together, and retain the
-names ~x~, ~y~ and ~z~ in Python.
+What I keep coming back to is the difference between
+~fib.fib(a)~ and ~b = fibby.fib(a)~. In one case I have to
+supply the space and in the other I get a new array. That's
+a decision I'd like to make before writing any C.
 
-~f2py~, like ~Fortran~, is here to stay. As the standards strive towards better
-compliance with ~C~ however, it also gets larger and rather more
-complicated [fn:reallylarger]. One thing which was not covered here was the
-actual ~ISO_Fortran_binding.h~[fn:findex] and other modifications to the ~C~
-code while interpolating with Fortran itself.
+In the [[https://rgoswami.me/posts/cython-derivedtype-f2py/][next example]] I want to pass a point to Fortran. I'll give
+it a dictionary with ~x~, ~y~ and ~z~. Which object should I
+look at when the call returns?
 
-To hold its place in the larger ecosystem, ~f2py~ will be essential in
-protecting the average user from the standard itself, automatically providing
-optimal bindings for users as initially planned by [[https://github.com/pearu][Pearu Peterson]]. Modernization
-efforts with  [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], Ralf, Pearu, and others at Quansight
-(including the rest of the community and [[https://rgoswami.me/about][me]]) are sure to gravitate towards generating better, more reliable
-interfaces to bridge the gaps between Fortran and Python as supported by the
-NumPy core developers[fn:spthanks]. Clearly, the way forward is to work in
-lockstep with the NumPy-C API and recent Fortran standards.
-
-[fn:wherecomplexity] This is a bit unfair, the complexity has been offloaded to the compiler, and they're notorious for not supporting newer Fortran standards
-[fn:findex] Some examples from the community [[https://fortran-lang.discourse.group/t/iso-c-binding-pass-an-array-from-c-to-fortran-edit-python-interop-content/514][are here]]
-[fn:whynomake] ~Make~, ~autotools~ and the like are definitely worse than ~np.distutils~
-[fn:whyover] It is the first example from the [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][canonical reference]]
-[fn:reallylarger] Though it is and will remain far more svelte compared to ~C++~
-[fn:spthanks] Including a special shout out to [[https://github.com/charris][Charles Harris]] for reviewing unreasonably large DOC PRs
+Many thanks to [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], [[https://rgommers.github.io/][Ralf Gommers]],
+[[https://github.com/pearu][Pearu Peterson]] and the NumPy and Quansight teams for the
+discussions on ~f2py~. A special thanks to [[https://github.com/charris][Charles Harris]] for
+reviewing some unreasonably large documentation PRs.
 * DONE 42nd Annual Conference of the TeX Users Group :@conferences:@research:presentations:ramblings:documentation:tex:
 CLOSED: [2021-08-07 Sat 15:39]
 :PROPERTIES:
@@ -14493,13 +14514,23 @@ This was the first time in a long while since I gave an in-person short presenta
 CLOSED: [2021-09-24 Fri 01:37]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortrancon-2021-meta
+:EXPORT_DESCRIPTION: Slides, recordings and source for my FortranCon 2021 talks on f2py and evaluating intrinsic functions in LFortran.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
 :END:
 #+BEGIN_QUOTE
-A meta-post on twin presentations on F2PY and LFortran at FortranCon'21
+Two talks at FortranCon 2021. I spent fifteen minutes getting
+Python to call Fortran and five on a Fortran call the compiler
+can work out for itself.
 #+END_QUOTE
 ** Background
-I had the honor and pleasure to have two presentations at the [[https://web.archive.org/web/20210924162756/https://tcevents.chem.uzh.ch/event/14/overview][second annual FortranCon]] in 2021. The fun part was both talks featured the language standard prominently, but were meant to form two sides of a coin.
+I got to speak twice at the [[https://web.archive.org/web/20210924162756/https://tcevents.chem.uzh.ch/event/14/overview][second FortranCon]]. I rather liked
+having to switch hats in the middle. With ~f2py~ I want to
+leave the compilation to somebody else. With LFortran I get to
+worry about what ~real(i)~ means to the compiler.
+
+I've kept the abstracts from 2021 below. Some of what we put
+on the ~f2py~ roadmap has since turned into [[https://rgoswami.me/posts/f2py-defined-io-coarray-classstar/][running examples]].
 ** f2py: Two Decades Later
 - Co-Authors :: [[https://rgommers.github.io/][Dr. Ralf Gommers]] (Quansight Labs), [[https://melissawm.github.io/][Dr. Melissa Mendonca]] (Quansight Labs), [[https://github.com/pearu][Dr. Pearu Peterson]] (Quansight Labs)
 - Duration :: 20 minutes (15 + 5)
@@ -14508,11 +14539,12 @@ I had the honor and pleasure to have two presentations at the [[https://web.arch
 f2py is the gold standard for interfacing Fortran and Python. The most famous downstream consumer of the generated wrappers is undoubtedly the scipy ecosystem. Crucially, f2py is not a compiler, and generates a best effort set of wrappers, aided by special comment lines. One of the key inter-operable approaches to compilation of the subsequent wrappers relies on numpy.distutils. Given the planned obsolescence of this module; we discuss the methodology by which the build phase can be split into a two phase process and document better the pyf enhancements made to facilitate callbacks. A brief outline of test suites and documentation within the numpy ecosystem and proposed enhancement proposals will be discussed as well. We lay out the roadmap towards f2py remaining relevant beyond f77 by implementing derived types and newer features like parallelism with co-arrays. Playing to its strengths as a code-enhancer and using the flexibility of not being constrained by the actual compilation process allows for the reimagining of f2py as a tool and library.
 #+END_QUOTE
 **** Other Content
-- [[NumPy, Meson and ~f2py~][NumPy Meson and ~f2py~]]
+The [[NumPy, Meson and ~f2py~][Fibonacci example]] builds the extension from scratch. It
+also opens the [[https://rgoswami.me/read/?book=bridging-fortran-python&chapter=numpy-meson-f2py][Fortran and Python book]].
 *** Slides
-- [[file:/revealjs/fortrancon21/quansight/f2py2declater.html][Best viewed here]] using a browser (in a new tab)
-- A ~pdf~ copy of the slides are embedded below
-- The ~orgmode~ source [[https://raw.githubusercontent.com/HaoZeke/haozeke.github.io/src/presentations/fortranCon2021/quansightF2PY/fortrancon_quansightf2py.org][is here on the site's GH repo]]
+- [[file:/revealjs/fortrancon21/quansight/f2py2declater.html][Open the slides in the browser]]
+- [[https://speakerdeck.com/rgoswami/f2py-two-decades-later][Slides on Speaker Deck]]
+- [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/fortranCon2021/quansightF2PY/fortrancon_quansightf2py.org][Org source]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="d3840612af464e5baea5ee5e6dcd6692" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
@@ -14534,8 +14566,9 @@ The Fortran standard is a rather imposing document; though with F2018 at around 
 :PROPERTIES:
 :CUSTOM_ID: lfortran-other-content
 :END:
-The whole GSoC series.
-0. [[Fortran, GSoC21 and Me][Fortran GSoC21 and Me]]
+My notes start with [[Fortran, GSoC21 and Me][how I ended up working on LFortran]].
+The [[https://rgoswami.me/read/?book=gsoc21-lfortran&chapter=gsoc21-w1][book opens at week one]]. For the example in the talk I'd
+start with weeks six and eight.
 
 1. [[GSoC21 W1: LFortran Kickoff][GSoC21 W1: LFortran Kickoff]]
 
@@ -14545,7 +14578,7 @@ The whole GSoC series.
 
 4. [[GSoC21 W4: LFortran, Backends and Bugs][GSoC21 W4: LFortran Backends and Bugs]]
 
-5. [[GSoC21 W5: LFortran Design Details and ~minidftatom~][GSoC21 W5: LFortran Design Details and GSoC21 W5: LFortran Design Details and minidftatom]]
+5. [[GSoC21 W5: LFortran Design Details and ~minidftatom~][GSoC21 W5: LFortran Design Details and ~minidftatom~]]
 
 6. [[GSoC21 W6: LFortran ASR and Values][GSoC21 W6: LFortran ASR and Values]]
 
@@ -14563,9 +14596,9 @@ The whole GSoC series.
 :PROPERTIES:
 :CUSTOM_ID: lfortran-slides
 :END:
-- [[file:/revealjs/fortrancon21/gsoc/implFSLFortran.html][Best viewed here]] using a browser (in a new tab)
-- A ~pdf~ copy of the slides are embedded below
-- The ~orgmode~ source [[https://raw.githubusercontent.com/HaoZeke/haozeke.github.io/src/presentations/fortranCon2021/gsocLFortran/fortrancon_gsoclfortran.org][is here on the site's GH repo]]
+- [[file:/revealjs/fortrancon21/gsoc/implFSLFortran.html][Open the slides in the browser]]
+- [[https://speakerdeck.com/rgoswami/implementing-fortran-standardese-within-lfortran][Slides on Speaker Deck]]
+- [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/fortranCon2021/gsocLFortran/fortrancon_gsoclfortran.org][Org source]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="b663e416185f43d88a9598ab0c221901" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
@@ -14573,33 +14606,39 @@ The whole GSoC series.
 :PROPERTIES:
 :CUSTOM_ID: lfortran-video
 :END:
-From around 10:43 in.
+The five-minute talk [[https://www.youtube.com/watch?v=4236hgpMBLY&t=643s][starts at 10:43]] in the recording.
 
 #+html: {{< youtube 4236hgpMBLY >}}
 
 ** Thoughts
-I could go on about these topics all day, thankfully for the most part, I do.
+Fifteen minutes for ~f2py~ felt short. Try explaining the
+arguments to ~real~ in five. I could go on about these topics all
+day and, thankfully, for the most part I do.
 * DONE Simple Fortran Derived Types and Python :@notes:@research:python:fortran:numpy:f2py:bindings:cython:ramblings:
 CLOSED: [2021-10-02 Sat 04:19]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cython-derivedtype-f2py
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A point, three coordinates and a dictionary. What Fortran changes in place when we call it from Cython and the Python C API.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-Moving simple Fortran derived types to Python and back via C
+If I pass a dictionary to Fortran and move the point by one unit
+along each axis, what happens to the dictionary?
 #+end_quote
 ** Background
-The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had one array and a length. For the most part the
-objects I pass around in Fortran are a little more interesting. Derived
-types, for instance, have been around since Fortran 90 [fn:sowhat]. The point of this exploration is to
-design interfaces to ~Python~, mostly for the long term advancement of ~f2py~,
-and just for the heck of it. Simple in the context of the title means that we consider only derived types whose members have direct ~C~ equivalents as defined in the Fortran 2003 @reidNewFeaturesFortran2003 standard.
+The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had an array and a length. I wanted to
+know how much more work ~f2py~ would have to do for a derived
+type. We've had those since Fortran 90 [fn:sowhat].
+
+I'll start with the easy case. Each component has a C counterpart
+and the whole type is interoperable under the rules introduced in
+Fortran 2003 @reidNewFeaturesFortran2003.
 ** C Structures and Derived Types - I
-Consider, first an example of what shall be a rather simple collection of records, the prototypical darling of most simulations, the point in Euclidean space, $\mathbb{R}^{3}$.
+Take a point in $\mathbb{R}^3$.
 #+begin_src f90
 type, bind(c) :: cartesian
    real(c_double) :: x,y,z
@@ -14615,17 +14654,8 @@ typedef struct {
 } cartesian;
 #+end_src
 
-To try this out, we need to have a procedure which operates on the type, due to a chronic lack of imagination, let us simply take a point and add one to each axis.
-#+begin_src f90
-subroutine unit_move(cartpoint) bind(c)
-  type(cartesian), intent(inout) :: cartpoint
-  print*, "Modifying the derived type now!"
-  cartpoint%x=cartpoint%x+1
-  cartpoint%y=cartpoint%y+1
-  cartpoint%z=cartpoint%z+1
-end subroutine unit_move
-#+end_src
-Now we can wrap these into a nice little module:
+Let's add one to each coordinate. I'll call the subroutine
+~unit_move~. Here is the whole module.
 #+name: cart-source
 #+attr_html: :title vec.f90
 #+begin_src f90
@@ -14650,7 +14680,7 @@ module vec
 end module vec
 #+end_src
 
-Call it with a simple ~main~.
+A small Fortran program will give us something to compare against.
 #+name: cart-fortran
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -14666,7 +14696,7 @@ program main
 end program main
 #+end_src
 
-Finally we need a build system, lets say ~meson~.
+For this first build all we need is a Fortran compiler and Meson.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('fcbase', 'fortran',
@@ -14679,20 +14709,27 @@ executable('fcbase',
            install : true)
 #+end_src
 
-Now we can finally try this out.
+From the directory containing the three files I get the following.
 #+begin_src bash
 meson setup testfc
 meson compile -C testfc
 ./testfc/fcbase
+#+end_src
+
+#+begin_example
   0.20000000298023224       0.50000000000000000       0.30000001192092896
  Modifying the derived type now!
    1.2000000029802322        1.5000000000000000        1.3000000119209290
-#+end_src
-
-This probably surprised no one. So let's get to something more interesting.
+#+end_example
+That rather long tail on ~0.2~ is worth a second look. The
+literal in ~main.f90~ is a default real. On my machine it gets
+rounded to single precision before it goes into the double
+precision component. Try ~0.2_c_double~ instead. Both have to
+approximate a fifth in binary, but the latter gets to use the
+extra digits. A half is exact in either kind.
 
 *** C and Fortran
-We can start with a simple ~C~ header.
+The header gives C both the layout and the prototype.
 #+name: cart-header
 #+attr_html: :title vecfc.h
 #+begin_src C
@@ -14703,37 +14740,33 @@ typedef struct {
   double x,y,z;
 } cartesian;
 
+void unit_move(cartesian *a);
+
 #endif /* VECFC_H */
 #+end_src
-Along with its associated translation unit.
+Here is the caller.
 #+name: cart-c
 #+attr_html: :title vecfc.c
 #+begin_src C
-#include<stdlib.h>
-#include<stdio.h>
-#include<vecfc.h>
+#include <stdio.h>
+#include "vecfc.h"
 
-void unit_move(cartesian *word);
-
-int main(int argc, char* argv[argc+1]) {
-    puts("Initializing the struct");
-    cartesian a={3.0, 2.5, 6.2};
-    printf("%f %f %f",a.x,a.y,a.z);
-    puts("\nFortran function with derived type from C:");
+int main(void) {
+    cartesian a = {3.0, 2.5, 6.2};
+    printf("%f %f %f\n", a.x, a.y, a.z);
     unit_move(&a);
-    puts("\nReturned from Fortran");
-    printf("%f %f %f",a.x,a.y,a.z);
-    return EXIT_SUCCESS;
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    return 0;
 }
 #+end_src
 
-The function declaration is straightforward, but for the fact that since we are
-passing something both in and out of the function, it must be a pointer, and as
-we have no real error propagation or feasible return type, ~void *~ makes sense
-too. The calling semantics are equally transparent, creating an instance of the
-~struct~ and then passing it by reference.
+The ~void~ is the return type. The subroutine has no function
+result. Its argument is a ~cartesian *~. Our ~bind(c)~ procedure
+takes an interoperable scalar without ~value~, so the C argument
+is a pointer (F2018, 18.3.6). The changes turn up in ~a~.
 
-The meson extension is fairly trivial, we only need to add the right file and declare the project language correctly.
+Replace ~meson.build~ with the following. The program now starts
+in ~vecfc.c~.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('cderived', 'c', 'fortran',
@@ -14742,93 +14775,66 @@ project('cderived', 'c', 'fortran',
 
 executable('cderived',
            'vec.f90',
-           # 'vecfc.c',
-           # 'vecfc.h',
-           'main.f90',
+           'vecfc.c',
            install : true)
 #+end_src
-This seems to work.
 #+begin_src bash
-meson setup testfc
-meson compile -C testfc
-./testfc/fcbase
-Initializing the struct
-3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
-4.000000 3.500000 7.200000%
+meson setup testc
+meson compile -C testc
+./testc/cderived
 #+end_src
 
+#+begin_example
+3.000000 2.500000 6.200000
+ Modifying the derived type now!
+4.000000 3.500000 7.200000
+#+end_example
+
 *** Cython and Fortran
-So far so good. Let's get to something slightly more interesting. Although in
-the long run ~cython~ isn't really the approach ~numpy~ is going towards at the
-moment, it still makes sense to give it a shot as a first approximation.
+The C driver knew what a ~cartesian~ was. I'd like to write
+~{'x': 3.3, 'y': 5.2, 'z': 2.6}~ in Python. Cython will do the
+conversion for us once we tell it what's in ~vecfc.h~.
 #+name: cart-cython
 #+attr_html: :title veccyf.pyx
 #+begin_src cython
-cdef struct cartesian:
-    double x,y,z
+cdef extern from "vecfc.h":
+    ctypedef struct cartesian:
+        double x, y, z
+    void unit_move(cartesian *a)
 
-cdef extern:
-    void unit_move(cartesian *word)
-
-def unitmv(dpt={'x':0,'y':0,'z':0}):
-    cdef cartesian A=dpt
-    unit_move(&A)
-    return(A)
+def unitmv(dpt=None):
+    if dpt is None:
+        dpt = {'x': 0, 'y': 0, 'z': 0}
+    cdef cartesian a = dpt
+    unit_move(&a)
+    return a
 #+end_src
 
-The most interesting aspect is that, having defined our ~C~ structure and the
-external function, we need something to offer to ~Python~. Since ~cython~
-structures can be mapped from simple ~python~ dictionaries, we take an input of
-one, construct the ~structure~ on the fly in the function and then use our
-Fortran subroutine. Cython converts the resulting structure back to a dictionary. This isn't the most efficient way to
-work with this, but it will do for now.
+There are two conversions in those last three lines. The
+initializer copies the values into a C structure. ~unit_move~
+changes the structure in place and ~return a~ makes a new
+dictionary from its fields.
 
-The ~meson~ update follows from the explanation in the previous post, namely,
-that we need to include our ~Python~ sources.
+Here is the third ~meson.build~. We don't use the NumPy C API
+for this one.
 #+name: cart-meson
 #+attr_html: :title meson.build
 #+begin_src meson
-project('pointeuc', 'c', 'fortran',
-  version : '0.1',
-  default_options : ['warning_level=3'])
+project('pointeuc', 'c', 'fortran', 'cython',
+        version : '0.1', default_options : ['warning_level=3'])
 
-add_languages('cython')
-
-py_mod = import('python')
-py3 = py_mod.find_installation()
+py3 = import('python').find_installation()
 py3_dep = py3.dependency()
-
-incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
-  check : true
-).stdout().strip()
-
-inc_np = include_directories(incdir_numpy)
-
-py3.extension_module('veccyf',
-                     'veccyf.pyx',
-                     'vec.f90',
-                     include_directories: inc_np,
+py3.extension_module('veccyf', 'veccyf.pyx', 'vec.f90',
                      dependencies : py3_dep)
 #+end_src
 
-The ~NumPy~ dependency in this situation is really optional, but makes for a
-more interoperable structure. Now we're ready to try this out in an
-interactive manner.
 #+begin_src bash
 meson setup testcpyth
 meson compile -C testcpyth
-cd testcpyth
-python -c "import veccyf; A=veccyf.unitmv({'x':3.3,'y':5.2,'z':2.6}); print(A)"
- Modifying the derived type now!
-{'x': 4.3, 'y': 6.2, 'z': 3.6}
 #+end_src
 
-Taking this a bit slower, it is still as neat as ever.
+From a Python session in ~testcpyth~,
 #+name: cart-test
 #+begin_src python
 import veccyf
@@ -14836,148 +14842,72 @@ point = {'x': 4.3,
          'y': 2.6,
          'z': 6.4}
 opoint = veccyf.unitmv(point)
+print(point)
 print(opoint)
 #+end_src
-Aside from the output string, this works as expected, and is pretty neat, all
-things considered. This might feed into an ~f2py~ workflow, but then, it adds a
-layer of indirection which seems overly circuitous. The design could have also
-been far improved by using a ~bind(c, name=uniquname)~ as well.
+#+begin_example
+ Modifying the derived type now!
+{'x': 4.3, 'y': 2.6, 'z': 6.4}
+{'x': 5.3, 'y': 3.6, 'z': 7.4}
+#+end_example
 
-Note that a much more rational approach would have been to generate a class in Python.
+This is a slightly odd use of ~intent(inout)~ if all you see is
+the Python call. The original dictionary hasn't moved at all.
+Ignoring the return value loses the result.
 **** Prognosis for F2PY
-The essential information used from the ~fortran~ code for the ~cython~ types (and ~C~ structures) was essentially:
-- The types of each variable for the derived type
-  - ~double~ for every one of them in this case
-- The names of each variable
-  - ~x~, ~y~, and ~z~ here
+What would we have to generate? For the declaration in the
+header I need the component names, their order and their C
+types. For the call I need the binding label and the way the
+procedure takes each argument.
 
-Apart from this, for functions which operate on aforementioned types,we require:
-- The external declaration (due to the ~iso_c_binding~)
-- A mapping from structure to a python object, typically a dictionary
+In my 2021 output ~crackfortran~ called the type ~unknown_type~
+even though it had found ~x~, ~y~ and ~z~. Here's a shorter way
+of looking at the parser output with NumPy 2.5.5. Run it beside
+~vec.f90~.
 
-It so happens that much of the information needed for generation of the relevant
-~C~ code is already present in ~f2py~, and can be inspected via the
-~crackfortran~ module.
-
+#+name: cart-parse
 #+begin_src python
-# python -m numpy.f2py.crackfortran vec.f90 -show
-Reading fortran codes...
-	Reading file 'vec.f90' (format:free)
-{'before': '', 'this': 'use', 'after': ', intrinsic :: iso_c_binding '}
-Line #2 in vec.f90:"  use, intrinsic :: iso_c_binding "
-	analyzeline: Could not crack the use statement.
-Line #5 in vec.f90:"  type, bind(c) :: cartesian "
-	analyzeline: No name/args pattern found for line.
-Post-processing...
-	Block: vec
-		Block: unknown_type
-		Block: unit_move
-Post-processing (stage 2)...
-[{'args': [],
-  'block': 'module',
-  'body': [{'args': [],
-            'block': 'type',
-            'body': [],
-            'entry': {},
-            'externals': [],
-            'from': 'vec.f90:vec',
-            'interfaced': [],
-            'name': 'unknown_type',
-            'parent_block': <Recursion on dict with id=4500228096>,
-            'sortvars': ['x', 'y', 'z'],
-            'varnames': ['x', 'y', 'z'],
-            'vars': {'x': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'},
-                     'y': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'},
-                     'z': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'}}},
-           {'args': ['array'],
-            'block': 'subroutine',
-            'body': [],
-            'entry': {},
-            'externals': [],
-            'from': 'vec.f90:vec',
-            'interfaced': [],
-            'name': 'unit_move',
-            'parent_block': <Recursion on dict with id=4500228096>,
-            'saved_interface': '\n'
-                               '      subroutine unit_move(array) \n'
-                               '          type(cartesian), intent(inout) :: '
-                               'array\n'
-                               '      end subroutine unit_move',
-            'sortvars': ['array'],
-            'vars': {'array': {'attrspec': [],
-                               'intent': ['inout'],
-                               'typename': 'cartesian',
-                               'typespec': 'type'}}}],
-  'entry': {},
-  'externals': [],
-  'from': 'vec.f90',
-  'implicit': None,
-  'interfaced': [],
-  'name': 'vec',
-  'sortvars': [],
-  'vars': {}}]
+from numpy.f2py.crackfortran import crackfortran
+
+module, = crackfortran(["vec.f90"])
+point, move = module["body"]
+print(point["name"], point["varnames"])
+print(point["vars"]["x"])
+print(move["name"], move["vars"]["array"])
 #+end_src
 
-The information is clearly present, which brings us to the next phase.
+After the parser's own messages I get
+
+#+begin_example
+cartesian ['x', 'y', 'z']
+{'typespec': 'real', 'kindselector': {'kind': 'c_double'}}
+unit_move {'typespec': 'type', 'typename': 'cartesian', 'attrspec': [], 'intent': ['inout']}
+#+end_example
+
+The parser has identified the type and the argument. We still
+have a choice to make about the Python object. For instance,
+nothing in that output says I want to take a dictionary or to
+return a new one.
 *** Python-C and Fortran
-The most natural way to feed into ~f2py~ would be to directly write out an
-equivalent ~Python-C~ API which effectively mimics the extension module of the
-last section.
+Let's write the conversion ourselves with the Python C API.
 
 I am rather fond of dictionaries here, but there is a catch. Try passing
 ~{'z': 2.6, 'x': 3.3, 'y': 5.2}~. Taking the first three values in insertion
 order puts ~2.6~ in ~x~. We have to ask for the coordinates by name.
 ~unit_move~ is a subroutine, so its C return type is ~void~.
-#+begin_src C
-static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
-    cartesian a;
-    PyObject* dict;
-    if (!PyArg_ParseTuple(args, "O!:unitinc", &PyDict_Type, &dict))
-        return NULL;
-    const char *keys[] = {"x", "y", "z"};
-    double *fields[] = {&a.x, &a.y, &a.z};
-    for (int i = 0; i < 3; ++i) {
-        PyObject *v = PyMapping_GetItemString(dict, keys[i]);
-        if (!v) return NULL;
-        *fields[i] = PyFloat_AsDouble(v);
-        Py_DECREF(v);
-        if (PyErr_Occurred()) return NULL;
-    }
-    unit_move(&a);
-    return Py_BuildValue("{s:d,s:d,s:d}", "x", a.x, "y", a.y, "z", a.z);
-}
-#+end_src
+~PyMapping_GetItemString~ gives us a new reference. We can let
+it go as soon as we have converted the value. ~PyFloat_AsDouble~
+can give us ~-1.0~ for an ordinary coordinate, so we
+check ~PyErr_Occurred()~ for a conversion error.
 
-This also works well enough with minor modifications to ~meson~.
-#+begin_src bash
-python -c "import eucli; A=eucli.unitinc({'z':2.6,'x':3.3,'y':5.2}); print(A)"
- Modifying the derived type now!
-{'x': 4.3, 'y': 6.2, 'z': 3.6}
-#+end_src
 **** Boilerplate
-The rest of the hand written wrapper is boilerplate, but the full file is reproduced here:
+I kept the header from the C driver. The whole extension fits in
+one file.
 #+name: cart-extension
+#+attr_html: :title eucli.c
 #+begin_src C
-/* Make "s#" use Py_ssize_t rather than int. */
-#ifndef PY_SSIZE_T_CLEAN
-#define PY_SSIZE_T_CLEAN
-#include <stdio.h>
-#endif /* PY_SSIZE_T_CLEAN */
-
-#include "Python.h"
-
-// Fortran-C stuff
-
-typedef struct {
-  double x,y,z;
-} cartesian;
-
-void unit_move(cartesian *word);
-
-// Python-C stuff
+#include <Python.h>
+#include "vecfc.h"
 
 static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
     cartesian a;
@@ -15006,33 +14936,55 @@ static PyMethodDef EucliMethods[] = {
 static struct PyModuleDef eucli_module = {
    PyModuleDef_HEAD_INIT,
    "eucli",
-   "blah",
+   "Move a Cartesian point.",
    -1,
    EucliMethods
 };
 
 PyMODINIT_FUNC PyInit_eucli(void)
 {
-    PyObject *m;
-    m = PyModule_Create(&eucli_module);
-    if (!m) {
-        return NULL;
-    }
-
-    return m;
+    return PyModule_Create(&eucli_module);
 }
 #+end_src
 
-** Conclusions
-What if I move ~unit_move~ inside ~cartesian~? The
-[[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] is where the correspondence with a C structure
-breaks down. There are still some rather awkward design decisions in this case;
-including things like considering the mapping and their interoperability with
-~NumPy~ arrays, but by and large this would depend on the functions which use
-these. In terms of derived types of simple structures, without allocatable
-arrays, the extensions appear to be straightforward.
+Append this to the same ~meson.build~.
 
-[fn:sowhat] This is more surprising with each passing year
+#+name: cart-capi-meson
+#+begin_src meson
+py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
+#+end_src
+
+#+begin_src bash
+meson compile -C testcpyth
+cd testcpyth
+#+end_src
+
+With ~z~ first this time,
+
+#+name: cart-reordered
+#+begin_src python
+import eucli
+
+coords = {'z': 2.6, 'x': 3.3, 'y': 5.2}
+print(eucli.unitinc(coords))
+#+end_src
+
+#+begin_example
+ Modifying the derived type now!
+{'x': 4.3, 'y': 6.2, 'z': 3.6}
+#+end_example
+
+** Conclusions
+I'd keep the point with ~z~ first as a test. Adding one to
+three numbers is hard to get wrong. Returning all three numbers
+under the wrong names is surprisingly easy.
+
+The two modules agree about the coordinates, and both leave the
+dictionary alone. What if I'd like to write ~point%unitmv()~ in
+Fortran? That's where the [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] complicates our
+rather convenient correspondence with a C structure.
+
+[fn:sowhat] This is more surprising with each passing year.
 * TODO F2PY and the Python Packaging Story :@notes:python:ramblings:fortran:f2py:
 ** Background
 One of the nicer aspects of working on the LFortran project and considering its
@@ -15148,7 +15100,8 @@ an ANSI string.
 CLOSED: [2021-12-19 Sun 16:25]
 :PROPERTIES:
 :EXPORT_FILE_NAME: iso-c-type-bound-fortran
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: One C driver, two Fortran types. We follow the symbol through the linker and pass three coordinates to a type-bound procedure.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15156,21 +15109,33 @@ CLOSED: [2021-12-19 Sun 16:25]
 :END:
 
 #+begin_quote
-A closer look at the standard Fortran C compatibility layer by
-exploring objects and linkers
+~nm~ tells me exactly why the C program won't link. What I
+really wanted to know was why it could link and still fall over.
 #+end_quote
 ** Background
-[[Simple Fortran Derived Types and Python][Derived types and their interoperability]] have been covered
-previously in the context of usage from Python. However, much of the
-focus of the previous approach revolved around the ~iso_c_binding~
-intrinsic module. A closer inspection of the functionality provided therein is the
-first step towards extending beyond the standards to support calling type
-bound procedures. This is an often overlooked aspect of the derived
-type usage pattern, in terms of interoperability.
+In the [[Simple Fortran Derived Types and Python][last post]] we passed three coordinates from C to
+Fortran. I'd quite like to keep this line of C
+
+#+begin_src c
+unit_move(&a);
+#+end_src
+
+and write the following in Fortran.
+
+#+begin_src fortran
+call a%unitmv()
+#+end_src
+
+Both add one to each coordinate. Where does the ~a~ to the left
+of the percent sign go? Let's start with the version where we
+pass it as an ordinary argument.
+
 ** Setup
-We would like to understand the effect of the intrinsic ~iso_c_binding~ module.
-So, we will re-use at first, the basic cartesian type of the previous post,
-along with a *non-type-bound* procedure which is to be called from ~C~.
+I've taken ~bind(c)~ off the type and the procedure. I've also
+asked for a real kind with at least 15 decimal digits of precision
+and a decimal exponent range of at least 9. On this machine that
+happens to give me the same kind as ~c_double~. The two requests
+mean different things.
 
 #+attr_html: :title vec.f90
 #+begin_src fortran
@@ -15195,182 +15160,112 @@ contains
 end module vec
 #+end_src
 
-There isn't a whole lot going on, except that the ~iso_c_binding~
-labels have been dropped, and correspondingly, instead of ~c_double~
-we now have an approximate ~kind~ mapping.
-
-The associated ~C~ driver is exactly the same, though in this
-particular situation the function signature is optional.
-
-#+name: bind-c
-#+attr_html: :title vecfc.c
-#+begin_src cpp
-#include<stdlib.h>
-#include<stdio.h>
-#include<vecfc.h>
-
-void unit_move(cartesian *word);
-
-int main(int argc, char* argv[argc+1]) {
-    puts("Initializing the struct");
-    cartesian a={3.0, 2.5, 6.2};
-    printf("%f %f %f",a.x,a.y,a.z);
-    puts("\nFortran function with derived type from C:");
-    unit_move(&a);
-    puts("\nReturned from Fortran");
-    printf("%f %f %f",a.x,a.y,a.z);
-    return EXIT_SUCCESS;
-}
-#+end_src
-
-To complete the translation unit, our header contains the ~struct~
-definition.
+On the C side we need a declaration for the function as well as
+the definition of the structure. Both go in the header.
 
 #+name: bind-header
 #+attr_html: :title vecfc.h
-#+begin_src cpp
+#+begin_src c
 #ifndef VECFC_H
 #define VECFC_H
 
 typedef struct {
-  double x,y,z;
+    double x, y, z;
 } cartesian;
 
-#endif /* VECFC_H */
+void unit_move(cartesian *a);
+
+#endif
 #+end_src
 
-So as to not detract from the main focus of the post, instead of using
-~meson~ or another build system, we will compile everything by hand.
+I'll use the same driver throughout.
+
+#+name: bind-c
+#+attr_html: :title vecfc.c
+#+begin_src c
+#include <stdio.h>
+#include "vecfc.h"
+
+int main(void) {
+    cartesian a = {3.0, 2.5, 6.2};
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    unit_move(&a);
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    return 0;
+}
+#+end_src
 
 ** Compilation
-We will attempt to follow along the same logical process as in the
-~bind(c)~ situation:
-1. Compile and assemble the Fortran module
-2. Compile, assemble and link the C driver with the module
-
-A very literal attempt at satisfying the two step process above is
-perhaps as simple as:
-
 #+begin_src bash
-gfortran -c vec.f90 # generates vec.o
-gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
-/usr/bin/ld: /tmp/ccOOdInK.o: in function `main':
-vecfc.c:(.text+0x9a): undefined reference to `unit_move'
-collect2: error: ld returned 1 exit status
+gfortran -c vec.f90
+gcc -std=c11 -c vecfc.c
+gfortran vec.o vecfc.o -o gf_vec
 #+end_src
 
-Naturally, the linker will fail at this point. Recall that we can
-check which symbols are actually part of ~vec.o~.
+The last step fails with an undefined reference to ~unit_move~.
+We can ask the two object files what they think the procedure is
+called [fn:whatnm].
 
 #+begin_src bash
-nm vec.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-000000000000002c T __vec_MOD_unit_move
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
+nm -u vecfc.o | grep unit_move
+nm -g --defined-only vec.o | grep unit_move
 #+end_src
 
-Where the first few undefined functions are to be resolved by ~-lgfortran~ directive to
-the linker [fn:whatnm]. Note that the function we care to call is actually called
-~__vec_MOD_unit_move~. We can also check the symbols required by our
-program.
-
-#+begin_src bash
-gcc -c vecfc.c -I./ -o gf_vec.o
-nm -u gf_vec.o
-                 U _GLOBAL_OFFSET_TABLE_
-                 U printf
-                 U puts
-                 U __stack_chk_fail
+#+begin_example
                  U unit_move
-#+end_src
+000000000000002c T __vec_MOD_unit_move
+#+end_example
 
-So our problem is essentially one of renaming to the right symbol.
+~U~ is the reference the linker has to resolve. ~T~ is a
+definition in the text section. We have one of each and the names
+don't match. The number on the left will depend on the build.
+
 *** Symbol renaming
-A first approximation towards a solution is then evident, we will
-forcibly rename the symbol in our Fortran code, thus allowing us to
-link and call the function. ~objcopy~ is fantastic for this.
+This is where I got a little carried away with ~objcopy~. We can
+change the name on a copy of the object file without touching a
+line of Fortran.
+
 #+begin_src bash
-gfortran -c vec.f90 # get vec.o
-# Rename symbol
-objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o
-# Compile and link in one shot
-gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
-# Profit
+objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o renamed.o
+gfortran renamed.o vecfc.o -o gf_vec
 ./gf_vec
-Initializing the struct
+#+end_src
+
+#+begin_example
 3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
+ Modifying from Fortran
 4.000000 3.500000 7.200000
-#+end_src
+#+end_example
 
-Indeed, apart from this very satisfying result, we can verify that our
-symbols are not undefined as well.
-#+begin_src bash
-nm -u gf_vec
-# nothing but library functions
-#+end_src
+It worked here. ~objcopy~ never saw ~vecfc.h~, though. What
+would have stopped me from putting three C floats in the header?
+
 *** Switching compilers
-There are a number of caveats with the approach described so far, but
-perhaps one of the more striking ones has to do with changing the
-compiler. Consider the symbols generated by the Intel compiler.
+For the same source my 2021 build with ~ifort~ gave me a third
+spelling.
 
 #+begin_src bash
 ifort -c vec.f90
-nm vec.f90
-                 U for_write_seq_lis
-0000000000000000 r __STRLITPACK_0
-0000000000000000 r __STRLITPACK_1.0.2
-0000000000000000 T vec._
+nm vec.o | grep unit_move
+#+end_src
+
+#+begin_example
 0000000000000010 T vec_mp_unit_move_
-#+end_src
+#+end_example
 
-As Fortran remains one of the few languages to have a rich and varied
-set of compilers with varying levels of support and standardisation,
-it would be rather a tall order to keep track of the symbol mangling
-approaches used by every compiler. Indeed, problematically, it is not
-just that the symbols mangled differently, the code generated is
-quantitatively different as well.
-
-#+begin_src bash
-ifort vec.o vecfc.o -lc
-ld: vecfc.o: in function `main':
-vecfc.c:(.text+0x0): multiple definition of `main'; /opt/intel/oneapi/compiler/2021.2.0/linux/bin/intel64/../../compiler/lib/intel64_lin/for_main.o:for_main.c:(.text+0x0): first defined here
-ld: cannot find -lirng
-ifort -c vec.f90 -fPIE
-gcc vec.o vecfc.c -I./ -o gf_vec
-/usr/bin/ld: vec.o: in function `unit_move':
-vec.f90:(.text+0x55): undefined reference to `for_write_seq_lis'
-collect2: error: ld returned 1 exit status
-#+end_src
-
-In any case, we recall from the ~info~ pages of ~gfortran~ that:
-
-#+begin_quote
-Note that just because the names match does _not_ mean that the
-interface implemented by GNU Fortran for an external name matches
-the interface implemented by some other language for that same
-name.  That is, getting code produced by GNU Fortran to link to
-code produced by some other compiler using this or any other method
-can be only a small part of the overall solution--getting the code
-generated by both compilers to agree on issues other than naming
-can require significant effort, and, unlike naming disagreements,
-linkers normally cannot detect disagreements in these other areas.
-#+end_quote
+Even the ~print~ in that little subroutine matters. With
+~gfortran~ I get references to ~_gfortran_st_write~ and friends.
+With ~ifort~ I got ~for_write_seq_lis~. This is why I'm letting
+the Fortran driver take care of the runtime libraries at link
+time. The [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][argument passing conventions]] are a separate question.
 
 *** Simplifying labels
-The first functionality of the ~iso_c_binding~ is actually rather easy
-to implement from a vendor perspective, but vastly simplifying for the
-end-user, the ability to provide a single binding label. Recall the
-~bind(c)~ variant of the [[Simple Fortran Derived Types and Python][previous post]].
+Back to the [[Simple Fortran Derived Types and Python][version with ~bind(c)~]]. There are three choices here
+that it's rather easy to roll into one.
+
+- ~iso_c_binding~ supplies ~c_double~, the kind that goes with C's ~double~.
+- ~bind(c)~ on the type lets us pair it with the structure in our header.
+- ~bind(c)~ on the subroutine gives it a C interface. We can also specify the binding label with ~name=~.
 
 #+name: bind-fortran
 #+attr_html: :title vec_bind.f90
@@ -15396,211 +15291,140 @@ module vec
 end module vec
 #+end_src
 
-Which generates the following symbols.
-
 #+begin_src bash
-gfortran -o vec.o -c vec_bind.f90
-nm vec.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-000000000000002c T unit_move
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
+gfortran -c vec_bind.f90
+nm -g --defined-only vec_bind.o | grep unit_move
+gfortran vec_bind.o vecfc.o -o gf_vec
+./gf_vec
 #+end_src
 
-This true across compilers as well, all without any invocations of
-~objcopy~ and other approaches.
+Both compilers gave me ~unit_move~. The C prototype takes a
+~cartesian *~ because the scalar dummy argument is interoperable
+and has no ~value~ attribute ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][Fortran 2018]], 18.3.6). We want
+~intent(inout)~ here. The caller needs the new coordinates.
 
-#+begin_src bash
-ifort -c vec.f90 -o vec.o
-nm vec.o
-                 U for_write_seq_lis
-0000000000000000 r __STRLITPACK_1
-0000000000000000 r __STRLITPACK_2.0.2
-0000000000000010 T unit_move
-0000000000000000 T vec._
-#+end_src
 ** Type-bound procedures
-We would like to extend the discussion to beyond where the light of
-the standard reaches, that is to consider calling type-bound
-procedures, which are not supported by the standard. We will begin by
-a suitable modification of our code. In an ideal world, we would
-simply annotate the type-bound procedure.
+My first thought was to put a ~contains~ in the definition of
+~cartesian~. In ~vec_bind.f90~ try adding a binding to the
+~unit_move~ we already have. With ~nopass~ we can leave its
+argument list alone.
 
+#+begin_src fortran
+  type, bind(c) :: cartesian
+    real(c_double) :: x, y, z
+  contains
+    procedure, nopass :: unitmv => unit_move
+  end type cartesian
+#+end_src
+
+Fortran 2018, C1804, rules that out. A type with ~bind(c)~
+cannot have a type-bound procedure part. So I took ~bind(c)~ off
+the type, wrote ~unitmv~ with a passed object and tried
+~objcopy~ again.
+That gave me a segmentation fault.
+
+Where does the first argument come from?
+
+#+begin_src fortran
+call a%unitmv()
+#+end_src
+
+The argument list looks empty. With the default ~pass~ binding,
+~a~ is the first actual argument. Our Fortran type is extensible,
+so the corresponding dummy, ~self~, has to be polymorphic
+(C760). If we extend the type, the same call can pick up a
+different implementation of ~unitmv~.
+
+What the C driver has is the address of three doubles. It has no
+way of saying which Fortran type the object has at run time.
+Changing the spelling of ~unitmv~ leaves us with exactly the
+same problem.
+
+For three coordinates I'd do the conversion in Fortran. Below
+~cartesian_c~ corresponds to the structure in ~vecfc.h~.
+~cartesian~ gets to keep its method.
+
+#+name: bind-method
 #+attr_html: :title vec_typeb.f90
 #+begin_src fortran
 module vec
-  use, intrinsic :: iso_c_binding
+  use, intrinsic :: iso_c_binding, only: c_double
   implicit none
 
-  type, bind(c) :: cartesian
-     real(c_double) :: x,y,z
-     contains
-       procedure, pass(self) :: unitmv
-  end type cartesian
-
-  contains
-
-  subroutine unit_move(self) bind(c)
-    class(cartesian), intent(in) :: self
-    print*, "Modifying the derived type now!"
-    self%x=self%x+1
-    self%y=self%y+1
-    self%z=self%z+1
-  end subroutine unit_move
-
-end module vec
-#+end_src
-
-However, this understandably does not go very well.
-
-#+begin_src bash
-ifort -c vec_typeb.f90
-vec_typeb.f90(7): error #8575: A derived type with the BIND attribute shall not have a type bound procedure part.
-     contains
------^
-vec_typeb.f90(14): error #8224: A derived type used with the CLASS keyword shall not have the BIND attribute or SEQUENCE property.   [CARTESIAN]
-    class(cartesian), intent(in) :: self
-gfortran -c vec.f90
-vec.f90:7:13:
-
-    7 |      contains
-      |             1
-Error: Derived-type ‘cartesian’ with BIND(C) must not have a CONTAINS section at (1)
-#+end_src
-
-Removing the attribute, from both the type and the subroutine and
-rearranging slightly, we get the following.
-
-#+begin_src fortran
-module vec
-  use, intrinsic :: iso_c_binding
-  implicit none
+  type, bind(c) :: cartesian_c
+    real(c_double) :: x, y, z
+  end type
 
   type :: cartesian
-     real(kind=8) :: x,y,z
-     contains
-       procedure, pass(self) :: unitmv
-  end type cartesian
-
+    real(c_double) :: x, y, z
   contains
+    procedure :: unitmv
+  end type
+
+contains
 
   subroutine unitmv(self)
     class(cartesian), intent(inout) :: self
-    print*, "Modifying the derived type now!"
-    self%x=self%x+1.0
-    self%y=self%y+1.0
-    self%z=self%z+1.0
-  end subroutine unitmv
+    self%x = self%x + 1.0_c_double
+    self%y = self%y + 1.0_c_double
+    self%z = self%z + 1.0_c_double
+  end subroutine
 
+  subroutine unit_move(a) bind(c)
+    type(cartesian_c), intent(inout) :: a
+    type(cartesian) :: point
+
+    point = cartesian(a%x, a%y, a%z)
+    call point%unitmv()
+    a = cartesian_c(point%x, point%y, point%z)
+  end subroutine
 end module vec
 #+end_src
 
-The ~class~ attribute is required here instead of ~type~ since,
-#+begin_src bash
-# ifort
-error #8264: The passed-object dummy argument must be a polymorphic dummy data object if the type being defined is extensible.
-#+end_src
-
-In any case, we are now in a position to inspect the generated object.
-
 #+begin_src bash
 gfortran -c vec_typeb.f90
-nm vec_typeb.o
-                 U _gfortran_st_write
-                 U _gfortran_st_write_done
-                 U _gfortran_transfer_character_write
-                 U _GLOBAL_OFFSET_TABLE_
-                 U __stack_chk_fail
-0000000000000000 T __vec_MOD___copy_vec_Cartesian
-0000000000000000 B __vec_MOD___def_init_vec_Cartesian
-000000000000002c T __vec_MOD_unitmv
-0000000000000000 D __vec_MOD___vtab_vec_Cartesian
-#+end_src
-
-Which does not seem to be very different at all. We will make an
-attempt to directly modify the symbol-table as before.
-
-#+begin_src bash
-objcopy --redefine-sym=__vec_MOD_unitmv=unit_move vec_typeb.o
-#+end_src
-
-An attempt to call this is bound for failure, a segmentation fault to
-be exact. In order to be able to call the type bound procedure then,
-we can begin by writing a wrapper subroutine.
-
-#+begin_src fortran
-  subroutine unit_move(cartobj)
-    type(cartesian), intent(inout) :: cartobj
-    call cartobj%unitmv()
-  end subroutine
-#+end_src
-
-This does allow for the existing ~C~ interface to work.
-
-#+begin_src bash
-gfortran -c vec_typeb.f90
-objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec_typeb.o
-gcc vec_typeb.o vecfc.c -I./ -o gf_vec -lgfortran
+gcc -std=c11 -c vecfc.c
+gfortran vec_typeb.o vecfc.o -o gf_vec
 ./gf_vec
-Initializing the struct
-3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
-4.000000 3.500000 7.200000%
 #+end_src
 
-Renaming the symbol gets the linker out of the way. It tells us absolutely
-nothing about how to pass ~cartobj~. In particular, a compiler can make a
-temporary for a Fortran argument. For the interoperable subroutine above,
-~bind(c)~ and the absence of ~value~ on the scalar ~type(cartesian)~
-argument give us a pointer in the C prototype
-([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.6).
+#+begin_example
+3.000000 2.500000 6.200000
+4.000000 3.500000 7.200000
+#+end_example
 
-#+begin_quote
-It was correctly pointed out on the [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6?u=rgoswami][Fortran Discourse]] that the pass-by-reference
-calling convention is not mandated by the standards, though [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][in practice]] many
-compilers do pass by reference when the ~VALUE~ attribute is missing.
-#+end_quote
+Try leaving out the last assignment in ~unit_move~. The method
+still runs and ~point%x~ still becomes four. The second ~printf~
+will give you three again. We have two objects here.
 
-
-On the other hand, it does leave the programmer in a world bereft of
-the ~iso_c_binding~, which means also that the mapping of types and
-precisions become rather fluid.
+As [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6][pointed out on Fortran Discourse]], the compiler can introduce
+temporaries of its own as well. The pointer in our C prototype
+says how to call ~unit_move~. It tells us very little about the
+calling convention for ~unitmv~.
 
 ** Conclusions
-This brief interlude on derived types and functions is more relevant
-in the context of automated binding generators like ~f2py~
-@petersonF2PYToolConnecting2009.
+For ~f2py~ @petersonF2PYToolConnecting2009 it matters which
+operations we want to expose. A type-bound procedure, available
+since Fortran 2003 @reidNewFeaturesFortran2003, can stay in
+Fortran. We still have to decide what crosses the interface.
 
-Perhaps a more formal approach to wrapper generation is the one elaborated upon in great
-detail in the literature
-@grayShadowobjectInterfaceFortran1999 which details the
-concept of a logical interface and a physical interface.
+Gray et al. @grayShadowobjectInterfaceFortran1999 distinguish the
+logical interface from the physical one. Here I want to move a
+point. I happen to send three numbers each way to do it.
 
-A similar but more pragmatic approach is the opaque pointer method used for derived
-types with pointers in @pletzerExposingFortranDerived2008 and forms the basis
-for the implementation in ~f90wrap~ @kermodeF90wrapAutomatedTool2020.
-
-Type-bound procedures arrived with Fortran 2003
-@reidNewFeaturesFortran2003. A ~bind(c)~ type cannot have a type-bound
-procedure part (F2018, C1804). I can still make ~unit_step~ a
-[[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]], or leave the binding in Fortran and
-[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] to the object.
+Suppose the point owns an array of all the places it has been.
+Constructing a new point each time I call ~unit_move~ would lose
+its history. That is where I'd leave the object in Fortran and
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] @pletzerExposingFortranDerived2008, as in
+~f90wrap~ @kermodeF90wrapAutomatedTool2020. For the point we
+actually have, we can make ~unit_step~ a [[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]] and keep our three doubles.
 
 ** Reading list
-The five interoperability references cited here (Peterson on ~f2py~ 2009, Gray
-et al. 1999 on the shadow-object pattern, Pletzer et al. 2008 on opaque handles,
-Kermode on ~f90wrap~ 2020, and Reid on Fortran 2003) are collected in
-[[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][this shared bibliography]].
+I've put the five papers in [[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][one collection]]. The ~cartesian~
+example in [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/f2py-series][the listings]] builds the same C driver with both
+versions of ~unit_move~.
 
-[fn:whatnm] As in all things, ~info nm~ provides the details on interpreting the remaining symbols
+[fn:whatnm] ~info nm~ has the other letters. Here ~-u~ selects undefined symbols and ~-g~ selects external ones.
 * TODO Testing F2PY Derived Type Representations
 #+begin_quote
 
@@ -15614,50 +15438,62 @@ There are a plethora of testing frameworks, however, rather than go with a ~C/C+
 CLOSED: [2021-12-26 Sun 22:14]
 :PROPERTIES:
 :EXPORT_FILE_NAME: tinyssh-dockerdev-env
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Open another shell in a running NumPy container, or connect an editor over SSH using a port on the host loopback interface.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 
 #+begin_quote
-Rootless SSH servers with TinySSH for local GitPod containers
+I could see the build going by in one terminal. How do I get a
+second prompt in the same container?
 #+end_quote
 ** Background
-~act~ works well enough for most Github Actions workflows, until something fails
-in the pipeline, or interactive debugging is required. Naturally this is beyond
-the purview of ~act~ itself, but it is easy enough to set up shop with a
-project's GitPod ~docker~ image being used. For the purposes of the post we'll
-consider ~numpy~.
+In 2021 I was trying out the Gitpod image for NumPy locally. If all
+I want is another prompt, the answer to the question above is
+[[https://docs.docker.com/reference/cli/docker/container/exec/][docker exec]].
 
 #+begin_src bash
-docker run -v "$(pwd):/home/gitpod/f2py_skel" --name f2py_npdev -it numpy/numpy-dev:latest
+docker exec -it f2py_npdev bash
 #+end_src
 
-~docker attach~ can be used in tandem with ~docker stop~ and
-~docker start~, but these have the disadvantage of only providing one
-synchronous view of the machine.
+[[https://docs.docker.com/reference/cli/docker/container/attach/][docker attach]] connects to the streams of the running container's
+main process. ~exec~ starts a process of its own. The distinction
+is fairly important if the first terminal is in the middle of
+compiling NumPy.
 
-An *SSH server* seems like the most natural solution. Rather than cover OpenSSH
-and its superuser based configuration, we will instead consider the [[https://tinyssh.org/][TinySSH
-project]], which works well without superuser access.
-
+I also wanted an SSH connection. Here is the setup with [[https://tinyssh.org/][TinySSH]]
+for a local development image. I used the ~gitpod~ account in the
+image. Substitute the account and home directory from yours.
 ** TinySSH
-We also need to be able to listen for incoming TCP connections and run
-~tinysshd~ in response to a connection. This is a picture perfect scenario for
-~tcpserver~ which is part of the ~ucspi-tcp~ [[https://cr.yp.to/ucspi-tcp/tcpserver.html][set of tools]].
+Set ~DEV_IMAGE~ to the name of your local image. We need to
+publish the port when we create the container. I bind it to the
+host's IPv4 loopback address.
 
+#+begin_src bash
+docker run -it --name f2py_npdev \
+  --publish 127.0.0.1:2200:2200 \
+  --mount "type=bind,source=$PWD,target=/home/gitpod/f2py_skel" \
+  "${DEV_IMAGE:?set DEV_IMAGE to the local image}" bash
+#+end_src
+
+See Docker's [[https://docs.docker.com/engine/network/port-publishing/][note about releases before 28.0.0]] before relying on
+the loopback binding. Other containers on the same bridge may
+also be able to reach the listener directly.
+
+I used ~tcpserver~ to accept connections and start ~tinysshd~.
+Installing the programs in my Ubuntu image took privileges. The
+process listening on port 2200 ran as the development user.
 #+begin_src bash
 sudo apt install tinysshd ucspi-tcp # for tcpserver
 # On focal it is:
 # sudo apt install tinysshd ucspi-tcp-ipv6
 #+end_src
 
-Although this assumes ~sudo~ access, compiling both [[https://www.bytereef.org/howto/djb/ucspi-tcp-install.html][ucspi-tcp]] and [[https://tinyssh.org/install.html][tinysshd]] from source is a remarkably simple process.
+The server uses [[https://tinyssh.org/faq.html][public key authentication]]. I used a separate key
+for this container. On the host, pick an unused file name.
 
-As ~tinyssh~ [[https://github.com/janmojzis/tinyssh][does not implement RSA]] and older cryptography algorithms, it is easiest to make a new key pair on the host machine.
 #+begin_src bash
-# On the host
 ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_tiny
-ssh-add ~/.ssh/id_ed25519_tiny
 #+end_src
 #+attr_shortcode: :group display :label Copy the public key
 #+begin_code-tabs
@@ -15676,70 +15512,58 @@ xclip -selection clipboard < ~/.ssh/id_ed25519_tiny.pub
 #+end_src
 #+end_tab
 #+end_code-tabs
-~tinyssh~ supports only key based authentication, so we need to set up ~authorized_keys~ correctly inside the container.
+Inside the container, set ~COPIED_KEY~ to that one public line.
+The private key stays on the host.
 #+begin_src bash
 # Inside the container (set COPIED_KEY to the contents of id_ed25519_tiny.pub)
 mkdir -p "$HOME/.ssh"
 chmod 700 "$HOME/.ssh"
-printf '%s\n' "$COPIED_KEY" >> "$HOME/.ssh/authorized_keys"
+printf '%s\n' "${COPIED_KEY:?copy the public key first}" >> "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 #+end_src
-Finally we can setup server keys and run the server itself, on a port which does not require superuser privileges.
+The server has a key of its own. Run ~tinysshd-makekey~ once and
+keep the directory for subsequent starts. Leave ~tcpserver~ in
+the foreground in this terminal.
 #+begin_src bash
 tinysshd-makekey "$HOME/tinysshkeydir"
 tcpserver -HRDl0 0.0.0.0 2200 /usr/sbin/tinysshd -v "$HOME/tinysshkeydir"
 #+end_src
-From the host, we need to know the container IP to connect to (matching the container name ~f2py_npdev~ above; alternatively publish ~-p 127.0.0.1:2200:2200~ at ~docker run~ time).
+From another terminal on the host, connect to the published port.
+Check the host key against the one in the container before accepting it.
+
 #+begin_src bash
-CONTAINER_NAME=f2py_npdev
-CONTAINER_IP=$(docker inspect -f "{{ .NetworkSettings.IPAddress }}" "$CONTAINER_NAME")
-ssh -i ~/.ssh/id_ed25519_tiny -p 2200 "gitpod@${CONTAINER_IP}" # replace gitpod with the container user if different
+ssh -i ~/.ssh/id_ed25519_tiny -p 2200 gitpod@127.0.0.1
 #+end_src
 ** File Permissions
-A common issue with ~docker~ images is that the user and group permissions on the shared folders do not match the permissions within the container. The most obvious fix is to force the ~id~ by passing ~--user $(id -u):$(id -g)~ when creating the container. However, a better approach is to change the group and user ~id~ from within the container itself.
+A file I create in the bind mount is also a file in my checkout.
+Compare the numbers on either side before changing any permissions.
 
-Capture the original container UID/GID *before* running ~usermod~ (since ~usermod -u~ automatically updates ownership of ~$HOME~). We can read both the shared volume and home IDs directly with ~stat~:
 #+begin_src bash
 # On the host
-docker start f2py_npdev
-docker attach f2py_npdev
-
-# Inside the container (before groupmod/usermod)
-SHARED_VOLUME=/home/gitpod/f2py_skel
-export HOSTGID="$(stat -c "%g" "$SHARED_VOLUME")"
-export HOSTUID="$(stat -c "%u" "$SHARED_VOLUME")"
-export DOCKERUID="$(stat -c "%u" "$HOME")"
-export DOCKERGID="$(stat -c "%g" "$HOME")"
-
-sudo groupmod -g "$HOSTGID" "$USER"
-sudo usermod -u "$HOSTUID" "$USER"
-exit # re-enter
+id
+stat -c '%u:%g %n' "$PWD"
+docker exec f2py_npdev id
+docker exec f2py_npdev stat -c '%u:%g %n' /home/gitpod/f2py_skel
 #+end_src
-When re-entering the container, the correct permissions will be set for the shared folder and ~$HOME~, while any remaining files outside ~$HOME~ on the container's root filesystem can be fixed up using the saved IDs. Verify that ~$DOCKERUID~ and ~$DOCKERGID~ are non-empty, non-zero, and distinct from ~$HOSTUID~ and ~$HOSTGID~ before running ~find / -xdev~ (the ~-xdev~ flag keeps ~find~ from crossing into bind-mounted host volumes; if you only care about a specific workspace or cache directory, pass that path instead of ~/~):
-#+begin_src bash
-if [ -n "${DOCKERUID:-}" ] && [ "$DOCKERUID" -ne 0 ] && [ "$DOCKERUID" -ne "$HOSTUID" ]; then
-  sudo find / -xdev -user "$DOCKERUID" -exec chown -h "$HOSTUID" {} +
-fi
-if [ -n "${DOCKERGID:-}" ] && [ "$DOCKERGID" -ne 0 ] && [ "$DOCKERGID" -ne "$HOSTGID" ]; then
-  sudo find / -xdev -group "$DOCKERGID" -exec chgrp -h "$HOSTGID" {} +
-fi
-#+end_src
+
+With an ordinary Linux bind mount and no user namespace remapping,
+the same number can have a different name in the image. I would
+match the development account to the host when building the image,
+or [[https://rgoswami.me/snippets/docker-dev-envs/][pass the IDs when starting the container]].
+
+I have removed the commands which walked the filesystem changing
+ownership. ~find -xdev~ tests filesystem boundaries. A bind mount
+of a directory on the same filesystem can still be traversed.
 ** Conclusions
-Like many modern developers, I spend far too long messing around with continuous
-integration systems and jumping around different development environments.
-~numpy~ and other projects have opted into Gitpod as a lower barrier of entry
-method to aid contributors. Often the ~docker~ images backing these do not have
-~systemd~ or service management set up, and so local environments based off of
-such images can be a little off putting.
-
-Nothing in this post constitutes any kind of best practice. In an ideal world
-one would have either physical machines to access or well configured virtual
-machines. Nevertheless, for edge cases, this works well enough in practice.
+These days I'd start with ~docker exec~. The extra process and
+port earn their keep when the program on the laptop expects to
+talk to an SSH server.
 * DONE Fortran OOP and Python :@notes:@research:python:fortran:numpy:f2py:bindings:ramblings:
 CLOSED: [2022-05-09 Mon 03:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-oop-python
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Call a Fortran subroutine as p.unitstep() in Python. We can see where the three coordinates live by following the address passed from C.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -15751,33 +15575,20 @@ I'd like to be able to type ~p.unitstep()~ and have Fortran do the work.
 #+end_quote
 ** Background
 In [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][the last post]] I went to some lengths to get at the symbol for a Fortran
-procedure. There is an amusing way around the problem if the user happens
-to be writing Python. Put the method on the Python object and leave
-~unit_step~ a module subroutine in Fortran.
+procedure. Writing the Python interface gives us a little more leeway.
+I want ~p.unitstep()~ to change all three coordinates of ~p~. Does the
+Fortran programmer have to write a type-bound procedure for that?
 
-For those new to the language, a rough guide to some terminology:
-| *Fortran*               | *Closest C/C++ equivalent* |
-| derived type            | struct                     |
-| extends type            | inherited class            |
-| final                   | destructor                 |
-| not standard conforming | undefined behaviour        |
-
-Of these, the first correspondence is the one we can use directly.
-The ~bind(c)~ on ~cartesian~ gives us the C structure and the one on
-~unit_step~ gives us the procedure interface ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.3 and 18.3.6).
-
-For F2PY within ~numpy~, however, although there are no direct equivalents in
-~C~ for the more OOP specific derived types, there are plenty of equivalent
-structures in ~Python~. This post will bridge Fortran derived types to their
-logically equivalent Python class definitions.
+We can leave ~unit_step~ in a module and put the method on the
+Python object. The interesting bit is deciding where ~p.x~ lives.
 ** Premise
-As in [[Simple Fortran Derived Types and Python][the previous posts]], we will be interested in a ~bind(c)~ derived type.
+We met this type in [[Simple Fortran Derived Types and Python][the dictionary example]].
 #+begin_src fortran
 type, bind(c) :: cartesian
   real(c_double) :: x, y, z
 end type cartesian
 #+end_src
-Along with a simple function which uses an instance of such a derived type.
+We will pass a point to a subroutine which adds one to each component.
 #+begin_src fortran
 subroutine unit_step(arg) bind(c)
   type(cartesian), intent(inout) :: arg
@@ -15786,27 +15597,24 @@ subroutine unit_step(arg) bind(c)
   arg%z = arg%z + 1
 end subroutine unit_step
 #+end_src
-To make the discussion and conversion into Python more concrete, we will start with an overview of possible representations.
+There are two uses of ~bind(c)~ here. One tells us how to lay out
+the fields in a corresponding C struct. The other gives us the
+calling convention and binding label for the subroutine
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][Fortran 2018]], 18.3.3 and 18.3.6).
 ** Representations
-The elements of the Python programming language which can be best used to emulate a derived type are (in order of relative complexity):
-- *Lists* :: In theory, a record type can be represented and constructed from a list, with the members of the type specified in order of appearance or lexicographically. However, this is a lossy, incomplete representation as it would remove the ability to refer to and operate on the member variables by name.
-- *Dictionaries* :: These have the benefit of being relatively simple to implement, and retain member addressable semantics.
-- *Named Tuples* :: As immutable data structures with labels, these make good return types, however, they are poor representations for objects which may be modified in place (e.g. in a Fortran ~subroutine~).
-- *Dataclasses* :: These make sense from a logical perspective, however, they are hard to programmatically generate and use in C-extensions, limiting their utility for inter-operability with Fortran.
-- *Classes* :: The most general and arguably the most flexible construct is to generate code for a ~PyTypeObject~, which can be fleshed out to contain both attributes, as well as memory allocation rules.
+Suppose I give you ~{"x": 1, "y": 2, "z": 3}~. We can pick out
+the three values by name, as we did in [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples/bindc/pydict][the dictionary wrapper]].
+[[https://github.com/cthulahoops][Adam Kelly]] pointed out that you could quite
+reasonably add a fourth key. What should Fortran do with it?
 
-Of the representations described, the first approximation covered in [[Simple Fortran Derived Types and Python][a previous post]] was the ~dictionary~. A major concern [fn:whosaidthat] is that of lineage
-and extensibility; ~python~ users would expect that a dictionary can be extended
-with keys, which would not make much sense if the dictionary is meant to
-represent a derived type. Additionally, it is difficult to programmatically
-ascertain which dictionaries are meant to be interoperable with Fortran
-functions or subroutines. Note that the dictionary representation code is also [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples/bindc/pydict][present here]] with usage examples.
-
-The rest of this post will enumerate the construction and usage of a ~bind(c)~
-derived type represented as a Python class.
+A named tuple would make a convenient return value. Here we have
+~intent(inout)~ and would like a second reference to the same
+object to see the changes. We could use a mutable Python class and
+copy the numbers into a C struct on the way in and back out on
+return. We can also put that struct in the object itself.
 ** Pythonic Equivalent
-For a more pedagogical understanding, the derived type will be emulated (from
-within a Python-C extension) by the following class definition:
+Here is the behaviour I have in mind. I have written out
+~__new__~ so we can match it up with the allocation in C.
 #+begin_src python
 class fakecart:
   def __new__(cls, *args, **kwargs):
@@ -15816,7 +15624,7 @@ class fakecart:
     obj.z = 0
     return obj
 
-  def __init__(self, x, y, z):
+  def __init__(self, x=0, y=0, z=0):
     self.x = x
     self.y = y
     self.z = z
@@ -15827,18 +15635,13 @@ class fakecart:
   def unitstep(self):
     self.x = self.x + 1
     self.y = self.y + 1
-    self.z = self.z +1
-
+    self.z = self.z + 1
 #+end_src
-Note that apart from the members which mimic those in the derived type, for
-illustration's sake we will implement the ~unit_step~ free function as a member
-function.
+Try ~p = fakecart(z=3)~. On a fresh point the other two coordinates
+start at zero. In the extension each coordinate will occupy a C
+~double~, so we also have to decide which arguments to accept.
 ** C-Python-Fortran Implementation
-For ~bind(c)~ types, we will focus on implementing the member data in terms of
-~C~ structs, and rely on ~bind(c)~ to ensure that symbols are mangled in a
-compatible manner, i.e. we will not need to hardcode any compiler specific name
-mangling conventions for the functions we call from Fortran. The complete
-Fortran code of interest is:
+I'll keep the type and the subroutine together in ~vec.f90~.
 
 #+name: class-source
 #+attr_html: :title vec.f90
@@ -15861,8 +15664,9 @@ Fortran code of interest is:
 end module vec
 #+end_src
 
-For a source to source translation from the ~Python~ code, we will start with a
-header file containing the basic C-Fortran structures and function declarations:
+The dummy argument ~arg~ has no ~value~ attribute. For this
+interoperable scalar the C prototype therefore takes a pointer.
+Here is ~vecf.h~.
 
 #+name: class-header
 #+attr_html: :title vecf.h
@@ -15884,18 +15688,20 @@ void unit_step(cartesian *arg);
 #endif // VECF_H_
 #+end_src
 
-Now for the class declaration itself.
 *** Instance Variables and Initialization
-Rather than declaring ~double~ variables in the Python class, we will opt to use the ~struct~ defined earlier.
+CPython needs its object header first. The rest is ours.
 #+begin_src C
 // CPython compatible declaration
 typedef struct {
   PyObject_HEAD        /* Do not move */
-  cartesian ccart; /* totally interoperable */
+  cartesian ccart;
 } pycart;
 #+end_src
 
-This means we can initialize an object of this class by writing the equivalent of the ~__init__()~ as:
+The addresses in the call below are the destinations for ~x~, ~y~
+and ~z~. Each ~d~ in the [[https://docs.python.org/3/c-api/arg.html][format string]] calls for a ~double~. The
+vertical bar makes all three arguments optional, so we initialise
+the fields in ~pycart_new~ before ~pycart_init~ runs.
 #+begin_src C
 static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
   static char *kwlist[] = {"x", "y", "z", NULL};
@@ -15906,7 +15712,8 @@ static int pycart_init(pycart *self, PyObject *args, PyObject *kwds) {
 }
 #+end_src
 
-Finally we have to declare the instance variables to be exposed from the class.
+To make ~p.x~ refer to that same number, we give CPython the
+offset in bytes of ~ccart.x~ from the start of the Python object.
 
 #+begin_src C
 static PyMemberDef pycart_members[] = {
@@ -15917,12 +15724,11 @@ static PyMemberDef pycart_members[] = {
 };
 #+end_src
 
-Try ~pycart(z=3, x=1, y=2)~. The keyword list sets the order in which
-~PyArg_ParseTupleAndKeywords~ fills the three fields of ~ccart~.
+Try ~pycart(z=3, x=1, y=2)~. The argument parser matches ~z~ to
+the third name in ~kwlist~. The value 3 goes straight into
+~self->ccart.z~.
 *** Class Methods
-The heavy lifting of the function itself is in Fortran, while the ~C~ struct can
-be used inter-operably with a derived type, leaving us with an extremely light
-definition:
+Now we can take the address of the whole point.
 #+begin_src C
 static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   // Call Fortran on the internal representation
@@ -15930,7 +15736,8 @@ static PyObject *pycart_unitstep(pycart *self, PyObject *unused) {
   Py_RETURN_NONE;
 }
 #+end_src
-We will also define a ~__repr()__~ function for ease of interactive use:
+I like to see the coordinates at the prompt. We use ~__repr__~ for
+that, formatting the doubles before passing the strings to Python.
 #+begin_src C
 static PyObject *pycart_repr(pycart *self) {
   char x[50], y[50], z[50];
@@ -15941,7 +15748,7 @@ static PyObject *pycart_repr(pycart *self) {
   return repr;
 }
 #+end_src
-Finally we can register the methods.
+~METH_NOARGS~ gives us ~p.unitstep()~. Python supplies ~p~.
 #+begin_src C
 static PyMethodDef pycart_methods[] = {
     {"unitstep", (PyCFunction)pycart_unitstep, METH_NOARGS,
@@ -15949,7 +15756,7 @@ static PyMethodDef pycart_methods[] = {
     {NULL} /* Sentinel */
 };
 #+end_src
-Before rounding out our definition:
+The type ties the member and method tables together.
 #+begin_src C
 // Definition of type
 static PyTypeObject t_pycart = {
@@ -15971,16 +15778,17 @@ static PyTypeObject t_pycart = {
     .tp_free = PyObject_Free,
 };
 #+end_src
-Where we have additionally defined and bound machinery to declare ~__new__()~.
+Here are the two ends of the object's lifetime. The coordinates
+are part of the allocation, so we have only one block to free.
 #+begin_src C
 static void pycart_dealloc(pycart *self) {
-  // Also free the pointer here
+  // ccart occupies part of the same allocation as self.
   Py_TYPE(self)->tp_free((PyObject *)self);
 }
 
 static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
                             PyObject *kwds) {
-  // Allocate and create the cartesian object here
+  // Supply initial values for coordinates omitted by the caller.
   pycart *self;
   self = (pycart *)type->tp_alloc(type, 0);
   if (self != NULL) {
@@ -15992,30 +15800,23 @@ static PyObject *pycart_new(PyTypeObject *type, PyObject *args,
 }
 #+end_src
 *** Boilerplate and Builds
-We round off the extension by adding some doc-strings and also setting up the module itself. The code for the module itself is then:
+Here is the whole of ~pyclassderived.c~ in build order.
 #+name: class-c
 #+attr_html: :title pyclassderived.c
 #+begin_src C
 #ifndef PY_SSIZE_T_CLEAN
 #define PY_SSIZE_T_CLEAN
-#include <stdio.h>
 #endif /* PY_SSIZE_T_CLEAN */
 
 #include "Python.h"
 #include "structmember.h"
 
-// Fortran-C stuff
 #include "vecf.h"
-
-// Python-C stuff
-
-// CPython compatible declaration
 typedef struct {
   PyObject_HEAD        /* Do not move */
-  cartesian ccart; /* totally interoperable */
+  cartesian ccart;
 } pycart;
 
-// Almost everything in the class must be static
 static void pycart_dealloc(pycart *self) {
   Py_TYPE(self)->tp_free((PyObject *)self);
 }
@@ -16086,7 +15887,6 @@ static PyTypeObject t_pycart = {
     .tp_alloc = PyType_GenericAlloc, /* tp_alloc */
     .tp_new = pycart_new,     /* tp_new */
     .tp_free = PyObject_Free,         /* tp_free */
-    // Add an attribute to show this is from Fortran
 };
 
 static char pycart_docs[] = "pycart: data type with x,y,z elements\n";
@@ -16111,7 +15911,7 @@ PyMODINIT_FUNC PyInit_pycart(void) {
   return this_module;
 }
 #+end_src
-Which is coupled with a ~meson.build~ file:
+Put ~meson.build~ beside these three files.
 #+name: class-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -16136,43 +15936,58 @@ py3.extension_module('pycart',
            install : true)
 #+end_src
 *** Usage
-This can built and used as:
+Run this from the directory containing ~meson.build~.
+
+#+name: cart-session
 #+begin_src bash
 meson setup bbdir
 meson compile -C bbdir
-python -c "import bbdir.pycart as pycart; aak = pycart.pycart(1,10,2); print(aak); aak.unitstep(); print(aak)"
+python - <<'PY'
+from bbdir.pycart import pycart
+
+p = pycart(z=2, x=1, y=10)
+q = p
+print(p)
+p.unitstep()
+print(q)
+PY
+#+end_src
+
+#+begin_example
 pycart(x: 1, y: 10, z: 2)
 pycart(x: 2, y: 11, z: 3)
-#+end_src
+#+end_example
 ** Conclusions
-One of the best aspects of this approach is that the language pairs and
-representations line up nicely to prevent any extraneous copy operations.
-Representing the module subroutine as a class member function is a design choice
-unlikely to be made when generating bindings from ~f2py~, but this was more for
-exploratory purposes.
+I printed ~q~ the second time quite deliberately. We never assigned
+the result of ~unitstep~ to anything. Fortran wrote through
+~&self->ccart~ and Python read the three doubles from the offsets
+we gave it. ~q~ and ~p~ still refer to the same object.
 
-To end on a rather provocative note [fn:whatprovoc], consider the timings for the wrapped
-derived type ~pycart~ and its equivalent pure-Python ~fakecart~ in Fig. 1 below:
+I also timed the two implementations in 2022 [fn:whatprovoc].
+At 100,000 calls the difference includes the cost of doing three
+additions on Python objects in ~fakecart~. The plot alone tells us
+very little about the cost of crossing the language boundary.
 
-#+caption: Results of comparing the pure-python class (~fakecart~) to the C-extension class backed by a Fortran derived type (~pycart~)
+#+caption: Calling unitstep on the Python class (fakecart) and on the extension type (pycart)
 #+ATTR_HTML: :class plot :alt At 100,000 calls fakecart takes about 27 milliseconds and pycart about 5.
 [[file:./images/fdtclasstimings.png]]
 
-All the code for this post, along with other Fortran derived type
-representations is present [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/][in this repository]] under the examples folder.
+The [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/examples][examples directory]] has the other representations I tried.
 *** Addendum and Future Directions
-I had the pleasure of demonstrating part of this logic to fellow NumPy
-maintainers Dr. Pearu Peterson and Dr. Melissa Weber Mendonça and we were in
-agreement that the class strategy is the most flexible [fn:whoelse]. Pearu suggested
-using pointers passed between Fortran and C in an attempt to cover more
-than ~bind(c)~ compatible code, by generating simpler Fortran wrapper functions
-as well, and those will likely be among the next steps forward. The [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointer example]] works through Pearu's suggestion. The work of
-@pletzerExposingFortranDerived2008 is also of interest, although their focus was
-on exposing a series of ~C~ functions which call ~Fortran~ methods.
+I showed this to fellow NumPy maintainers Pearu Peterson and
+Melissa Weber Mendonça. We liked the flexibility of this approach [fn:whoelse].
 
-[fn:whosaidthat] Noted by [[https://github.com/cthulahoops][Adam Kelly]]
-[fn:whoelse] I also discussed this at a few NumPy meetings and also informally mentioned this during some LFortran meetings as well
-[fn:whatprovoc] Benchmarks are notoriously [[https://pythonspeed.com/articles/consistent-benchmarking-in-ci/][divisive and finicky]], and no attempt was made to ensure statistical stability of the results nor were the plotted points obtained on machines dedicated and isolated from spurious loads
+What do we do for a type which cannot have ~bind(c)~? Pearu
+suggested leaving the object in Fortran and passing a pointer
+back and forth, with small Fortran wrappers to operate on it.
+
+@pletzerExposingFortranDerived2008 describes exposing Fortran
+methods through C functions. I tried Pearu's suggestion in
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][the opaque pointer example]].
+
+[fn:whoelse] I also discussed this at NumPy and LFortran meetings.
+[fn:whatprovoc] I didn't isolate these runs from other work on the
+machine or check their statistical stability. See the notes on [[https://pythonspeed.com/articles/consistent-benchmarking-in-ci/][benchmarking on a busy machine]].
 * TODO Fortran Derived Type Arrays and Python
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortran-deriv-type-arrays-py
@@ -17008,48 +16823,44 @@ Metcalf, Reid & Cohen 2018) are collected in
 CLOSED: [2021-12-24 Fri 18:13]
 :PROPERTIES:
 :EXPORT_FILE_NAME: revisiting-wayland-2021-archlinux
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Sway on a ThinkPad X1 Carbon in 2021. Why scaling the output left me with blurry X11 windows and what I did about Zotero and screen sharing.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("ArchLinux Chronoscope" "Wayland Wayfinders")
 :END:
 #+begin_quote
-Ruminating on ~wayland~ and ~sway~ for daily use with ArchLinux
+On the X1 Carbon I could scale a whole output in one line.
+The trouble started when I opened Zotero.
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*Historical Note*
+*December 2021*
 #+end_alert-heading
-This is a December 2021 migration log. Wayland and ~sway~ HiDPI workarounds from
-that era (~sway-hidpi-git~, ~wlroots-hidpi-git~, ~i915 fastboot=1~, and
-~trizen~) have been superseded upstream, while broken commands and misplaced
-kernel parameters below have been corrected in place.
+These are my notes for the sixth generation X1 Carbon. The patched
+~sway~ and ~wlroots~ packages below have since disappeared. For a
+new install I'd start with the [[https://wiki.archlinux.org/title/Installation_guide][ArchWiki]] and keep the notes on
+XWayland handy for the first application that looks blurry.
 #+end_alert
 ** Background
-[[https://grimoire.science/working-with-wayland-and-sway/][Many years ago]], I found time to make an attempt to switch away from the X11
-Window system [[https://wiki.archlinux.org/title/Wayland][to Wayland]]. At the time, I ended up switching back to Xorg, but I
-did want to revisit it. Since I returned from home recently and was gifted a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][Gen 6 ThinkPad X1 Carbon]], I had a perfect opportunity to do so [fn:yeahright].
+My [[https://grimoire.science/working-with-wayland-and-sway/][first attempt]] at switching [[https://wiki.archlinux.org/title/Wayland][to Wayland]] ended with me back on
+Xorg. Three years later I was given a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][ThinkPad X1 Carbon]] [fn:yeahright].
+I was curious how much of the fiddling from
+the last install I could dispense with.
 
-Part of this post will be interspersed with generic non-Wayland observations,
-but it has been a few years since my last setup and things have changed. Rather
-than regurgitate the fantastic [[https://wiki.archlinux.org/title/installation_guide][ArchWiki installation guide]], a FAQ style
-short-doc seems more appropriate.
-
-As before, none of these configurations should be considered
-complete/recommended/normative; *use the installation guide* and _follow the Arch Way_. These are install notes, not tutorials.
 ** ArchLinux baseline
-- *Networking* :: The days of ~wifi-menu~ are gone. The new ~iwd~ interface ([[https://wiki.archlinux.org/title/Iwd][ArchWiki]]) is [[https://lwn.net/Articles/770991/][the newest, swankiest kid]] on the block [fn:potificate] and works great with ~NetworkManager~
-- *Input devices* :: ~loadkeys~ for the console, ~libinput~ configurations can be handled via the window manager under Wayland
-- *Audio* :: ~pulseaudio~ works well as always, though ~pipewire~ is pretty neat as well
+- *Networking* :: On this install I chose [[https://lwn.net/Articles/770991/][iwd]] and used it with ~NetworkManager~.
+- *Input devices* :: ~loadkeys~ on the console. I set the ~libinput~ options in ~sway~.
+- *Audio* :: PipeWire on this install.
 - *Nix* :: Via the [[https://nixos.org/download/][multi-user install]]
-- *Time* :: Being as this is a laptop configuration, it is best to configure ~chrony~ ([[https://wiki.archlinux.org/title/Chrony][described here]]) as the ~ntp~ client and server of choice
+- *Time* :: [[https://wiki.archlinux.org/title/Chrony][chrony]] for the laptop.
 - *AUR Helper* :: ~trizen~ at the time (since moved to ~paru~ / ~yay~)
 - *Portability* :: Details are presented concisely on [[https://wiki.archlinux.org/title/Laptop][the ArchWiki]]
 - *Device details* :: The ArchWiki [[https://wiki.archlinux.org/title/Lenovo_ThinkPad_X1_Carbon_(Gen_6)][has an entry]], which includes modem setup woes and also ~throttled~ details for better power management (I ended up using [[https://github.com/erpalma/throttled][throttled]] over ~thermald~)
 - *Window and login* :: ~sway~, and ~greetd~
 *** Configurations
-In general the idea is to run as few services as possible so ~systemctl
---type=service~ is very helpful.
+After an install I generally go through ~systemctl --type=service~
+to see how much I've managed to start up at boot.
 #+begin_src bash
 systemctl --type=service
  UNIT                                                 LOAD   ACTIVE SUB     DESCRIPTION
@@ -17066,50 +16877,46 @@ systemctl --type=service
 ...
 #+end_src
 **** rEFInd Stanzas
-Some things I forgot which I should not have, and which should be taken in more of a RTFM vein.
-- ~/boot/refind_linux.conf~ :: for kernel parameters used with auto-detected stanzas, e.g. enabling app-armor everywhere via ~lsm=landlock,lockdown,yama,apparmor,bpf~
-  - This *is not* where boot stanzas are to be defined
-- ~/boot/EFI/refind/refind.conf~ :: for manual stanzas, settings, themes and other things
+The two files are easy to confuse. In my installation the
+kernel lived in ~/boot~.
 
-Also random observations.
-- ~/etc/fstab~ is completely useless for booting, but should mount ~/boot~ correctly otherwise updates get messed up
-- ~cat /proc/cmdline~ will dump the current kernel parameters
-- ~options "root=UUID=BLAH"~ or ~root=PARTUUID=BLAH~ selects the *arch* root partition, not the *boot* partition
-  - ~volume~ in a manual stanza selects the boot/ESP partition (or filesystem) where the kernel and initramfs live
+- ~/boot/refind_linux.conf~ :: Options for kernels rEFInd finds in that directory.
+- ~/boot/EFI/refind/refind.conf~ :: The menu, themes and any entries I write by hand.
+
+For a manual entry, ~volume~ tells rEFInd where to look for the
+kernel and the initramfs. The ~root=UUID=...~ on the kernel command
+line identifies the root filesystem. ~cat /proc/cmdline~ tells me
+which options actually reached the kernel.
+
+There is another way of getting this wrong. If ~/boot~ is a
+separate filesystem I need it mounted when I update the kernel.
+Otherwise the new files land in the directory underneath the mount
+and rEFInd still finds the old kernel. Hence the entry in
+~/etc/fstab~.
 **** Network and Time
-Networking with ~iwd~ is very well [[https://wiki.archlinux.org/title/Iwd][described on the ArchWiki]], with the exception of its interaction with NetworkManager which essentially involves configuring it to use the IWD backend via ~/etc/NetworkManager/NetworkManager.conf~:
+For the [[https://wiki.archlinux.org/title/NetworkManager#Using_iwd_as_the_Wi-Fi_backend][iwd backend]] I put the following in
+~/etc/NetworkManager/conf.d/wifi_backend.conf~.
 #+attr_html: :title /etc/NetworkManager/NetworkManager.conf
 #+begin_src conf
 [device]
 wifi.backend=iwd
 #+end_src
-Now all that remains is to disable ~wpa_supplicant~ and enable ~iwd~ + ~NetworkManager~:
-#+begin_src bash
-sudo systemctl disable --now wpa_supplicant
-sudo systemctl enable --now iwd
-sudo systemctl enable --now NetworkManager
-#+end_src
-Personally I combine this with the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
+Both processes turn up in the listing above. With this backend
+NetworkManager starts ~iwd~ itself. There is no need to enable
+~iwd.service~ separately.
+I used the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
 ***** Eduroam
-For the most part, auto configuration works. However, for ~eduroam~ I needed to setup ~/var/lib/iwd/eduroam.8021x~ with the following:
-#+attr_html: :title /var/lib/iwd/eduroam.8021x
-#+begin_src toml
-[Security]
-EAP-Method=TTLS
-EAP-Identity=$BLAH@DOMAIN
-EAP-TTLS-Phase2-Method=MSCHAPV2
-EAP-TTLS-Phase2-Identity=$BLAH@DOMAIN
+My notes for ~iwctl~ had a TTLS profile with a couple of
+placeholders for the username and domain. That leaves out how to
+check the authentication server's certificate and which server name
+to expect. Both depend on the university that issued the account.
 
-[Settings]
-Autoconnect=true
-#+end_src
-
-With this ~iwctl~ works well enough:
-#+begin_src bash
-iwctl station wlan0 connect eduroam
-#+end_src
+Pick your *home* institution in the [[https://cat.eduroam.org/][eduroam configuration tool]].
+If it isn't listed, get the profile from your own IT department.
 ***** Mobile broadband
-The Fibocom L850-GL hardware can be setup via the experimental native xmm7360-pci driver. Unfortunately, upstream has not processed a couple of important pull requests. So using my fork (install the Python dependencies through ~pacman~ rather than running ~sudo pip~ against the system Python, which Arch's PEP 668 policy blocks):
+For the Fibocom L850-GL I used my fork of the experimental
+~xmm7360-pci~ driver. At the time I needed patches that
+hadn't made it upstream. The APN below is specific to the SIM.
 #+begin_src bash
 git clone https://github.com/HaoZeke/xmm7360-pci.git
 cd xmm7360-pci
@@ -17118,91 +16925,84 @@ make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is # or whatever your apn is
 #+end_src
-To test that everything is working, a new device should have shown up with ~ip addr~.
+I checked for the new interface with ~ip addr~.
 #+begin_src bash
 6: wwan0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN group default qlen 1000
     link/none
 #+end_src
-It should have some ~inet~ addresses as well. Unfortunately, the steps above need to be run every time, so whenever needed:
+I also looked for an ~inet~ address on ~wwan0~. I had to repeat
+the following steps whenever I needed mobile broadband.
 #+begin_src bash
 make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is
 #+end_src
 **** Audio
-As [[https://grimoire.science/working-with-wayland-and-sway/][discussed earlier]], no special requirements need to be considered beyond
-setting up ~/etc/libao.conf~ which in itself is only needed for [[https://github.com/PromyLOPh/pianobar][pianobar]].
+I still had one use for ~/etc/libao.conf~, namely
+[[https://github.com/PromyLOPh/pianobar][pianobar]]. I kept the [[https://grimoire.science/working-with-wayland-and-sway/][same settings]] with PipeWire.
 #+attr_html: :title /etc/libao.conf
 #+begin_src conf
 default_driver=pulse
 # dev=default
 quiet
 #+end_src
-Actually this also holds true for ~pipewire~ and that's pretty much what I
-decided to go with this time around.
-**** Snap and AppArmor
-In general, it seems that ~snap~ packages have better support for ~wayland~,
-like for Telegram. Setting this up involves working out ~apparmor~ as well via
-the kernel parameters. However, for me and some other people apparently,
-enabling ~apparmor.service~ corresponds to taking a few seconds of added boot
-time. Unacceptable for me at any rate. So no ~snapd~ either.
 
-Flatpak uses namespaces, but honestly on an ArchLinux machine it is always
-better to just build things.
+**** Snap and AppArmor
+I had better luck with the Snap build of Telegram under Wayland.
+On this machine enabling ~apparmor.service~ added a few seconds
+to the boot time. I ended up building the applications I wanted
+on Arch and leaving ~snapd~ out of this install.
 **** Intel graphics
-Following along the [[https://wiki.archlinux.org/title/Intel_graphics#Enable_GuC_/_HuC_firmware_loading][standard wiki page]], I ended up setting ~fastboot~ and ~enable_fbc~, verified with:
+For [[https://wiki.archlinux.org/title/Intel_graphics][Intel graphics]] I checked which options the running driver saw.
 #+begin_src bash
 sudo systool -m i915 -av
 #+end_src
-The ~i915~ module options go in ~/etc/modprobe.d/i915.conf~ (note that ~fastboot=1~ became the default and was deprecated on newer kernels; ~intel_iommu=on,igfx_off~ is a kernel command-line parameter for ~/boot/refind_linux.conf~, not a ~modprobe.d~ option):
+This was my ~/etc/modprobe.d/i915.conf~ in 2021. The
+~intel_iommu=on,igfx_off~ option belongs on the kernel command
+line. I'd check which parameters the installed kernel still
+accepts before reusing any of these settings.
 #+attr_html: :title /etc/modprobe.d/i915.conf
 #+begin_src conf
 options i915 enable_fbc=1 fastboot=1
 #+end_src
 ** Window / Session Management
-Window and session managers are not exactly a dime a dozen. The X window system
-has served me well for many many years yet, for this post, of the X window
-system, the [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][less said the better]]. Wayland on the other hand, is fast, shiny, and
-doesn't as yet have [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]].
+After years of X11 and its [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]]
+I was hoping to spend a bit less time with [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][xorg.conf]].
 ** Sway basics
-~Weston~ remains the reference implementation, and GNOME has continued
-championing the cause of Wayland which is great. However, since my foray
-in 2018; tiling window managers have come a long way. Migrating away from the
-MacOS' "tiling managers" was smooth and very reminiscent of my older ~i3-gaps~
-setup.
+Coming from the tiling managers on macOS, I was surprised at
+how much of my old ~i3-gaps~ setup felt familiar in ~sway~.
 *** High DPI
-An interesting quirk of ~sway~ in 2021 was that Hi-DPI support was still [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][at the draft
-stage]]. For the most part this is becoming a non-issue as more applications
-support Wayland out of the box, or at least optionally.
+I could already scale an output by a factor of 1.5 in ~sway~.
 
-However, certain applications were unusable without the HiDPI support patches,
-including most ~java~ packages like ~cryptomator~. At the time, that meant grabbing the
-patched AUR forks (now retired as upstream Wayland/XWayland scaling matured):
+#+begin_src bash
+swaymsg output "$MON" scale 1.5
+#+end_src
+
+Here ~$MON~ is the output name from ~swaymsg -t get_outputs~.
+The trouble was what happened to an X11 window on that output.
+Scaling up the image of a small window gives me a bigger window
+with the same number of pixels in the original text. I'd much
+prefer to have the application draw the text at the size I need.
+
+In 2021 the [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][XWayland patches]] let me set ~xwayland force scale 2~
+separately. I tried the following AUR packages for the Java
+applications, particularly Cryptomator.
 #+begin_src bash
 # 2021 workaround; these patched AUR forks are retired
 trizen -S sway-hidpi-git wlroots-hidpi-git xorg-xwayland-hidpi-git
 #+end_src
 
-Note that by default ~sway~ supports fractional scaling too via, ~swaymsg output
-$MON scale 1.5~ and also when in the configuration. However, the patches are
-required for ~xwayland force scale 2~ and sundry commands.
-
-#+begin_quote
-This turned out to be a dead end, even though it worked reasonably well, the scaling of icons was messy and it still necessitated a set of environment variables for Desktop entries
-#+end_quote
+It worked up to a point. The icons were a mess and I was
+still setting environment variables in individual desktop files.
 
 *** Display management
-A Reddit user ~WhyNotHugo~, has an excellent [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][line of reasoning]] for why a display
-manager is needed, rephrased to be:
-- Enough system users / applications expect the existence of a ~display-manager~ including ~systemd-logind~ and ~plymouth~
-- No special handling needs to be done to ensure only ~tty1~ spawns a graphical session
-- The DM is meant to ensure that window manager crashes don't yield an unlocked desktop
+~WhyNotHugo~ [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][made the case for a display manager]]. I liked having
+one place to start the graphical session, with a greeter to come
+back to if the window manager died. ~agreety~ would do. I went
+with ~tuigreet~.
 
-Anyway, the basic ~agreety~ should suffice for the most part; though a more
-pleasant setup is with ~greetd-tuigreet~.
-
-More importantly, the session itself should include the appropriate environment
-variables as [[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][described here]] and reproduced below. Essentially this involves using a runner script, ~/usr/local/bin/sway-run.sh~ which ensures the correct variables are setup.
+I had ~greetd~ run =/usr/local/bin/sway-run.sh=. That put the
+[[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][session variables]] in one place.
 #+attr_html: :title /usr/local/bin/sway-run.sh
 #+begin_src bash
 #!/bin/sh
@@ -17217,7 +17017,7 @@ export XDG_CURRENT_DESKTOP=sway
 exec systemd-cat --identifier=sway sway "$@"
 #+end_src
 
-Where the sourced file is:
+Here is ~/usr/local/bin/wayland_enablement.sh~.
 #+begin_src bash
 #!/bin/sh
 export GDK_BACKEND=wayland,x11
@@ -17228,18 +17028,16 @@ export ECORE_EVAS_ENGINE=wayland-egl
 export ELM_ENGINE=wayland_egl
 export SDL_VIDEODRIVER=wayland
 export _JAVA_AWT_WM_NONREPARENTING=1
-export NO_AT_BRIDGE=1
 export BEMENU_BACKEND=wayland
 #+end_src
 
-Now instead of using ~tuigreet --cmd sway~ in ~/etc/greetd/config.toml~ we can
-use ~sway-run~ as the ~cmd~.
+In ~/etc/greetd/config.toml~ the command for ~tuigreet~ was then
+~tuigreet --cmd /usr/local/bin/sway-run.sh~.
 
-It is important to optionally provide ~GDK_BACKEND~ with a fallback option
-otherwise ~zotero~ and others might fail with ~Error: cannot open display: :0~.
-
-This still breaks for a bunch of special cases for which I went with a
-specialized ~.desktop~ file in ~$HOME/.local/share/applications/enpass-xcb.desktop~. For example, consider the ~enpass~ file (since it only supports ~xcb~):
+The second half of ~GDK_BACKEND=wayland,x11~ mattered. Without
+the fallback, Zotero could give me ~Error: cannot open display: :0~.
+Enpass needed ~xcb~ so I gave it its own desktop entry in
+~$HOME/.local/share/applications/enpass-xcb.desktop~.
 
 #+attr_html: :title ~/.local/share/applications/enpass-xcb.desktop
 #+begin_src ini
@@ -17250,22 +17048,21 @@ Exec=env QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=2 enpass
 Icon=enpass
 #+end_src
 
-However, this is still not ideal.
+By then I was back to keeping a list of exceptions.
 
 ** XWayland proxies
-Rather than work with the patched ~sway~ and ~wlroots~ packages, a recent
-approach by [[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] based on isolating the XWayland setup works a lot
-better for high DPI screens and systems. There are some caveats and still
-requires modified desktop files, but it works a lot better and has fewer bugs
-than the standard XWayland setup with ~sway~. However, ~xlsclients~ does not
-track the X11 applications started in the manner described here.
+[[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] was working on isolating XWayland in a virtual
+machine. What interested me was the proxy. I could send a couple
+of X11 applications through it and leave the Wayland clients
+alone. One catch when debugging this setup is that ~xlsclients~
+on the original display won't list the clients on the second one.
 #+begin_src bash
 git clone https://github.com/talex5/wayland-proxy-virtwl.git
 cd wayland-proxy-virtwl
 opam install .
 # Installs to $HOME/.opam/default/bin/wayland-proxy-virtwl
 #+end_src
-For my system, the corresponding service required both a change in DPI, and the "unscaling".
+On my screen I used ~Xft.dpi:150~ and ~--x-unscale=2~ together.
 #+begin_src ini
 [Unit]
 Description=Wayland-proxy-virtwl
@@ -17277,18 +17074,21 @@ ExecStart=%h/.opam/default/bin/wayland-proxy-virtwl --tag="[my-vm] " --wayland-d
 WantedBy=default.target
 #+end_src
 
-Systemd's ~%h~ specifier expands to the user's home directory inside user units. Now any subsequent X11 applications can be used via:
+In a systemd user unit ~%h~ expands to my home directory. With
+the service in place I could launch Enpass and GVim like so.
 #+begin_src bash
 systemctl --user restart wayland-proxy-virtwl.service
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 enpass
 DISPLAY=":0" GDK_BACKEND="x11"  WAYLAND_DISPLAY="wayland-1" gvim
 #+end_src
-When things work out, then the applications will have ~[my-vm]~ in the window title. This still requires that ~xorg-xwayland~ be installed, and in some situations it needs to be restarted, but by and large this is a smooth setup.
+I kept the ~[my-vm]~ tag in the title bar so I could tell at a
+glance which window I was looking at. I still needed
+~xorg-xwayland~ and the occasional restart.
 ** Miscellaneous
 *** Terminal Emulators
-Though ~kitty~ and a few other stalwarts do support ~wayland~, foot seems to be
-the fastest, especially since it has a server client mode much like ~emacs~ with
-~foot -s~ and ~footclient~.
+I liked ~foot~ for much the same reason I like ~emacsclient~.
+With ~foot -s~ running I could get another terminal with
+~footclient~.
 *** Screenshots
 ~slurp~ and ~grim~ still function well together. This makes it mostly painless.
 #+begin_src bash
@@ -17296,60 +17096,57 @@ slurp | grim -g - - | wl-copy
 #+end_src
 Typically this is bound to ~WIN+O~ for me.
 *** Screen Recorders
-Unfortunately, the ~zoom~ desktop client [[https://github.com/swaywm/sway/issues/4358][does not support]] ~sway~ which is
-problematic. However, with pipewire setup, Firefox passes the [[https://mozilla.github.io/webrtc-landing/gum_test.html][gUM test]] for
-screen-sharing which is good enough. For recording stuff, OBS has a plugin, but
-[[https://github.com/foxcpp/ssr-wlroots][simplescreenrecorder has a fork]] which works out of the box, with XWayland
-required for the UI though.
+I couldn't [[https://github.com/swaywm/sway/issues/4358][share my screen]] from the Zoom client in ~sway~.
+Firefox with PipeWire passed the [[https://mozilla.github.io/webrtc-landing/gum_test.html][getUserMedia test]].
+For recordings I found a [[https://github.com/foxcpp/ssr-wlroots][fork of SimpleScreenRecorder]] that
+could record the Wayland desktop. Its own window needed XWayland.
 #+begin_src bash
 trizen -S simplescreenrecorder-wlroots-git
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" simplescreenrecorder
 #+end_src
 *** Reference Management
-I've been a ~zotero~ user for many years now (with [[https://turtletech.us/zotero][WebDAV sync]]), however it suffers from the same
-UI scaling issues and cannot be fixed either by forcing ~xwayland~ execution nor
-by trying other scaling methods. The last resort is to set up a ~user.js~ file in ~$HOME/.zotero/zotero/$PROFILE/user.js~ with:
+I use Zotero with [[https://turtletech.us/zotero][WebDAV sync]]. Sending it through the proxy
+gave me errors. With the regular display I could at least adjust
+the scale in ~$HOME/.zotero/zotero/$PROFILE/user.js~.
 #+attr_html: :title ~/.zotero/zotero/$PROFILE/user.js
 #+begin_src js
 user_pref('layout.css.devPixelsPerPx', '2');
 user_pref("extensions.zotero.fontSize", "0.3");
 #+end_src
 
-With this, the toolbar text is still too large, as are all the preference text elements, however it is still moderately usable.
-
-Somehow this does conflict and error out with the proxied XWayland, but the regular settings work alright.
+The toolbar and the preferences were still too big. The list
+of papers was usable.
 *** Mail Clients
-The mail client story is increasingly complicated on Linux machines in general.
-Since Thunderbird tanked with XUL ecosystem eons ago there haven't been many
-contenders. Given the situation with window management, a ~localserver~ approach
-to web-clients like Mailpile [fn:welldesc] would have been perfect... Except it
-is still based around ~python2~ and shows no sign of moving forward. I really
-[[Reclaiming Email with Astroid][like Astroid]], but it doesn't seem to have been updated in a while either. Thunderbird works fine too, and does not require XWayland which is a plus point.
+I [[Reclaiming Email with Astroid][like Astroid]]. I was also tempted by the idea of running
+Mailpile locally [fn:welldesc], though it still depended on
+Python 2 at the time. Thunderbird had the considerable advantage
+of working on Wayland as it stood.
 *** Electron
-Anything with a recent electron binary (around 13) will just need a few flags.
+For Electron 13 I used the following flags.
 #+begin_src bash
 code --enable-features=UseOzonePlatform --ozone-platform=wayland
 obsidian --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
 *** Browsers
-Personally I prefer ~firefox~ in spite of its shitty tendencies on the regular editions (e.g. not allowing unsigned extensions).
+I stuck with Firefox.
+
 **** Firefox
-Firefox's ~wayland~ build on the AUR remains a nightmare to compile and work
-with. The developer version can leverage the ~MOZ_ENABLE_WAYLAND=1~ to get
-reasonably good results.
+Building the AUR package gave me enough trouble that I went
+with the developer edition and ~MOZ_ENABLE_WAYLAND=1~.
 **** Chrome
-As of this post the stable branch of ~google-chrome~ does indeed support Wayland with a switch:
+With Chrome in December 2021 I had to ask for Wayland explicitly.
 #+begin_src bash
 google-chrome-stable --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
-The stable branch is rather boring anyway, on Arch Linux at least, the launchers support ~$XDG_CONFIG_HOME/chrome-dev-flags.conf~ or its equivalents.
+For the development build on Arch I could leave the flags in
+~$XDG_CONFIG_HOME/chrome-dev-flags.conf~.
 #+attr_html: :title $XDG_CONFIG_HOME/chrome-dev-flags.conf
 #+begin_src conf
 --enable-features=UseOzonePlatform
 --ozone-platform=wayland
 #+end_src
 *** RStudio
-No ~wayland~ support. Needs to be forced into ~xwayland~ and have the fonts scaled via:
+For RStudio I forced XWayland and adjusted the fonts.
 #+attr_shortcode: :group xwayland :label Start RStudio
 #+begin_code-tabs
 #+attr_shortcode: :label HiDPI setup :key hidpi
@@ -17366,180 +17163,127 @@ DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_SCALE_FACTOR=2 QT_QPA_PLATFORM=xcb 
 #+end_tab
 #+end_code-tabs
 ** Conclusions
-Things have definitely improved in three years, however the overall aggravation
-and microaggressions which come with working around window manager issues seem
-to be too high a price for the potential battery / quality of life savings. In
-particular, as before, forcing programs to run in ~xwayland~ makes them
-effectively worse than their ~x11~ counterparts and requires far more
-maintenance load. It seems likely then, that in spite of great progress it is
-still probably best to stick to X11; especially for new users who might not
-immediately suspect the display server as a source of buggy UX elements (or
-screen-sharing woes).
+I kept ~sway~ this time. That may sound odd after all the
+paragraphs on XWayland, but most of those paragraphs are about
+the same handful of applications. Once I had their desktop files
+sorted out I could get on with things.
 
-Though the conclusions above are still valid, with the XWayland fixes, this is definitely viable and will remain my daily driver.
+Would I have asked someone installing Arch for the first time
+to do all this? Probably not. If Zotero opens with an enormous
+toolbar and the next application looks fine, the display server
+is quite a way down the list of things I'd think to blame.
 
-[fn:yeahright] This precludes any actual tasks I have, naturally, the color of the bike shed and the wool of a Llama take precedence
-[fn:potificate] Naturally I haven't really taken time to dive into why, as evidenced by the many many many adjectives
+[fn:yeahright] Naturally the colour of the bike shed and the wool of a llama took precedence over whatever I was meant to be doing.
 [fn:welldesc] A good initial set of thoughts on this are provided by [[https://emeraldreverie.org/2018/10/03/first-impressions-of-mailpile/][this post]]
 * DONE Spack and PyTorch Development Workflows :@notes:@research:ramblings:pytorch:hpc:spack:
 CLOSED: [2022-04-24 Sun 19:16]
 :PROPERTIES:
 :EXPORT_FILE_NAME: spack-pytorch-dev-workflow
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build a local PyTorch branch with Spack, check which copy Python imports and compare it with a release using the same CPU options.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("HPC")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+begin_quote
-~pytorch~ local development environments without tears, root access or ~spack dev-build~
+I wanted to change a line in PyTorch and have Spack build the tree
+I was looking at.
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*Historical Note*
+*April 2022*
 #+end_alert-heading
-This April 2022 walkthrough was written against Spack 0.17 and PyTorch 1.11.
-Since then, Spack replaced ~concretization: together~ with
-~concretizer: { unify: true }~, Spack 1.0 split built-in recipes into the
-~spack-packages~ repository, the ~+debug~ PR (#30267) was merged upstream, and
-PyTorch renamed ~master~ to ~main~ and moved from ~python setup.py develop~ to
-~pip install --no-build-isolation --no-deps -e .~.
+The two patches below are for the [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py][recipe from 17 April 2022]].
+Spack now keeps its [[https://github.com/spack/spack-packages][packages in a separate repository]]. For an
+editable install of PyTorch today, see the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][contributing guide]].
 #+end_alert
 ** Background
-Build systems are a bit of a nightmare. I spend most of my time SSH'ed into more
-powerful CPU machines, and sometimes on machines with more exotic compute
-devices. ~micromamba~ is typically my poison of choice where ~nix~ is not
-an option.
+I spend a good deal of my time logged into machines with considerably
+more cores than my laptop. Where I can't use Nix I generally reach for
+micromamba. In this case I wanted to change the sources of one of the
+packages and keep the compiler and the libraries I had built it with.
 
-However, ~micromamba~ doesn't allow a whole lot in the way of setting up
-environments which do not use packages already on ~conda-forge~. [[https://spack.readthedocs.io/en/latest/getting_started.html][Spack]] fills a
-nice niche for such situations[fn:whatelse]. Additionally, it can be coerced
-into use for local development and the same cannot easily be said of ~conda~
-based workflows.
+There are two places to look when an edit appears to have had no
+effect. Which tree did we build? Which copy did Python import?
 ** Humble Origins
-We'll start from scratch, grabbing ~spack~ and bootstrapping ~clingo~ for its
-dependency resolution as per [[https://spack.readthedocs.io/en/latest/getting_started.html][the documentation]].
+The commit matters here. The day after I wrote this post the recipe
+gained one of the options we are about to add by hand.
+
 #+begin_src bash
 git clone -c feature.manyFiles=true https://github.com/spack/spack.git
-. spack/share/spack/setup-env.sh # Assumes zsh || bash
-spack spec zlib # Or anything really
-spack --bootstrap find # Should have clingo
+git -C spack switch --detach a405a6efe3f51ba15555bbaf6d631c2c30664d6b
+. spack/share/spack/setup-env.sh
+spack spec zlib
 #+end_src
 *** Environments and Purity
-Unlike ~nix~, ~spack~ does not offer strong guarantees of purity. There are
-primarily two approaches to using environments in ~spack~, somewhat analogously
-to the ~conda~ environment logic.
-
-- *Named Environments* :: These are essentially equivalent to ~conda~ environments, and can be activated and deactivated at will. However, the folder structure in this case, along with the dependencies are localized within ~$SPACK_ROOT/var/spack/environments/$ENV_NAME~
-- *Anonymous Environments* :: These can be setup inside any directory, and can be activated and deactivated (~despacktivate~ works on both named and anonymous environments). These are useful for development environments.
-
-We will use both kinds of environments. Additionally, ~spack~ supports multiple
-~variants~ which can be queried by ~spack info $PKG_NAME~. These are used to
-support various build configurations while providing a unified interface build
-through ~spack install~.
+I used a directory for my development environment and a named
+environment for the comparison. Both have a manifest, ~spack.yaml~,
+and a lock file, ~spack.lock~, once Spack has worked out the
+dependencies. I can keep the first manifest beside my changes.
 ** Basic Anonymous Environments
-For starters we will need to setup a development environment.
+We can start with just IPython.
+
 #+begin_src bash
 mkdir spackPyTorch
 cd spackPyTorch
 spack env create -d .
-#+end_src
-To ensure that the dependencies are resolved consistently, the ~concretization~
-option needs to be set to ~together~ (on Spack 0.18+, ~concretizer: { unify: true }~). We will start by adding some packages.
-#+begin_src bash
 spack -e . add py-ipython
-spack -e . config edit # Make changes
+spack -e . config edit
 #+end_src
-For ease of manual customization, it is best to lightly edit the ~spack.yaml~
-file to have each dependency on its own line. At this point a bare-minimum
-near-empty environment is ready.
-#+attr_html: :title spack.yaml
+
+Here is my small ~spack.yaml~. I used ~together~ to ask the solver
+to consider the specs in one go. The corresponding setting in
+[[https://spack.readthedocs.io/en/latest/environments.html][recent Spack environments]] is ~concretizer: {unify: true}~.
+
 #+begin_src yaml :hl_lines 5
 spack:
   specs:
     - py-ipython
   view: true
-  concretization: together # Spack 0.18+: concretizer: { unify: true }
-#+end_src
-To ensure dependencies are resolved simultaneously, ~concretization~ is set to
-~together~.
-#+begin_src bash
-spack -e . concretize # doesn't install
-spack -e . install
-spack env activate . # or spacktivate .
-# Can also use the fully qualified path instead of .
-#+end_src
-Recall that changes are propagated via:
-#+begin_src bash
-spack -e . concretize --force
-spack -e . install
-#+end_src
-This establishes baseline environments, but precludes setting up development
-workflows. Most packages can be included as described above, with the exception
-of compiler toolchains.
-*** Compiler Setups
-Setting up compiler toolchains like a ~fortran~ compiler (perhaps for
-~openblas~) can take a bit more effort. Although this discussion will focus on
-obtaining a ~fortran~ compiler it is equally applicable to updating a version.
-For ~spack~, unlike many system package managers, ~gcc~ will install the ~C~,
-~C++~ and ~Fortran~ toolchains. Thus:
-#+begin_src bash
-# outside the spack environment
-spack install gcc@11.2.0 # will take a while
-#+end_src
-Now we need to let ~spack~ register this compiler.
-#+begin_src bash
-spack compiler find $(spack location -i gcc@11.2.0)
-spack compilers # should now list GCC 11.2.0
-#+end_src
-Finally we can edit our ~spack.yaml~ environment to reflect the new compiler toolchain.
-#+attr_html: :title spack.yaml
-#+begin_src yaml :hl_lines 2-3
-spack:
-  definitions:
-    - compilers: [gcc@11.2.0]
-  specs:
-    - py-ipython
-  view: true
   concretization: together
 #+end_src
-One of the nicer parts of ~spack~ being an HPC environment management tool is
-that there is first-class support for proprietary compiler toolchains like Intel
-and families of compilers can also be specified with the ~%intel~ syntax as
-well. Much [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_configuration.html#yaml-format][more fine-tuning]] is also possible including registering system
-compilers if required.
-** PyTorch Local Development
-One of the caveats of local development with ~spack~ is that the base URL needs
-to be updated from within the local copy of ~spack~ (on Spack 1.0+, built-in
-recipes live in the separate ~spack-packages~ repository rather than under
-~$SPACK_ROOT/var/spack/repos/builtin~). This means editing:
+
 #+begin_src bash
-vim $SPACK_ROOT/var/spack/repos/builtin/packages/py-torch/package.py # edit
+spack -e . concretize
+spack -e . install
 #+end_src
-The patch is minimally complicated, for a fork and a working branch like ~npeye~
-it would look like this diff:
+*** Compiler Setups
+Suppose I also need a Fortran compiler for OpenBLAS. With the
+compiler outside the environment I can use it again for the baseline.
+
+#+begin_src bash
+spack install gcc@11.2.0
+spack compiler find "$(spack location -i gcc@11.2.0)"
+spack compilers
+#+end_src
+
+A list of compilers under ~definitions~ does nothing until we use
+it. For a single compiler I can put the constraint on the spec
+itself, as in ~py-ipython%gcc@11.2.0~. We will do this for PyTorch.
+** PyTorch Local Development
+My branch was called ~npeye~. I originally set the recipe's ~git~
+attribute to point at my fork. That also sent Spack to the fork for
+release tags. Try looking up ~v1.11.0~ there and then [[https://github.com/pytorch/pytorch/releases/tag/v1.11.0][upstream]].
+
+There is a smaller change. The [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/fetch_strategy.py#L1609-L1623][fetcher]] lets us set a Git URL for
+one version. We also need to keep the branch name out of
+~PYTORCH_BUILD_VERSION~. Save this as ~branch.diff~.
+
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
-index 8190e01102..c276009d10 100644
 --- a/var/spack/repos/builtin/packages/py-torch/package.py
 +++ b/var/spack/repos/builtin/packages/py-torch/package.py
-@@ -14,7 +14,7 @@ class PyTorch(PythonPackage, CudaPackage):
-     with strong GPU acceleration."""
-
-     homepage = "https://pytorch.org/"
--    git      = "https://github.com/pytorch/pytorch.git"
-+    git      = "https://github.com/HaoZeke/pytorch.git"
-
-     maintainers = ['adamjstewart']
-
-@@ -22,6 +22,7 @@ class PyTorch(PythonPackage, CudaPackage):
+@@ -22,6 +22,9 @@ class PyTorch(PythonPackage, CudaPackage):
      # core libraries to ensure that the package was successfully installed.
      import_modules = ['torch', 'torch.autograd', 'torch.nn', 'torch.utils']
 
-+    version('npeye', branch='npeye', submodules=True)
++    version('npeye', git='https://github.com/HaoZeke/pytorch.git',
++            branch='npeye', submodules=True)
++
      version('master', branch='master', submodules=True)
      version('1.11.0', tag='v1.11.0', submodules=True)
      version('1.10.2', tag='v1.10.2', submodules=True)
-@@ -348,7 +349,8 @@ def enable_or_disable(variant, keyword='USE', var=None, newer=False):
+@@ -348,6 +351,7 @@ def enable_or_disable(variant, keyword='USE', var=None, newer=False):
          elif '~onnx_ml' in self.spec:
              env.set('ONNX_ML', 'OFF')
 
@@ -17549,20 +17293,12 @@ index 8190e01102..c276009d10 100644
              env.set('PYTORCH_BUILD_VERSION', self.version)
              env.set('PYTORCH_BUILD_NUMBER', 0)
 #+end_src
-Applying such a patch is straightforward.
-#+begin_src bash
-cd $SPACK_ROOT
-# Assuming it is named pytorchspack.diff
-git apply pytorchspack.diff
-#+end_src
-This modified environment can now be enabled for use with the appropriate
-variants (details found with ~spack info py-torch~).
-However, in 2022 there was one rather important variant missing for local
-development, ~DEBUG~. At the time, the patch below added it ahead of
-[[https://github.com/spack/spack/pull/30267][upstream PR #30267]] (since merged):
+
+I wanted to stop in the debugger. At the time I needed this second
+patch, ~debug.diff~. [[https://github.com/spack/spack/pull/30267][The debug variant]] went in on 25 April.
+
 #+begin_src diff
 diff --git a/var/spack/repos/builtin/packages/py-torch/package.py b/var/spack/repos/builtin/packages/py-torch/package.py
-index 8190e01102..d7b68ae4bd 100644
 --- a/var/spack/repos/builtin/packages/py-torch/package.py
 +++ b/var/spack/repos/builtin/packages/py-torch/package.py
 @@ -49,6 +49,7 @@ class PyTorch(PythonPackage, CudaPackage):
@@ -17587,110 +17323,104 @@ index 8190e01102..d7b68ae4bd 100644
              env.set('ONNX_ML', 'ON')
          elif '~onnx_ml' in self.spec:
 #+end_src
-All together now the variants can be used in conjunction with the development
-branch. To focus on the ~pytorch~ workflow, we will unpin ~python@3.10~ and add
-~ipython~ instead.
+
+We can check both patches against the pinned tree before applying
+them. Run these from ~spackPyTorch/~.
+
+#+begin_src bash
+git -C "$SPACK_ROOT" apply --check "$PWD/branch.diff" "$PWD/debug.diff"
+git -C "$SPACK_ROOT" apply "$PWD/branch.diff" "$PWD/debug.diff"
+spack info py-torch
+#+end_src
+
 *** CPU
-Normally, for a CPU build we would setup something like the following (modern
-PyTorch replaces ~python setup.py develop~ with ~pip install --no-build-isolation --no-deps -e .~):
+I used to pass a long list of ~USE_~ variables to ~setup.py~. The
+recipe has variants for many of them. For instance, ~+debug~
+selects debug mode and =~cuda= leaves out CUDA.
+
 #+begin_src bash
-DEBUG=1 USE_DISTRIBUTED=0 USE_MKLDNN=0 USE_CUDA=0 BUILD_TEST=0 USE_FBGEMM=0 USE_NNPACK=0 USE_QNNPACK=0 USE_XNNPACK=0 BUILD_CAFFE2=0 USE_KINETO=0 python setup.py develop
-#+end_src
-The rationale behind the build flags can be found in the [[https://github.com/pytorch/pytorch/blob/main/CONTRIBUTING.md][upstream contributing
-guide]]. For us, this translates to
-(with the patch added for ~debug~):
-#+begin_src bash
-spacktivate .
-# CPU only, disable cuda
-# Also disable a bunch of optionals
-spack add py-torch@npeye -cuda -fbgemm -nnpack -mkldnn -test -qnnpack +debug
-spack concretize -f
-#+end_src
-However, we need to also register this package for development (with the branch
-setup previously), which is accomplished by:
-#+begin_src bash
-spack develop py-torch@npeye -cuda -fbgemm -nnpack -mkldnn -test -qnnpack +debug
-#+end_src
-This generates a sub-directory ~py-torch~ with the right branch checked out,
-along with the dependencies needed for the build. Additionally, the
-~python~ version is also localized to the ~spack~ installation spec.
-#+begin_src bash
-spack install # concretizes and installs
-#+end_src
-If additional dependencies are required for testing or other purposes, they are
-easily obtained. After making changes ~spack install~ will rebuild with the
-appropriate flags.
-*** CUDA Setup
-The good news is that updating the build system to use CUDA is very
-straightforward. While changing variants, it is occasionally necessary to
-forcibly clear out the cache.
-#+begin_src bash
-cd py-torch
-rm -rf build
-python setup.py clean
-# More extreme cases
-git submodule deinit -f .
-git clean -xdf
-python setup.py clean
-git submodule update --init --recursive --jobs 0
-# Modern PyTorch: pip install --no-build-isolation --no-deps -e .
-python setup.py develop
-#+end_src
-We will require the CUDA version to install the appropriate tool-chain.
-#+begin_src bash
-export NVCC_CUDA_VERSION=$(nvidia-smi -q | awk -F': ' '/CUDA Version/ {print $2}')
-spack add cuda@$NVCC_CUDA_VERSION
+spack env activate .
+cpu='py-torch@npeye%gcc@11.2.0+debug~cuda~fbgemm~mkldnn~nnpack~qnnpack~test'
+spack add "$cpu"
+spack develop py-torch@npeye
 spack concretize --force
 spack install
 #+end_src
-One caveat of CUDA installations (which cannot be dealt with here) is that
-~spack~ needs to have read/write access to ~/tmp/cuda-installer.log~ because of
-a [[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][ridiculous upstream bug]].
 
-Finally we update the ~spack.yaml~ to reflect our new changes:
+In this version of [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/lib/spack/spack/cmd/develop.py][spack develop]], the default directory is the
+package name relative to the environment. If it doesn't exist Spack
+fetches the sources. The branch moved after April. Record the
+revision you actually have.
+
+#+begin_src bash
+git -C py-torch rev-parse HEAD
+python -c 'import torch; print(torch.__file__); print(torch.version.git_version)'
+#+end_src
+
+I run the Python command outside ~py-torch/~. Otherwise the source
+directory itself is on the import path. After editing the code in
+~py-torch/~ I run ~spack install~ again.
+*** CUDA Setup
+The example uses CUDA 11.3. The version in the header of [[https://docs.nvidia.com/deploy/nvidia-smi/index.html][nvidia-smi]] tells us
+what the driver supports. To identify the compiler on the path I use
+~nvcc --version~. To see which toolkit Spack chose I look in the
+concretized spec.
+
+The 2022 recipe also [[https://github.com/spack/spack/blob/a405a6efe3f51ba15555bbaf6d631c2c30664d6b/var/spack/repos/builtin/packages/py-torch/package.py#L86-L88][requires a compute capability]]. Here is a
+separate manifest for a device with compute capability 8.0. I would
+start in another directory for this build. There is no reason to
+clean out a tree containing local edits to change the build options.
+
 #+attr_html: :title spack.yaml
 #+begin_src yaml
 spack:
-  definitions:
-  - compilers: [gcc@11.2.0]
-    # add package specs to the `specs` list
   specs:
-  - py-ipython
-  - cuda@11.3
-  - py-torch@npeye+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test
+    - py-ipython
+    - cuda@11.3
+    - py-torch@npeye%gcc@11.2.0+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test cuda_arch=80
   view: true
   concretization: together
   develop:
     py-torch:
-      spec: py-torch@npeye+cuda+debug~fbgemm~mkldnn~nnpack~qnnpack~test
+      spec: py-torch@npeye
+      path: py-torch
 #+end_src
-Which now works smoothly with ~spack install~.
-** Baseline Environment
-Finally, to test changes against the main branch upstream (~py-torch@main~ now
-that PyTorch renamed ~master~), it is useful to define a named environment:
+
+From the directory containing this second ~spack.yaml~ we can
+populate ~py-torch/~ and inspect the dependencies before building.
+
 #+begin_src bash
+spack env deactivate
+spack env activate .
+spack develop
+spack concretize
+spack find -c
+#+end_src
+
+One detail on a shared machine was the toolkit installer writing to
+[[https://forums.developer.nvidia.com/t/change-the-path-of-install-log-when-installing-cuda-toolkit/183179][/tmp/cuda-installer.log]]. A log left by another user could prevent
+the installation.
+** Baseline Environment
+For a comparison on the CPU I can now ask the same recipe for the
+release tag. I'll keep the switches and change the version.
+
+#+begin_src bash
+spack env deactivate
 spack env create pytorchBaseline
-spack -e pytorchBaseline add py-torch@main -cuda -fbgemm -nnpack -mkldnn -test -qnnpack
-spack -e pytorchBaseline add py-ipython
-spack -e pytorchBaseline config edit
-# Add compilers, concretization
-spacktivate pytorchBaseline
-spack concretize --force
+spack env activate pytorchBaseline
+spack add 'py-torch@1.11.0%gcc@11.2.0+debug~cuda~fbgemm~mkldnn~nnpack~qnnpack~test'
+spack add py-ipython
+spack concretize
 spack install
-# Do tests, compare
-# ...
-# Wrap up and deactivate
-despacktivate
+python -c 'import torch; print(torch.__file__); print(torch.version.git_version)'
+spack env deactivate
 #+end_src
 ** Conclusions
-Dependency management is always painful. CUDA management doubly so. Better
-workflows with [[https://spack-tutorial.readthedocs.io/en/latest/tutorial_developer_workflows.html][spack dev-build]] are available for some packages, [[https://github.com/kokkos/kokkos/blob/master/Spack.md][like KOKKOS]], but
-~spack dev-build~ doesn't work yet for ~pytorch~, and also appears to be removed
-from the present set of tutorials. Personally, I'd still prefer ~nix~, but where
-~micromamba~ falls short in terms of source builds, ~spack~ is a good
-alternative, if one has the resources to rebuild everything needed.
-
-[fn:whatelse] It also integrates nicely with typical HPC modular workflows like LMod and has reasonable support for Windows
+The last two lines of Python output are the ones I want beside a
+bug report. They tell me which installation I imported and which
+revision it came from. A release and a moving branch can differ by
+many commits. To attribute a change to one patch I would run the
+same test on either side of that commit and compare the lock files.
 * DONE Supplements for SciPy 2022 :@conferences:@research:presentations:ramblings:fortran:python:posters:
 CLOSED: [2022-11-15 Tue 23:28]
 :PROPERTIES:
@@ -18536,8 +18266,8 @@ on the USB stick.
 ** Kernel modifications
 A separate example from my notes concerns an Intel Killer 1675.
 The [[https://bbs.archlinux.org/viewtopic.php?pid=2103599#p2103599][forum discussion]] led me to a patch adding a device ID to
-~iwlwifi~. It had been a while since I last built a kernel
-[fn:sincewhen]. Here is the addition to the source list in my
+~iwlwifi~. It had been a while since I last built a kernel [fn:sincewhen].
+Here is the addition to the source list in my
 ~PKGBUILD~ at the time.
 
 #+begin_src bash
@@ -22990,8 +22720,8 @@ to a file. With ~stdout_color_sink_mt~ I got an empty file on Windows.
 There was nothing on stderr either.
 
 On Linux ~spdlog~ used ANSI escape sequences for the colours. On
-Windows it called ~WriteConsole~, which [[https://github.com/gabime/spdlog/issues/1147][expects a console handle]]
-[fn:writeconsole]. I had given it a file. I could get my output back
+Windows it called ~WriteConsole~, which [[https://github.com/gabime/spdlog/issues/1147][expects a console handle]] [fn:writeconsole].
+I had given it a file. I could get my output back
 by giving up the colours.
 
 #+begin_src cpp
