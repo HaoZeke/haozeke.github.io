@@ -1,0 +1,119 @@
+#+author: Rohit Goswami
+#+hugo_base_dir: ../
+#+hugo_front_matter_format: yaml
+#+hugo_front_matter_key_replace: description>summary
+#+hugo_auto_set_lastmod: nil
+#+property: header-args :eval never-export
+
+* DONE Colemak, Sway and Kanata :@personal:workflow:tools:keyboard:linux:
+CLOSED: [2026-12-28 Mon 02:46]
+:PROPERTIES:
+:EXPORT_FILE_NAME: colemak-sway-kanata
+:EXPORT_DESCRIPTION: My current Colemak setup on Sway. I use XKB for the Icelandic characters and Kanata for the arrow keys and brackets.
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Colemak necessities" "Keyboard Management")
+:END:
+
+#+begin_quote
+I use the key marked ~J~ to type an ~n~. I also use it to go down a
+line, with or without selecting the text.
+#+end_quote
+
+** Background
+
+One of the more confusing aspects of writing about my [[https://rgoswami.me/posts/colemak-dots-refactor/][Vim bindings]] is that I have to specify what I mean by ~j~.
+On a keyboard with QWERTY keycaps the key marked ~J~ types an ~n~.
+With the default Vim bindings this takes me to the next occurrence of the search pattern.
+I wanted to go down a line.
+
+In the [[https://rgoswami.me/posts/remap-keys-xkb-klfc/][post on XKB and KLFC]] I had added two more layers to the keyboard layout to deal with this.
+I even went to some lengths to [[https://rgoswami.me/posts/keybindings-colevimhz-macos/][emulate the setup on macOS]].
+I still use more or less the same positions.
+What has changed is where I do the remapping.
+
+** The keyboard layout
+
+The relevant bit of my [[https://github.com/HaoZeke/Dotfiles/blob/184fbdd380c6ff5fdb9df8416b05972e35375dda/dot_config/sway/config.tmpl][Sway configuration]] is
+
+#+begin_src conf
+input type:keyboard {
+    xkb_layout rgcolemak
+    xkb_options lv3:lalt_switch
+}
+#+end_src
+
+In particular, there is very little of my own in ~rgcolemak~.
+The following is the entire [[https://github.com/HaoZeke/Dotfiles/blob/184fbdd380c6ff5fdb9df8416b05972e35375dda/dot_config/xkb/symbols/rgcolemak][symbols file]] apart from the comments.
+
+#+begin_src text
+default partial alphanumeric_keys
+xkb_symbols "basic" {
+    include "us(colemak)"
+    name[Group1] = "English (Colemak, Icelandic AltGr)";
+
+    key <AD09> { [ y, Y, yacute, Yacute ] };
+    key <AC04> { [ t, T, thorn,  THORN  ] };
+    key <AC05> { [ d, D, eth,    ETH    ] };
+};
+#+end_src
+
+Consider ~AC04~.
+Counting from the left on the home row, this is the key labelled ~F~.
+The first two entries give me ~t~ and ~T~ as in Colemak.
+With the left Alt key held down I get ~þ~, and with Shift as well, ~Þ~.
+Similarly I get ~ð~ and ~ý~ on the keys which type ~d~ and ~y~ respectively.
+The accented vowels /á, é, í, ó, ú/ were already available.
+
+** Extend
+
+What has happened to the two additional layers? For this bit I use [[https://github.com/jtroo/kanata][Kanata]].
+For instance, on holding down Caps Lock and pressing the key marked ~J~, I get the down arrow.
+I can use the same combination in a text box in the browser.
+
+#+html: {{< colemak-keys >}}
+
+#+caption: The five keys under the right hand and the two I use for brackets. For Extend, hold Caps Lock first. I use the left Shift and left Alt keys in these examples.
+#+attr_html: :class colemak-combinations
+| Position | Letter | Extend | + Shift       | + Alt     |
+|----------+--------+--------+---------------+-----------|
+| H        | h      | Left   | Shift + Left  | Backspace |
+| J        | n      | Down   | Shift + Down  | Down      |
+| K        | e      | Up     | Shift + Up    | Up        |
+| L        | i      | Right  | Shift + Right | Delete    |
+| ;        | o      | Enter  | Shift + Enter | Enter     |
+| V        | v      | )      | ]             | }         |
+| N        | k      | (      | [             | {         |
+
+I use the key which types ~k~ for the opening parenthesis.
+Looking for ~K~ in the [[https://github.com/HaoZeke/Dotfiles/blob/184fbdd380c6ff5fdb9df8416b05972e35375dda/dot_config/kanata/config.kbd.tmpl][configuration]] will get us nowhere.
+The entry I am interested in is ~S-9~ at the position of ~N~.
+Kanata sends Shift and 9, which XKB obligingly converts to ~(~.
+
+** How long do I hold Caps Lock?
+
+Ordinarily I use it as a Backspace.
+For both purposes I have the following alias within ~defalias~.
+
+#+begin_src lisp
+ext (tap-hold-press $tap-time $hold-time
+                    bspc (layer-toggle extend))
+#+end_src
+
+I have set both times to 150 milliseconds.
+Do I have to wait 150 milliseconds each time I want to move the cursor?
+
+With [[https://github.com/jtroo/kanata/blob/v1.12.0/docs/config.adoc#tap-hold][tap-hold-press]] the press of another key suffices.
+I tried the following sequence with [[https://github.com/jtroo/kanata/tree/v1.12.0][the Kanata simulator]].
+
+#+begin_src text
+d:caps t:15 d:j t:55 u:j t:30 u:caps
+#+end_src
+
+The entire operation takes 100 milliseconds.
+I get a press and release of the down arrow.
+Had I tapped Caps Lock on its own and let go at 60 milliseconds I would have got a Backspace.
+
+Incidentally, what would I get if I stopped Kanata altogether? As it turns out, tapping Caps Lock would /still/ give me a Backspace.
+The Backspace comes with the Colemak layout.
+I can still type ~þ~, ~ð~ and ~ý~ as well.
+I am back to having to reach for the arrow keys though.
