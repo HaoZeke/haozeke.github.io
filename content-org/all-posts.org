@@ -10681,10 +10681,11 @@ Generated [[https://chrome.google.com/webstore/detail/export-links-of-all-exten/
 CLOSED: [2021-07-23 Fri 04:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: keybindings-colevimhz-macos
+:EXPORT_DESCRIPTION: Struggling to emulate klfc for VIM Colemak bindings on Darwin (macOS) systems with Hammerspoon and Karabiner
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Colemak necessities" "Keyboard Management")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/extendLayer_hz.jpg")
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :END:
 #+begin_quote
 Struggling to emulate ~klfc~ for VIM Colemak bindings on Darwin (macOS) systems with Hammerspoon and Karabiner
@@ -10771,10 +10772,14 @@ This is setup through a ~karabiner.json~ file, since it appears that the "Comple
                         ]
                     }
                 ]
-            },
+            }
 #+end_src
 
 Extending this is not pleasant, so we won't go forward with this approach at all.
+
+In particular, tapping Caps Lock gives me Escape /only/ with the rule
+above. The ~F19~ mapping below is an alternative. Holding Caps Lock
+enters the Hammerspoon layer, releasing it leaves the layer.
 
 We will still need a bit of this unfortunately, so this will stick around. In particular we need to have a simple mapping, from ~caps_lock~ to one of the un-mapped function keys, ~f18~ or ~f19~ or some such.
 
@@ -10875,7 +10880,7 @@ The first thing we will need in our ~init.lua~ after installing the Hammerspoon 
 -- Reload config when any lua file in config directory changes
 -- From https://gist.github.com/prenagha/1c28f71cb4d52b3133a4bff1b3849c3e
 function reloadConfig(files)
-    doReload = false
+    local doReload = false
     for _,file in pairs(files) do
         if file:sub(-4) == '.lua' then
             doReload = true
@@ -10885,7 +10890,7 @@ function reloadConfig(files)
         hs.reload()
     end
 end
-local myWatcher = hs.pathwatcher.new(os.getenv('HOME') .. '/.hammerspoon/', reloadConfig):start()
+myWatcher = hs.pathwatcher.new(os.getenv('HOME') .. '/.hammerspoon/', reloadConfig):start()
 hs.alert.show('Config loaded')
 #+end_src
 
@@ -10905,11 +10910,10 @@ Anyway, once ~f19~ has been bound, one way or another, we need to setup the hype
 #+attr_html: :title ~/.hammerspoon/init.lua
 #+begin_src lua
 -- A global variable for the Hyper Mode
-hyper = hs.hotkey.modal.new({}, 'F18')
+hyper = hs.hotkey.modal.new()
 
 -- Enter Hyper Mode when F19 (Hyper/Capslock) is pressed
 function enterHyperMode()
-  hyper.triggered = false
   hyper:enter()
   hs.alert.show('Hyper on')
 end
@@ -10927,7 +10931,7 @@ f19cmd = hs.hotkey.bind({'cmd'}, 'F19', enterHyperMode, exitHyperMode)
 
 The alerts can help while setting up muscle memory, but they are optional. We also map ~cmd+f19~ to prevent the ~cmd+h~ hide application annoyance.
 *** Remapping Keys
-The basic idea is to set a function which executes only when ~hyper:enter()~ is true. One thing to remember is that the signature for ~hs.eventtap.keyStroke~ has an optional ~delay~ which defaults to 200ms and is ridiculous. This means we need to explicitly set 0 for the delay.
+The basic idea is to set a function which executes between [[https://www.hammerspoon.org/docs/hs.hotkey.modal.html#enter][~hyper:enter()~]] and ~hyper:exit()~. One thing to remember is that the signature for [[https://www.hammerspoon.org/docs/hs.eventtap.html#keyStroke][~hs.eventtap.keyStroke~]] has an optional ~delay~ which defaults to 200ms and is ridiculous. This means we need to explicitly set 0 for the delay.
 **** Basic Movements
 These correspond to the top level extend layer. We will dissect one example here and refer to a later section for the details.
 #+begin_src lua
@@ -10976,7 +10980,7 @@ For this post, we opted for a minimal Hammerspoon setup which ended up with a mo
 -- Reload config when any lua file in config directory changes
 -- From https://gist.github.com/prenagha/1c28f71cb4d52b3133a4bff1b3849c3e
 function reloadConfig(files)
-    doReload = false
+    local doReload = false
     for _,file in pairs(files) do
         if file:sub(-4) == '.lua' then
             doReload = true
@@ -10986,26 +10990,21 @@ function reloadConfig(files)
         hs.reload()
     end
 end
-local myWatcher = hs.pathwatcher.new(os.getenv('HOME') .. '/.hammerspoon/', reloadConfig):start()
+myWatcher = hs.pathwatcher.new(os.getenv('HOME') .. '/.hammerspoon/', reloadConfig):start()
 hs.alert.show('Config loaded')
 
 -- A global variable for the Hyper Mode
-hyper = hs.hotkey.modal.new({}, 'F18')
+hyper = hs.hotkey.modal.new()
 
 -- Enter Hyper Mode when F19 (Hyper/Capslock) is pressed
 function enterHyperMode()
-  hyper.triggered = false
   hyper:enter()
   hs.alert.show('Hyper on')
 end
 
--- Leave Hyper Mode when F19 (Hyper/Capslock) is released,
--- send ESCAPE if no other keys are pressed.
+-- Leave Hyper Mode when F19 (Hyper/Capslock) is released
 function exitHyperMode()
   hyper:exit()
-  -- if not hyper.triggered then
-  --   hs.eventtap.keyStroke({}, 'ESCAPE')
-  -- end
   hs.alert.show('Hyper off')
 end
 
@@ -11047,7 +11046,7 @@ function rbroundR() hs.eventtap.keyStrokes(")") end
 hyper:bind({}, 'v', rbroundR, nil, rbroundR)
 -- }}}3
 
--- o - open new line below cursor {{{3
+-- o - open the selection in Finder or send Return {{{3
 hyper:bind({}, 'o', nil, function()
     local app = hs.application.frontmostApplication()
     if app:name() == "Finder" then
