@@ -13641,6 +13641,48 @@ I wouldn't pick a wrapper on the basis of this table. For the cost of a
 call I would move the imports and the allocation out of the loop and
 leave ~print~ well alone.
 
+*** Timings, December 2026
+
+I went back to this example with ~np.empty(7)~. In the first plot
+I have included the time taken to start Python, import the modules
+and print the result as in the table above. For the second, I start
+the timer in Python just before calling the routine 100,000 times.
+
+#+caption: Seven Fibonacci numbers. Each point in the lower panel is the time for the loop divided by 100,000. The abscissa here is logarithmic. The figures on the right are medians over 25 runs. The bars span the middle half of the timings.
+#+attr_html: :class paired-plot :alt Starting Python, importing the modules, making one call and printing the array takes 326 to 386 ms at the median. In a loop the two F2PY examples take 158 and 217 ns per call. Reusing the ctypes arguments brings 2,776 ns down to 548 ns.
+[[file:images/f2py-times/f2py-fibonacci-times.png]]
+
+Why are there two entries for ~ctypes~ in the second plot? Consider
+again the last line before the ~print~ statement
+
+#+begin_src python
+fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(a.size))
+#+end_src
+
+Since I am going to use the same seven elements of ~a~ all 100,000
+times, I might as well do
+
+#+begin_src python
+p = a.ctypes.data_as(POINTER(c_double))
+n = c_int(a.size)
+for _ in range(100000):
+    fibby.c_fib(p, n)
+#+end_src
+
+This brings the time per call down from 2.78 to 0.55 microseconds.
+All I have moved out of the loop are the conversion of ~a~ to a
+pointer and that of ~a.size~ to a ~c_int~.
+
+There are a few other differences worth keeping in mind. For the
+fixed form example I call ~fib.fib(a)~ and for the free form one I
+call ~fib.fib1.fib(a)~. Both fill in ~a~. In the Cython and handwritten
+C extensions I allocate and return a new array on each call.
+
+I used one core of a Xeon Gold 6248R, Python 3.13.18, NumPy 2.5.5,
+Cython 3.3.2 and GCC 14.3.0. The [[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/timings.py][script]] picks up the listings in
+this post. The [[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/measurements/fibonacci.csv][timings]] include the five warmup runs which I leave
+out of the [[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/plot_timings.py][plots]].
+
 ** Conclusions
 The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
 ~a~. There I want to pass the three coordinates together, and retain the
@@ -16351,6 +16393,45 @@ The [[https://github.com/HaoZeke/f2py_derived_nep/blob/a6e6f247034b5dfc859926ddb
 
 All the code for this post, along with other Fortran derived type
 representations is present [[https://github.com/HaoZeke/f2py_derived_nep/tree/main/][in this repository]] under the examples folder.
+*** Timings, December 2026
+
+How much time did I spend making a list of 100,000 references to ~None~?
+For the last point we can simply time
+
+#+begin_src python
+[p.unitstep() for _ in range(100000)]
+#+end_src
+
+and
+
+#+begin_src python
+for _ in range(100000):
+    p.unitstep()
+#+end_src
+
+I start with a new ~p~ at ~(1, 10, 2)~ in either case. A useful check on
+the timings is that I should end up at ~(100001, 100010, 100002)~.
+
+#+caption: In the lower panel I subtract the time taken by the loop from that taken by the list comprehension in the same run. The bars span the middle half of the 25 differences.
+#+attr_html: :class paired-plot :alt At 100,000 calls the plain loop takes 13.04 ms for fakecart and 3.29 ms for pycart. The median extra time for the comprehension is 0.48 ms and 0.47 ms respectively.
+[[file:images/f2py-times/f2py-points-times.png]]
+
+With the list comprehension I get 13.59 and 3.75 ms for ~fakecart~ and
+~pycart~ respectively. Doing away with the list brings these down to
+13.04 and 3.29 ms. Incidentally, 13.59 less 13.04 is 0.55. Where did
+the 0.48 ms in the figure come from? I took the difference for each
+of the 25 pairs of runs and /then/ the median. The runs which give
+me the two medians individually needn't be the same.
+
+What sort of numbers have I been adding one to though? In
+~fakecart~ I started off with three Python integers. In ~pycart~ the
+arguments to the constructor have already been converted to doubles
+by the time I get around to calling ~unitstep~.
+
+The [[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/timings.py][script]] prints the timings for both versions. I have also put up the
+[[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/measurements/points.csv][individual runs]] and the [[https://github.com/HaoZeke/haozeke.github.io/blob/955404cb0081efc781fb461e9fe54ef9fe67ee8c/repro/f2py-series/plot_timings.py][plotting script]]. I used one core of a Xeon Gold
+6248R, Python 3.13.18, NumPy 2.5.5 and GCC 14.3.0.
+
 *** Addendum and Future Directions
 I had the pleasure of demonstrating part of this logic to fellow NumPy
 maintainers Dr. Pearu Peterson and Dr. Melissa Weber Mendonça and we were in
