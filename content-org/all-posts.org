@@ -19069,38 +19069,43 @@ C-Matlab is a lot more pleasant to work with
 Where we lay out design guidelines and build practicalities for C++
 libraries which may have embedded Fortran code
 #+end_quote
-* DONE A C++ library and its Python bindings :@programming:@research:design:bindings:python:cpp:
+* DONE CPP Library Blueprints for Python Bindings :@programming:@research:design:bindings:python:cpp:
 CLOSED: [2023-06-28 Wed 11:27]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cpp-library-blueprints-pybind
-:EXPORT_DESCRIPTION: Build a small C++ library and a Python extension with Meson and pybind11. A spring illustrates why the order of the bindings matters.
+:EXPORT_DESCRIPTION: Design guidelines for thin Python wrappers to C++ libraries
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :END:
 #+begin_quote
-Which revision of the C++ library did I build this Python module with?
+Design guidelines for thin Python wrappers to C++ libraries
 #+end_quote
-
-** Two repositories
-
-I ran into this with ~potlib~. For a while the library and the Python
-bindings lived in the same repository. I could change both while I worked
-on a binding, which was convenient. A change to the C++ interface could
-then sit on the binding branch long after I had forgotten about it.
-
-The first thing I want to know when someone sends me a Python traceback
-is which C++ code we are looking at. I kept the two builds separate and
-put the revision of the library in the binding repository.
-
-In 2023 I was using PDM, ~meson-python~ and ~cibuildwheel~ to get the
-wheels out. We can leave the packaging out of this example. We need a
-C++17 compiler, Meson, Ninja, ~pkg-config~, the Python headers and
-~pybind11~[fn:nanobind].
-
-** The library
-
-Here is the part of the old [[https://github.com/OmniPotentRPC/rgpot/tree/5d029b9cbf161686ee609173e496ce9f374c9b97/CppCore][potlib tree]] I had to deal with.
-
+** Background
+I recently ended up writing and rewriting a series of libraries to essentially
+get them to a point where I could write bindings to them. In doing so, some
+thoughts on design have evolved into this post.
+*** False starts
+Originally, I had the library and bindings in one repository, which was easier
+to hack on, and had fewer moving parts. I rashly assumed that using branches
+would provide a modicum of reproducibility. As I quickly found though, this got
+out of hand when the code needed to be refactored to suit the bindings and
+wasn't always backported to ~main~ in a timely fashion.
+** Setup Preliminaries
+We will be as general in our suggestions as is humanly possible, but when we
+need to reach for specific examples, they will be in context of the ~potlib~
+project ([[https://github.com/TheochemUI/potlib][library]], [[https://github.com/TheochemUI/pypotlib][bindings]]), which is small and innocuous enough to grok
+hopefully.
+*** Tools
+For most new projects, I use ~pybind11~ [fn:nanobind] with ~meson~.
+- ~pdm~ is used for dependencies / scripting / environments
+- ~mesonpy~ is the backend
+- ~cibuildwheel~ is used for actually getting the wheels for ~pypi~
+  + This is a bit of a nightmare, need to use [[https://repology.org/project/eigen/versions][repology]] and fiddle around with
+    figuring out which version of each OS is used by each specification
+  + Any kind of system based package management was exceedingly slow, so
+    sticking to ~pip~ and ~meson~ managed dependencies is the safest bet
+** Library Layout
+Taking ~potlib~ as a concrete example, my current favored layout looks like this:
 #+begin_src text
 CppCore
 ├── examples
@@ -19120,12 +19125,12 @@ CppCore
     ├── Potential.hpp
     └── pot_types.hpp
 #+end_src
-
-Working on ~potlib~ and eOn, I wanted to be able to add a potential
-without reading through the bindings for all the others.
-
-Both projects used Meson, so I could put the following [[https://mesonbuild.com/Wrap-dependency-system-manual.html][wrap file]] in the
-Python repository. This is the revision used in the original post.
+*** Linking to the library
+[[https://git-scm.com/book/en/v2/Git-Tools-Submodules][Git submodules]] are generally the first thing to reach for when working with
+repositories which depend on each other, but I found ~meson~ [[https://mesonbuild.com/Subprojects.html][subprojects]] to be
+less finicky if the library and bindings are all compatible with ~meson~. The
+following (from ~pypotlib~). The project has since moved to
+[[https://github.com/OmniPotentRPC/rgpot/tree/5d029b9cbf161686ee609173e496ce9f374c9b97/CppCore][rgpot]]. I've kept the revision of the library fixed here.
 
 #+attr_html: :title subprojects/potlib.wrap
 #+begin_src ini
@@ -19134,14 +19139,162 @@ directory = potlib
 url = https://github.com/OmniPotentRPC/rgpot.git
 revision = 5d029b9cbf161686ee609173e496ce9f374c9b97
 #+end_src
+Which can be placed in ~subprojects/potlib.wrap~ of the bindings repo and should be committed.
+**** Miscellaneous ~meson~ points
+Personally I gravitate towards having a few standard default variables defined at the top level:
+#+begin_src meson
+_args = [] # Extra arguments
+_deps = [] # Dependencies
+_linkto = [] # All the sub-libraries
+_incdirs = [] # All the includes
+#+end_src
+Along with the ~clang~ and ~gcc~ on Unix related dependencies:
+#+begin_src meson
+cppc = meson.get_compiler('cpp')
+# Dependencies
+# libm for Unix systems
+m_dep = cppc.find_library('m', required: false)
+if m_dep.found()
+  _deps += [m_dep]
+endif
+#+end_src
+This makes it easier to pull variables from subprojects in a transparent manner:
+Linking to the library itself is best done by declaring a dependency [fn:whatifnot]:
+#+begin_src meson
+# ---------------------- Library Dependencies
+potlib_proj = subproject('potlib')
+potlib_dep = declare_dependency(link_with: potlib_proj.get_variable('_linkto'),
+                               dependencies: potlib_proj.get_variable('_deps'))
+_deps += [ potlib_dep ]
+#+end_src
+Setting up targets is then also pretty straightforward:
+#+begin_src meson
+blahlib = library('blah',
+                 src_files,
+                 dependencies: _deps,
+                 cpp_args: _args,
+                 link_with: _linkto,
+                 install: true)
+#+end_src
 
-There was a catch. Look at the [[https://github.com/TheochemUI/pypotlib/blob/99b944cf41544e87e2e2170a25eff5e2860b20b7/meson.build][binding build]] and the [[https://github.com/OmniPotentRPC/rgpot/blob/5d029b9cbf161686ee609173e496ce9f374c9b97/meson.build][library build]].
-I was reaching into the subproject for two lists called ~_deps~ and
-~_linkto~. Renaming either one breaks the Python build. I'd much rather
-have the library tell me what it takes to use it in one
-~declare_dependency~ call.
+One caveat. ~_linkto~ and ~_deps~ were the names used by this particular
+revision of the library. A subproject can export a ~declare_dependency~
+object directly, as in the example below.
 
-** A potential with one coordinate
+** Binding Conventions
+These were my conventions for the project. In particular ~pybind11~ doesn't
+require the first argument to be named with ~py::arg~.
+
+- Always use ~clang-format~.
+- All strings must be explicitly identified ~""s~
+  + *not for doc-strings* in ~pybind11~
+*** General
+- Always use ~namespace py = pybind11;~
+- For ~Blah.cpp~ the binding will be ~pybinds/py_blah.cc~
+- Most header content must be in ~pybinds/py_wrapper.hpp~
+  + The exceptions are base classes like ~py_potential.hpp~ since these need to be imported by child files like ~potentials/py_morse.cc~
+  + If a header is supplied, then the corresponding ~.cc~ should *only* reference the header, which in turn should declare other dependencies.
+    - This only applies to files at the same tree/folder level
+- Every method must have:
+  + arguments defined
+  + documentation string
+Example:
+#+begin_src c++
+.def("setCell", &Matter::setCell, "Sets the cell dimensions", py::arg("AtomMatrix_newCell"))
+#+end_src
+*** Naming
+Naming is hard. To simplify long filenames and deep hierarchies, the following conventions are established:
+- Within ~objectivefunctions~, ~ObjectiveFunction~ can be replaced by ~objfunc~
+  + So ~MatterObjectiveFunction~ is bound in ~py_matterobjfunc.cc~
+*** Class boilerplate
+
+#+begin_src c++
+void py_objectName(py::module_ &m) {
+    py::class_<ObjectName>(m, "ObjectName", py::dynamic_attr()) // dynamic incurs a penalty
+    /*
+    ,** Constructors
+    ,*/
+
+    /*
+    ,** Operators
+    ,*/
+
+    /*
+    ,** Methods
+    ,*/
+
+    /*
+    ,** Parameters
+    ,*/
+
+    /*
+    ,** Python helpers
+    ,*/
+
+    .def("__repr__", [](const ObjectName &a) { return "<ObjectName object>"; });
+}
+#+end_src
+
+*** Function arguments
+- First one must be ~py::arg()~
+- Subsequent arguments may be ~""_a~
+- When there is a non-obvious type used in the arguments, document it
+  - e.g. ~AtomMatrix~ and ~VectorXd~
+  - Use ~_~ for spaces, e.g. ~AtomMatrix_pos~ for arguments ~(AtomMatrix pos)~
+- When using overloads, always note the actual arguments as comments
+#+begin_src cpp
+             py::overload_cast<long /*nAtoms*/,
+                               AtomMatrix /*positions*/,
+                               VectorXi /*atomicNrs*/,
+                               double * /*energy*/,
+                               Matrix3d /*box*/,
+                               int /*nImages*/
+                               >(&Potential::force),
+#+end_src
+** Structuring Bindings
+Although a single file can be used for the ~pybind11~ bindings, I prefer a more
+structured approach, consider the layout below:
+#+begin_src bash
+├── pyb11_srcs
+│   ├── CuH2
+│   │   ├── py_cuh2pot.cc
+│   │   └── py_cuh2pot.hpp
+│   ├── LennardJones
+│   │   ├── py_ljpot.cc
+│   │   └── py_ljpot.hpp
+│   ├── py_potential.cc
+│   ├── py_potential.hpp
+│   ├── py_pottypes.cc
+│   ├── py_wrapper.cc
+│   └── py_wrapper.hpp
+#+end_src
+Which mirrors the library design.
+- Declare ~void py_newthing(py::module_ &m);~ in ~py_wrapper.hpp~, and register it in ~py_wrapper.cc~:
+#+attr_html: :title py_wrapper.cc
+#+begin_src c++
+PYBIND11_MODULE(eonclient, m) {
+    ...
+    py_newthing(m);
+}
+#+end_src
+- Make ~py_newthing.cc~
+#+attr_html: :title py_newthing.cc
+#+begin_src c++
+// clang-format off
+#include "py_wrapper.hpp"
+// Binding code (unless in py_wrapper)
+#include "../newthing.h"
+// clang-format on
+
+void py_newthing(py::module_ &m) {
+    /* Wrapping details here */
+    }
+#+end_src
+For a concrete example consider this [[https://github.com/TheochemUI/pypotlib/commit/99b944cf41544e87e2e2170a25eff5e2860b20b7][pypotlib commit]].
+
+** A potential with one coordinate (December 2026)
+For a complete example we need a C++17 compiler, ~meson~, ~ninja~,
+~pkg-config~, the Python headers and ~pybind11~.
 
 Let's work through the whole thing with a spring. If we displace it by
 $x$ from equilibrium, its energy is $V(x) = k x^2 / 2$. We will give the
@@ -19261,7 +19414,7 @@ In that case the subproject defines ~core~ and ~potential_dep~. For
 the example here I'll keep all the files together and use the first
 ~meson.build~.
 
-** Calling the C++ method from Python
+*** Calling the C++ method from Python
 
 #+name: spring-test
 #+attr_html: :title check.py
@@ -19291,14 +19444,21 @@ The last call in ~check.py~ looks a little odd. We have gone out of our way to
 pick the method on ~Potential~, and we still get the energy of the
 spring. Try the same call at $x=3$.
 
-I find it easier to see what a binding is doing if I can put the
-Python call next to the C++ declaration. In [[https://github.com/TheochemUI/pypotlib/commit/99b944cf41544e87e2e2170a25eff5e2860b20b7][the patch adding the Lennard-Jones potential]] the function registering ~LJPot~ fits in a
-few lines. I can read the definition of ~LJPot~ on its own. To see what
-I can call from Python, I also need to look at ~Potential~.
+** Conclusions
+So far this covered creating a single compiled extension for thin bindings to an
+existing ~c++~ library. Using PRs and submodules turned out to be insufficient
+to maintain code quality and I ended up shifting to a subproject based workflow.
+Most of these evolved during my work on [[https://pypi.org/project/pypotlib/][pypotlib]], and a newer version of ~eOn~,
+the long timescale dynamics code, which isn't (as of April 2024) public
+yet[fn:academicFOSS]. A follow up post will cover adding pure python code which
+can be used for generating a more pythonic interface and also the requirements
+for distribution via PyPI.
 
-[fn:nanobind] A number of the interfaces I use take Eigen arrays.
-[[https://nanobind.readthedocs.io/en/latest/eigen.html][nanobind also has Eigen support]].
+[fn:likewhen] Most recently when working on [[https://github.com/ERGO-Code/HiGHS][HiGHs bindings]] to eventually simplify its integration with SciPy
+[fn:nanobind] A number of the interfaces I use take Eigen arrays. [[https://nanobind.readthedocs.io/en/latest/eigen.html][nanobind also has Eigen support]].
+[fn:academicFOSS] Academia is rather odd about open source development before publication, reviewers almost never bother to even run software, let alone check authorship / provenance
 [fn:whatpy] This IMO is a myth, and ~python~ scripts are way more convoluted to share than most things, but they certainly feel like they should be easy to share
+[fn:whatifnot] This was a bit of a gotcha, since adding variables to the project's ~_deps~ and ~_linkto~ didn't work
 * TODO Packages with Python and Compiled Extensions with ~meson~
 ** Background
 The title is a work in progress. After finally getting the build-bot setup
@@ -19430,40 +19590,137 @@ I eventually wrote a tiny package for this.
 CLOSED: [2023-06-17 Sat 17:29]
 :PROPERTIES:
 :EXPORT_FILE_NAME: dart-sass-hugo-themes
-:EXPORT_DESCRIPTION: How I got Hugo to put the site's own address in a Sass variable, and why a link to a second site turned up in the wrong colour.
+:EXPORT_DESCRIPTION: Quick notes on variables, dart-sass and hugo
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2023-06-17_16-48-01_screenshot.png")
 :END:
-#+begin_quote
-I'd like to know if I'm about to leave this site before I click a link.
-#+end_quote
-
-** Two underlines
-I used blue for a link to another page here and purple for one that
-would take me elsewhere. Here is what that looked like in 2023.
+#+BEGIN_QUOTE
+Quick notes on variables, ~dart-sass~ and ~hugo~
+#+END_QUOTE
+** Background
+Recently I decided that it was annoying for me as a user to not know which links
+on my site were internal and which led off to an external site.
 
 #+DOWNLOADED: screenshot @ 2023-06-17 16:48:01
 #+caption: The desired end-result, blue for internal links, purple for external links, colors chosen with [[https://www.colorhexa.com/][ColorHexa]]
 [[file:images/Background/2023-06-17_16-48-01_screenshot.png]]
 
-A link to ~https://research.rgoswami.me/~ is a useful test. The
-research site is mine too, but we're leaving the blog to get there.
-My first attempt got this wrong.
+However, since ~hugo~ requires ~baseurl~ for generating meaningful ~rss~ and
+~sitemap~ files, this meant either hardcoding the variable into [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz][my theme]], or
+figuring out how to pass variables from my ~hugo.toml~ (formerly ~config.toml~) to my theme's
+(generated) ~css~.
 
+This is about the latter, and is heavily based off of this [[https://discourse.gohugo.io/t/initialize-sass-variables-from-hugo-templates/42053][post on the Hugo
+Discourse]].
+** The CSS
+The crux of the implementation is simply the use of attribute selectors:
+This was my first attempt.
 #+begin_src scss
-a[href*="rgoswami.me"] {
-  text-decoration-color: #0380ff;
+a {
+  &[href^="/"],
+  &[href*="rgoswami.me"],
+  &[href^="#"] {
+    border-bottom: #0380ff 0.125em solid;
+  }
+  &:not([href^="/"]):not([href*="rgoswami.me"]):not([href^="#"]) {
+    border-bottom: #9b36ff 0.125em solid;
+  }
 }
 #+end_src
 
-The asterisk means /anywhere in the attribute/. Even a link to
-~https://example.org/?next=https://rgoswami.me/~ qualifies.
+Where the main sticking point is being able to pass the name of the site from
+the configuration. Although this could be done with ~libsass~ and ~hugo~ as
+detailed in the [[https://discourse.gohugo.io/t/initialize-sass-variables-from-hugo-templates/42053][discourse post]], it is conceptually clunky, since partials are
+not respected when using ~ExecuteAsTemplate~ with [[https://gohugo.io/functions/resources/executeastemplate/][hugo-pipes]]. A better SCSS
+processor could probably take in a better configuration option object.... Which
+leads to the next section.
+** Dart Sass
+At some point which I didn't have time to figure out, ~libsass~ got phased out
+in favor of [[https://sass-lang.com/dart-sass][Dart Sass]] and includes (among other features) a nifty ~math~
+module. This had a few side effects:
 
-** One copy of the address
-I didn't particularly want everyone using [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz][my theme]] to have blue
-links to my blog. Hugo already knows where the site lives. Here is a
-minimal ~hugo.toml~.
+- I could swap my hand-kanged ~exp~ function for ~math.exp()~ and also had to transition to using ~calc()~ more (as in [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/commit/3938ac24d3c9e017a6ff633383d3188c5915257f][3938ac2]]).
+- I could pass variables from ~hugo~ to ~scss~ and from there to ~css~ for attribute selectors (as in [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/commit/804d417f1436dc3f58d770a717985fe43cb3813c][804d417]])
+*** CI Updates (2023)
+For various reasons, ~hugo~ (even the extended version) does not bundle Dart
+Sass itself; in 2023 ~dart-sass-embedded~ was installed separately via ~snap~
+(as noted [[https://discourse.gohugo.io/t/using-the-dart-sass-transpiler/41878][here]] on Discourse). Since Dart Sass 1.63+ folded the embedded protocol
+into the standalone binary, see [[https://gohugo.io/functions/css/sass/#dart-sass][the Hugo documentation]] for the current
+requirements. My configuration at the time was as follows.
+#+begin_src yml
+- name: Setup Hugo
+  uses: peaceiris/actions-hugo@v3
+  with:
+    hugo-version: '0.111.3' # or latest extended release
+    extended: true
+- name: Install Dart Sass (2023 snap package; standalone dart-sass 1.63+ replaces dart-sass-embedded)
+  run: sudo snap install dart-sass
+#+end_src
+*** Local Usage
+~hugo serve~ will correctly compile and load the theme if ~hugo env~ recognizes the Dart Sass installation (~dart-sass-embedded~ in 2023, or standalone ~dart-sass~ 1.63+):
+#+begin_src bash
+$ hugo env
+hugo v0.112.3+extended linux/amd64 BuildDate=unknown
+GOOS="linux"
+GOARCH="amd64"
+GOVERSION="go1.20.4"
+github.com/sass/libsass="3.6.5"
+github.com/webmproject/libwebp="v1.2.4"
+github.com/sass/dart-sass-embedded/protocol="1.2.0"
+github.com/sass/dart-sass-embedded/compiler="1.54.8"
+github.com/sass/dart-sass-embedded/implementation="1.54.8"
+#+end_src
+~dart-sass-embedded~ was also packaged for ~npm~:
+#+begin_src bash
+DART_SASS_VERSION=1.54.8
+npm install sass-embedded-linux-x64@${DART_SASS_VERSION}
+PATH=$PATH:./node_modules/sass-embedded-linux-x64/dart-sass-embedded/ hugo env
+#+end_src
+Personally I ended up using ~micromamba~ (and later ~pixi~) to grab ~dart-sass~ as well.
+** Passing Variables
+*** User Perspective
+The theme user simply updates their configuration to include the relevant variables:
+#+begin_src toml
+baseurl = "https://rgoswami.me/"
+[params.style]
+site_url = "rgoswami.me" # Same as baseurl
+#+end_src
+*** Theme Dev Perspective
+With the ~hugo~ asset processing pipeline for ~dart-sass~, the relevant options need to be (minimally) set (note that Hugo 0.128+ renamed ~resources.ToCSS~ to ~css.Sass~):
+#+begin_src html
+{{ $options := (dict "targetPath" "main.css" "transpiler" "dartsass" "vars" site.Params.style) }}
+{{ $style := resources.Get "scss/main.scss" | css.Sass $options | resources.Minify | resources.Fingerprint }}
+<!-- On Hugo < 0.128, replace `css.Sass` with `resources.ToCSS` -->
+<link rel="stylesheet" href="{{ $style.RelPermalink }}">
+#+end_src
+Where ~vars~ takes a section corresponding to the user-defined section (~style~
+in this case). Usage within ~scss~ partials looks like:
+#+begin_src scss
+@use "hugo:vars" as h;
+$site-url: h.$site_url;
+$link-color: #0380ff;
+$external-link-color: #9b36ff;
+#+end_src
+Which can finally be used to elegantly setup attribute selector based colors:
+#+begin_src scss
+a {
+  &[href^="/"],
+  &[href*="#{$site-url}"],
+  &[href^="#"] {
+    border-bottom: $link-color 0.125em solid;
+  }
+  &:not([href^="/"]):not([href*="#{$site-url}"]):not([href^="#"]) {
+    border-bottom: $external-link-color 0.125em solid;
+  }
+}
+#+end_src
+
+** Update (December 2026)
+The ~*=~ in my selector is a problem. A link to ~https://research.rgoswami.me/~
+matches as well. So does ~https://example.org/?next=https://rgoswami.me/~.
+
+We already have the URL in ~hugo.toml~. We can dispense with ~site_url~.
 
 #+name: sass-site
 #+begin_src toml
@@ -19517,7 +19774,7 @@ and ~https://rgoswami.me/~ go to the same place. An attribute selector
 sees what I typed. The [[https://github.com/HaoZeke/hugo-theme-hello-friend-ng-hz/blob/main/assets/scss/_typography.scss][theme]] also checks for the bare address, a
 query or fragment, and links beginning with ~http://~ or ~//~.
 
-** Running it
+*** Running it
 The first thing I check on a new machine is whether Hugo can find
 [[https://gohugo.io/functions/css/sass/#dart-sass][Dart Sass]]. The extended Hugo binary alone doesn't supply it.
 
@@ -19532,6 +19789,15 @@ second command builds the site. To see where the substitution happens,
 open the resulting CSS and look for ~https://rgoswami.me/~. Change
 ~baseURL~ in the TOML file and build once more. The purple underline
 should move with the address.
+
+** Conclusions
+Of the many maintenance burdens I have accrued over the years, one of the least
+often discussed is the underlying theme used for the site. Some day that will be
+rectified. I think web design via vanilla JS, S(CSS) and HTML is a pretty nifty
+gateway into other languages (interpreted and compiled). The approach could be
+(and perhaps should be) extended to color other links and sites differently
+(e.g. all my content on other sites in blue). For now this works well enough at
+any rate.
 * DONE Managing Scanned Books :@notes:workflow:ramblings:books:ocr:
 CLOSED: [2023-06-26 Mon 21:34]
 :PROPERTIES:
