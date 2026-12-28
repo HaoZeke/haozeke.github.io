@@ -21794,30 +21794,49 @@ Cryptomator is an easy way to have dynamically sized encrypted data.
 CLOSED: [2025-08-06 Wed 16:27]
 :PROPERTIES:
 :EXPORT_FILE_NAME: dvc-onedrive
-:EXPORT_DESCRIPTION: I use a WebDAV remote to put DVC objects on OneDrive. A record layer error had me looking at the certificate before I checked which end spoke TLS.
+:EXPORT_DESCRIPTION: Usage notes for data storage within university constraints.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Reproducible research")
 :END:
 #+begin_quote
-My ~dvc push~ failed before it got as far as OneDrive.
+Usage notes for data storage within university constraints.
 #+end_quote
-** Where the data goes
-The University of Iceland provided staff and graduate students with
-OneDrive storage. I had [[https://rclone.org/onedrive/][OneDrive configured in rclone]]
-as ~HIOneDrive~ [fn:: I also use ~rclone~ for [[https://rgoswami.me/posts/managing-cloud-based-calibre/][my Calibre library]].].
-For a simulation, say, I'd like to be able to check out the inputs
-for a particular run without having to keep all the runs in sync.
-
-I let DVC decide which objects to transfer. It talks WebDAV to ~rclone~
-on my machine. Only ~rclone~ has to know how to talk to OneDrive. The
-directory ~.dvcstore~ on OneDrive consequently looks like a DVC cache.
-I need the corresponding Git checkout to make sense of it.
+** Background
+The University of Iceland has an "unlimited" OneDrive setup for staff / graduate
+students. This is generally not very helpful, but in conjunction with ~rclone~
+[fn:: Also discussed in [[https://rgoswami.me/posts/managing-cloud-based-calibre/][this post on managing cloud based calibre libraries]]] and
+~dvc~ can be made to be of more use.
+** Baseline
+Like most of my newer projects, ~pixi~ is used to manage the tooling required,
+along with ~git-subrepo~ for handling local changes to projects.
 
 #+begin_src bash
 pixi add dvc dvc-webdav rclone
 pixi shell
 #+end_src
+
+As before, we will assume ~gnome-keyring~ is present, and then since ~rclone~
+[[https://rclone.org/docs/#configuration-encryption][supports secrets]] stored in password managers we have[fn:: Remember that any unique set of key value pairs can be used, see ~man secret-tool~ for details]:
+#+begin_src bash
+secret-tool store --label="dvc" service "rclone" project "gprd_dimer"
+#+end_src
+
+Which can then simply be set to ~RCLONE_PASSWORD_COMMAND~ and used directly:
+#+begin_src bash
+export RCLONE_PASSWORD_COMMAND='secret-tool lookup service "rclone" project "gprd_dimer"'
+rclone config --ask-password=false
+#+end_src
+
+We don't want duplication. So there has to be a question of if we want to use
+the artifact uploaded directly to an S3 instance or if we want to use local and
+let DVC handle putting it on a bucket if need be.
+
+Rather than use the local NAS approach of letting DVC take an absolute path to
+an ~rclone mount~ point, it is a bit nicer to use a loopback ~rclone serve~
+WebDAV instance instead.
+
+Where we assume that ~rclone~ is configured as per the [[https://rclone.org/onedrive/][OneDrive instructions]].
 
 ** Handling SSL errors
 This is the error I got with a ~webdavs://~ remote.
@@ -21872,13 +21891,15 @@ dvc remote modify --local hionedrive ssl_verify "$HOME/.config/dvc-loopback/cert
 dvc push
 #+end_src
 
-The first successful push for that project reported ~196 files pushed~.
+#+begin_example
+Collecting                                                          |0.00 [00:00,    ?entry/s]
+Pushing
+196 files pushed
+#+end_example
 
-** A small point about ~.gitignore~
-For a directory called ~best_trial_8/~, ~best_trial*~ also ignores
-~best_trial_8.dvc~. A trailing slash makes all the difference here.
-I use ~best_trial*/~ so I can still commit the file which tells DVC
-what to fetch.
+** Other ~dvc~ idiosyncrasies
+- Ignore folders in the ~.gitignore~, else ~dvc~ may complain that the relevant ~.dvc~ is ignored by ~git~
+  + i.e. to ignore ~best_trial_8/~ don't ignore ~best_trial*~ but use ~best_trial*/~
 ** Conclusions
 This isn't necessarily the most reliable setup as written, given that the
 University reclaims access pretty aggressively, however when coupled with the
@@ -22225,7 +22246,7 @@ I put the pieces I kept in [[https://github.com/HaoZeke/vpn-proxyjump][vpn-proxy
 CLOSED: [2025-08-16 Sat 19:06]
 :PROPERTIES:
 :EXPORT_FILE_NAME: parameter-passing-nwchem-rtdb
-:EXPORT_DESCRIPTION: I follow retries from an NWChem input file into the runtime database. Leaving out delay tells us which routine supplies the defaults.
+:EXPORT_DESCRIPTION: Thoughts on parameter passing through the RTDB within NWChem.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_BIBLIOGRAPHY: biblio/Website.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
@@ -22234,35 +22255,35 @@ CLOSED: [2025-08-16 Sat 19:06]
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :END:
 #+begin_quote
-I put ~retries 5~ in the input file.
-How does the socket driver find the five?
+Thoughts on parameter passing through the RTDB within NWChem.
 #+end_quote
 ** Background
-Getting eOn and NWChem to talk over a socket left me with a small
-problem.
-What happens if the client is up before the server?
-I'd like to say how many times to try and how long to wait between
-attempts.
-
-There is quite a bit to read about NWChem
-[@apraNWChemPresentFuture2020;@mejia-rodriguezNWChemRecentOngoing2023]
-and its relation to NWChemEx [@kowalskiNWChemNWChemExEvolving2021].
-What I wanted here was the route from a line in the input file to
-two integers in a Fortran subroutine.
+Despite a plethora of publications
+[@apraNWChemPresentFuture2020;@mejia-rodriguezNWChemRecentOngoing2023], NWChem
+has little to nothing in terms of developer documentation [fn:: A trait shared
+by its ill fated successor, NWChemEx [@kowalskiNWChemNWChemExEvolving2021].].
+For better integration over sockets with eOn (described elsewhere), I ended up
+having to add user defined parameters, from which this short note stems.
 ** Inputs in NWChem
-The ~driver~ block is read by one routine.
-The code which actually tries to connect is in another file.
-We could pass the two integers through the intervening calls.
-In NWChem we have the runtime database (RTDB) for this purpose.
-
+The input file format in NWChem, like most codes of the era, consists of a
+keyword driven, whitespace delimited, block structured set of directives which
+are parsed once into a database and propagated across other modules.
 ** Runtime Database (RTDB)
-I find it useful to think of the RTDB as a collection of named,
-typed arrays [@bernholdtParallelComputationalChemistry1995;@guestHighperformanceComputingChemistry1996].
-Our first array is a little uninteresting.
-It has one element, an integer, and its name is ~driver:socket_retries~.
-That is quite enough to follow the example.
+The run time database, as noted in
+[@bernholdtParallelComputationalChemistry1995;@guestHighperformanceComputingChemistry1996], is similar to the GAMESS dump
+file or GAUSSIAN checkpoint file. Allegedly it is
+easier and safer than both, and arrays of typed data are stored with ASCII
+strings for keys. Though the GAMESS and GAUSSIAN notes are not an immediately
+recognizable point of reference either, it is essentially a key value store
+which is used to circumvent having an interoperable data-structure.
+
+This centralized key-value approach decouples modules from the specifics of the
+input file; a routine only needs to know the key for a parameter, not how or
+where it was parsed. This contrasts with approaches where configuration objects
+must be passed through long call stacks or where multiple components parse the
+same configuration file independently.
 ** Adding parameters to NWChem through the RTDB
-Here is the part of the input I started with.
+Here, we will only be interested in this section:
 
 #+begin_src conf
 driver
@@ -22270,31 +22291,46 @@ driver
 end
 #+end_src
 
-Suppose we specify the number of attempts and leave the delay alone.
+Which can be abstracted into:
 
 #+begin_src conf
 driver
-  socket unix eon_nwchem retries 5
+  socket (unix || ipi_client) <socketname>
 end
 #+end_src
 
-There are two questions here.
-Where does the five go?
-And if we haven't put a delay in the database, where do the two
-seconds between attempts come from?
+Concretely, we will consider the case of adding optional parameters to this so as to enable the following design:
+
+#+begin_src conf
+driver
+  socket (unix || ipi_client) <socketname> [retries <int>] [delay <int>]
+end
+#+end_src
+
+As an example we will use the following input line.
+#+begin_src conf
+  socket unix eon_nwchem retries 5
+#+end_src
+
+Conceptually this involves:
+- Parsing :: To extract data from the input
+- Storing :: Committing parsed values into the RTDB with ~rtdb_put~
+- Retrieving :: Accessing the values from the RTDB with ~rtdb_get~
 
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
 *Note*
 #+end_alert-heading
-The [[https://github.com/nwchemgit/nwchem/pull/1145][implementation]] and the [[https://github.com/nwchemgit/nwchem-wiki/pull/39][manual change]] went in on 19 August 2025.
+The complete changeset required is enumerated in the [[https://github.com/nwchemgit/nwchem/pull/1145][pull request]] with a
+documentation update to the wiki [[https://github.com/nwchemgit/nwchem-wiki/pull/39][here]].
 The [[https://nwchemgit.github.io/Geometry-Optimization.html#i-pi-socket-communication][socket directive]] also accepts ~ipi_client~.
 #+end_alert
 *** Parsing optional keyword arguments
-Start in [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/driver_input.F#L131-L149][driver_input.F]] just past the socket name.
-I've written the loop in free form here and separated the reads
-from the writes so that we can look at them in turn.
+Naming follows a conventional scheme[fn:: Though as always, a full ~grep~
+through is recommended], so the [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/driver_input.F#L131-L149][src/driver/driver_input.F]] is the first port of
+call. The defaults are set on retrieval. For brevity I've separated the
+reads from the writes and written the loop in free form.
 #+attr_html: :title src/driver/driver_input.F
 #+begin_src f90
 ! The keyword and its value share the same input line.
@@ -22309,15 +22345,11 @@ do while (inp_a(field))
 end do
 #+end_src
 
-In our example ~inp_a~ gives us ~retries~.
-The first comparison succeeds and ~inp_i~ consumes the five.
-Had we written ~retries delay 2~, the integer read would have failed
-on ~delay~.
-
+Where ~inp_a~ parses a keyword, ~inp_compare~ checks against an expected value,
+and ~inp_i~ parses the value as an integer.
 *** Committing values to the RTDB
-In the actual loop the write comes immediately after the successful
-integer read.
-Here is that branch, with the error messages elided.
+Once stored in a local variable, the value is then committed to the RTDB using
+~rtdb_put~. The ~driver:~ prefix on the key is for modularity and to reduce key conflicts.
 #+begin_src f90
 if (inp_compare(.false., 'retries', field)) then
    if (.not. inp_i(max_retries)) call errquit(...)
@@ -22325,14 +22357,11 @@ if (inp_compare(.false., 'retries', field)) then
       call errquit(...)
 end if
 #+end_src
-Reading from left to right, we give ~rtdb_put~ the database handle,
-the key, the type (~mt_int~), the number of elements (~1~) and the
-variable holding the value (~5~).
-In particular, the ~1~ in the call has nothing to do with how many
-times we try to connect.
-
+Where the signature notes the number of elements (~1~) being stored along with
+the type (~mt_int~).
 *** Retrieval and usage
-Look for the same key in [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/socket_driver.F#L104-L120][socket_driver.F]].
+Where the values are to be retrieved, say, here in [[https://github.com/nwchemgit/nwchem/blob/4c48fa339ec671bd78c1ebeea0c1f64104646267/src/driver/socket_driver.F#L104-L120][src/driver/socket_driver.F]],
+defaults are used if the key is missing.
 #+attr_html: :title src/driver/socket_driver.F
 #+begin_src f90
 if (.not. rtdb_get(rtdb, 'driver:socket_retries', mt_int, 1, max_retries)) then
@@ -22342,24 +22371,35 @@ if (.not. rtdb_get(rtdb, 'driver:socket_delay', mt_int, 1, retry_delay_seconds))
    retry_delay_seconds = 2
 end if
 #+end_src
+Before being used as needed. The signature of ~rtdb_get~ conceptually mimics
+that of ~rtdb_put~. In practice, since these are FORTRAN 77 files in ~nwchem~,
+there are a few more continuation line characters and other marginalia, but
+otherwise this is all that is necessary to expose user parameters to modules in
+NWChem.
+
 In a fresh database the first lookup succeeds.
 We skip the assignment of 30.
 The second lookup fails and we do assign 2.
 The last two arguments to ~util_talker~ are consequently 5 and 2.
 With ~delay 4~ on the same input line they would be 5 and 4.
 
-** Conclusions
-There is a small qualification to "leave the delay alone".
 Leaving a keyword out of this input line and finding no entry in
 the RTDB are two different things.
 Only the latter gives us the default in the example.
-That is why I would start at the ~rtdb_get~ call when trying to
-work out which value a calculation actually used.
-
-For a rather different approach to sharing data between components,
-see the work on NWChemEx [@richardDevelopingComputationalChemistry2019].
+** Conclusions
+Although not the design taken by more modern software, the RTDB is pretty intuitive to
+work with, and probably better than GAMESS, GAUSSIAN, or even the bring your own
+data into a simulation development environment idea of NWChemEx
+[@richardDevelopingComputationalChemistry2019]. Better documentation would
+probably have stemmed the split. Modern tools (e.g. eOn) improve upon this by using
+more structured input files, e.g. using TOML ensures typing which can then be
+independently read into C/C++/Fortran etc. though the issue of consistency at
+runtime remains.
 ** Reading list
-I've collected the [[https://ookcite.turtletech.us/shared/0Ci5YjNEq9Gi][six papers on NWChem and NWChemEx]] in one bibliography.
+The six NWChem and NWChemEx papers cited here (Aprà et al. 2020, Mejía-Rodríguez
+et al. 2023, Kowalski et al. 2021, Bernholdt et al. 1995, Guest et al. 1996, and
+Richard et al. 2019) are collected in
+[[https://ookcite.turtletech.us/shared/0Ci5YjNEq9Gi][this shared bibliography]].
 
 * TODO Practical ~python~ script parallelism :@notes:python:workflow:tools:
 :PROPERTIES:
