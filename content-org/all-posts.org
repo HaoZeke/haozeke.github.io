@@ -4330,7 +4330,7 @@ CLOSED: [2020-08-09 Sun 02:29]
 :PROPERTIES:
 :EXPORT_FILE_NAME: hpc-dots-lmod
 :EXPORT_DESCRIPTION: My move away from the powerful, but unimaginatively named HPC clusters of IITK brought me in close contact with the Lua based lmod module system.
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("$HOME...")
 :END:
@@ -4352,13 +4352,17 @@ My move away from the powerful, but unimaginatively named HPC clusters of IITK [
 ** Setting Up
 These are reproduced from the repo for completeness.
 #+BEGIN_SRC bash
-git clone https://github.com/kobus-v-schoor/dotgit.git
-mkdir -p ~/.local/bin
-cp -r dotgit/old/bin/dotgit* ~/.local/bin
-cat dotgit/old/bin/bash_completion >> ~/.bash_completion
-rm -rf dotgit
+(
+    set -e
+    src="$HOME/.local/src/dotgit"
+    mkdir -p "$HOME/.local/src" "$HOME/.local/bin"
+    git clone https://github.com/kobus-v-schoor/dotgit.git "$src"
+    cp -Rn "$src"/old/bin/dotgit* "$HOME/.local/bin/"
+)
+source "$HOME/.local/src/dotgit/old/bin/bash_completion"
 #+END_SRC
 I actually strongly suggest using a target from [[https://github.com/HaoZeke/Dotfiles][my Dotfiles]] in conjunction with this, but it isn't really required, so:
+The ~restore~ command below writes into the home directory and assumes the ~hzhpc~ profile in the 2020 checkout.
 #+BEGIN_SRC bash
 ~/.local/bin/dotgit restore hzhpc
 #+END_SRC
@@ -4369,15 +4373,16 @@ We will first load an environment with basic packages (~autotools~). This is a s
 *** MicroMamba
 We will set up a ~micromamba~ installation to get ~git~ and other base utilities.
 #+begin_src bash
-mkdir -p "$HOME/.local/bin"
+# Bash, GNU tar, x86-64 Linux
 export PATH="$HOME/.local/bin:$PATH"
-# Formerly hosted at micromamba.snakepit.net (retired)
-wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
-mv bin/micromamba "$HOME/.local/bin"
-rm -rf bin
-# micromamba 1.4+/2.x uses -r (--root-prefix) instead of -p
-micromamba shell init -s bash -r "$HOME/micromamba"
-. ~/.bashrc
+export MAMBA_ROOT_PREFIX="$HOME/micromamba"
+mkdir -p "$HOME/.local/bin"
+if ! command -v micromamba >/dev/null; then
+    curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest |
+        tar -xjf - --keep-old-files --strip-components=1 \
+            -C "$HOME/.local/bin" bin/micromamba
+fi
+eval "$(micromamba shell hook -s bash)"
 #+end_src
 Now we can use ~mamba~ to get a temporary interactive environment
 #+begin_src bash
@@ -4389,9 +4394,10 @@ micromamba activate "$HOME/.mamba_venvs/intBase"
 #+end_src
 For subsequent logins we can simply run:
 #+begin_src bash
-export PATH=$HOME/.local/bin:$PATH
-. ~/.bashrc
-micromamba activate ~/.mamba_venvs/intBase
+export PATH="$HOME/.local/bin:$PATH"
+export MAMBA_ROOT_PREFIX="$HOME/micromamba"
+eval "$(micromamba shell hook -s bash)"
+micromamba activate "$HOME/.mamba_venvs/intBase"
 #+end_src
 **** Configuration
 A simple ~.condarc~ will suffice for the above.
@@ -4439,14 +4445,8 @@ prepend_path("PATH", pkg)
 #+END_SRC
 We will no longer bother with the module definitions for the rest of this post, as they are handled and documented [[https://github.com/HaoZeke/hzHPC_lmod/tree/master/dotfiles][in the repo]].
 #+begin_src bash
-# Setting up hzhpc modules
-cd "$hpcroot"
-git clone https://github.com/kobus-v-schoor/dotgit.git
-mkdir -p "$HOME/.local/bin"
-cp -r dotgit/old/bin/dotgit* "$HOME/.local/bin"
-cat dotgit/old/bin/bash_completion >> "$HOME/.bash_completion"
-rm -rf dotgit
-"$HOME/.local/bin/dotgit" restore hzhpc
+# With dotgit installed as above, in the hzhpc checkout
+cd "$hpcroot" && "$HOME/.local/bin/dotgit" restore hzhpc
 #+end_src
 *** Patch
 This is a basic utility we need before getting to anything else.
@@ -5128,26 +5128,32 @@ ml load the_silver_searcher/2.2.0
 #+END_SRC
 *** Neovim
 #+BEGIN_SRC bash
-cd "$hpcroot"
-myprefix="$HOME/.hpc/nvim/0.5.0"
-# Neovim later renamed the nightly asset from nvim.appimage to nvim-linux-x86_64.appimage
-wget https://github.com/neovim/neovim/releases/download/nightly/nvim-linux-x86_64.appimage
-chmod +x nvim-linux-x86_64.appimage
-./nvim-linux-x86_64.appimage --appimage-extract
-mkdir -p "$myprefix"
-mv squashfs-root/usr/* "$myprefix"
+(
+    set -e
+    mkdir -p "$HOME/.hpc/nvim"
+    mkdir "$HOME/.hpc/nvim/0.5.0"
+    cd "$HOME/.hpc/nvim/0.5.0"
+    wget https://github.com/neovim/neovim/releases/download/v0.5.0/nvim.appimage
+    chmod +x nvim.appimage
+    ./nvim.appimage --appimage-extract
+    mv squashfs-root/usr/* .
+)
+# Once the installation succeeds
 ml load nvim/0.5.0
 #+END_SRC
 *** Tmux
 #+BEGIN_SRC bash
-cd $hpcroot
-myprefix=$HOME/.hpc/tmux/3.1b
-wget https://github.com/tmux/tmux/releases/download/3.1b/tmux-3.1b-x86_64.AppImage
-chmod +x tmux-3.1b-x86_64.AppImage
-rm -rf squashfs-root
-./tmux-3.1b-x86_64.AppImage --appimage-extract
-mkdir -p $myprefix
-mv squashfs-root/usr/bin squashfs-root/usr/lib squashfs-root/usr/share $myprefix
+(
+    set -e
+    mkdir -p "$HOME/.hpc/tmux"
+    mkdir "$HOME/.hpc/tmux/3.1b"
+    cd "$HOME/.hpc/tmux/3.1b"
+    wget https://github.com/tmux/tmux/releases/download/3.1b/tmux-3.1b-x86_64.AppImage
+    chmod +x tmux-3.1b-x86_64.AppImage
+    ./tmux-3.1b-x86_64.AppImage --appimage-extract
+    mv squashfs-root/usr/bin squashfs-root/usr/lib squashfs-root/usr/share .
+)
+# Once the installation succeeds
 ml load tmux/3.1b
 #+END_SRC
 *** Zsh
@@ -9832,7 +9838,8 @@ Anything on this site [[https://rgoswami.me/tags/nix/][tagged with Nix]] or [[ht
 CLOSED: [2021-05-09 Sun 23:12]
 :PROPERTIES:
 :EXPORT_FILE_NAME: hpc-conf-2021
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Configuring a user account for heavy interactive HPC usage with Spack, Nix and self-hosted applications.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 
@@ -9908,15 +9915,16 @@ cargo install-update --all
 *** MicroMamba
 We will set up a ~micromamba~ installation to get ~git~ and other base utilities.
 #+begin_src bash
-mkdir -p "$HOME/.local/bin"
+# Bash, GNU tar, x86-64 Linux
 export PATH="$HOME/.local/bin:$PATH"
-# Formerly hosted at micromamba.snakepit.net (retired)
-wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
-mv bin/micromamba "$HOME/.local/bin"
-rm -rf bin
-# micromamba 1.4+/2.x uses -r (--root-prefix) instead of -p
-micromamba shell init -s bash -r "$HOME/.micromamba"
-. ~/.bashrc
+export MAMBA_ROOT_PREFIX="$HOME/.micromamba"
+mkdir -p "$HOME/.local/bin"
+if ! command -v micromamba >/dev/null; then
+    curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest |
+        tar -xjf - --keep-old-files --strip-components=1 \
+            -C "$HOME/.local/bin" bin/micromamba
+fi
+eval "$(micromamba shell hook -s bash)"
 #+end_src
 Now we can use ~mamba~ to get a temporary interactive environment.
 #+begin_src bash
@@ -9942,16 +9950,11 @@ We can grab the [[https://github.com/cli/cli/][GitHub client binary]] for intera
 #+begin_src bash
 # 2021 pinned release; check https://github.com/cli/cli/releases for current v2.x
 ghcliVer=1.13.1
-DST="$HOME/.local"
-wget "https://github.com/cli/cli/releases/download/v${ghcliVer}/gh_${ghcliVer}_linux_amd64.tar.gz"
-tar xf "gh_${ghcliVer}_linux_amd64.tar.gz"
-mkdir -p "$DST"
-cd "gh_${ghcliVer}_linux_amd64"
-# Merges directories
-# From: https://unix.stackexchange.com/a/603209/246530
-find . -type d -exec mkdir -vp "$DST/{}" \; -or -exec mv -nv "{}" "$DST/{}" \;
-cd ..
-rm -rf "gh_${ghcliVer}_linux_amd64" "gh_${ghcliVer}_linux_amd64.tar.gz"
+release="gh_${ghcliVer}_linux_amd64"
+mkdir -p "$HOME/.local/bin"
+curl -fsSL "https://github.com/cli/cli/releases/download/v${ghcliVer}/$release.tar.gz" |
+    tar -xzf - --keep-old-files --strip-components=2 \
+        -C "$HOME/.local/bin" "$release/bin/gh"
 #+end_src
 Now we can set this up.
 #+begin_src bash
@@ -13993,7 +13996,8 @@ Much of the channel workflow is discussed directly [[https://github.com/nix-comm
 CLOSED: [2021-07-20 Tue 02:28]
 :PROPERTIES:
 :EXPORT_FILE_NAME: emacs-lang-servers
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: My setup for editing files over SSH with Doom Emacs, TRAMP and Eglot. I use clangd, pylsp and fortls on the other machine.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2021-07-19_20-19-38_screenshot.png")
 :END:
@@ -14020,7 +14024,7 @@ Getting started with ~eglot~ was surprisingly pleasant, for ~doom~ ships a prett
 #+attr_html: :title init.el
 #+begin_src emacs-lisp
 (lsp +eglot) ;; Activate eglot
-(python +lsp) ;; Python with pyls by default
+(python +lsp) ;; Python
 (cc +lsp) ;; C++ with clangd by default
 #+end_src
 
@@ -14030,7 +14034,17 @@ Usage was pretty sweet (after getting ~clang-tools~ for ~clangd~), it can be act
 #+ATTR_HTML: :alt Emacs shows the type and documentation for cell_dimensions below the C++ source.
 [[file:images/Language_Servers/2021-07-19_20-19-38_screenshot.png]]
 
-For working with ~tramp~ too, after ~Emacs 27.1~, in most cases it *just works*, one simply needs to supply the location of the language server executable and we're off to the races. In-fact, even adding the full path to the binary to ~PATH~ is good enough for ~eglot~.
+For working with ~tramp~ too, after ~Emacs 27.1~, in most cases it *just works*, one simply needs to supply the location of the language server executable and we're off to the races.
+
+Which ~PATH~ though? In the buffer visiting the file I can evaluate the following.
+
+#+begin_src emacs-lisp
+(list (file-remote-p default-directory)
+      (executable-find "clangd" t))
+#+end_src
+
+For a file opened over ~TRAMP~ the first entry is the remote prefix. The ~t~ in [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Locating-Files.html][~executable-find~]] has Emacs look for ~clangd~ on that machine. For a local file the first entry is ~nil~ and the lookup is local.
+
 *** Caveats
 - No ~projectile~ support planned (though there [[https://github.com/joaotavora/eglot/issues/129][are workarounds]])
   + Uses ~project.el~ to pick root directories (i.e. ~.git~)
@@ -14047,40 +14061,39 @@ For getting the language server providers themselves, we will mostly leverage di
 | Bash       | ~bash-language-server~    | ~npm~              | NVM          |
 | R          | ~languageserver~          | ~install.packages~ | N/A          |
 | TeX        | ~digestif~                | Manual (wrapper)   | None         |
-| Nix        | ~rnix-lsp~                | Nix                | N/A          |
-| Fortran    | ~fortran-language-server~ | ~pip~              | Micromamba   |
+| Nix        | ~rnix-lsp~ (now ~nil~)    | Nix                | N/A          |
+| Fortran    | ~fortls~                  | ~pip~              | Micromamba   |
 
 So we need to setup the following, assuming an existing ~conda~ helper (~micromamba~ as described here) setup.
 #+begin_src bash
-# Get Micromamba
-mkdir -p "$HOME/.local/bin"
+# Bash, GNU tar, x86-64 Linux
 export PATH="$HOME/.local/bin:$PATH"
-# Updated from the retired micromamba.snakepit.net endpoint
-wget -qO- https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xvj bin/micromamba
-mv bin/micromamba "$HOME/.local/bin"
-rm -rf bin
-# micromamba 1.4+/2.x uses -r (--root-prefix) in place of -p
-micromamba shell init -s bash -r "$HOME/.micromamba"
-. ~/.bashrc
+export MAMBA_ROOT_PREFIX="$HOME/.micromamba"
+mkdir -p "$HOME/.local/bin"
+if ! command -v micromamba >/dev/null; then
+    curl -fsSL https://micro.mamba.pm/api/micromamba/linux-64/latest |
+        tar -xjf - --keep-old-files --strip-components=1 \
+            -C "$HOME/.local/bin" bin/micromamba
+fi
+eval "$(micromamba shell hook -s bash)"
 #+end_src
 Now we can use it.
 #+begin_src bash
-micromamba create -n lsp
-micromamba activate lsp
 # Originally pinned to python==3.9 in 2021
-micromamba install python pip -c conda-forge
+micromamba create -n lsp -c conda-forge python pip
+micromamba activate lsp
 #+end_src
-Note that for this to work out well, we need to activate this environment by default, with something like ~micromamba activate lsp~ added to your ~.bashrc~. In fact, it is best to also add the full path, since ~eglot~ doesn't seem to pick it up after ~micromamba activate~.
-#+attr_html: :title ~/.bashrc
-#+begin_src bash
-export PATH="$HOME/.micromamba/envs/lsp/bin:$PATH"
+Activating ~lsp~ in a terminal does very little for a ~TRAMP~ connection which is already open. The paths I add to [[https://www.gnu.org/software/emacs/manual/html_node/tramp/Remote-programs.html][~tramp-remote-path~]] are relative to my home directory on the remote machine.
+#+begin_src emacs-lisp
+(with-eval-after-load 'tramp
+  (add-to-list 'tramp-remote-path "~/.micromamba/envs/lsp/bin" t)
+  (add-to-list 'tramp-remote-path "~/.local/lsp/bin" t))
 #+end_src
-Also, we need to setup ~nvm~.
+For an existing connection, save the buffers and run ~M-x tramp-cleanup-this-connection~ before visiting the file again.
+Also, we need to setup [[https://github.com/nvm-sh/nvm][~nvm~]]. Once installed, we can pick the LTS release.
 #+begin_src bash
-wget -qO- https://raw.githubusercontent.com/nvm-sh/nvm/v0.38.0/install.sh | bash
-. "$HOME/.bashrc"
-nvm install node
-nvm use node
+nvm install --lts
+nvm use --lts
 #+end_src
 *** C++
 For ~clangd~ (details [[https://clangd.llvm.org/installation.html][here]]) and ~tramp~ this amounted to:
@@ -14092,24 +14105,22 @@ unzip clangd-linux-12.0.0.zip
 mv clangd-linux-12.0.0/* .
 #+end_src
 
-In combination with the standard ~doom-emacs~ [[https://github.com/doomemacs/modules/tree/main/modules/lang/cc][cc module]], this is a very good workflow, with the only issue being the ability to set the project root and files to be considered. There is a ~doom-emacs~ version of appending and setting the language server used, which will be used here:
+In combination with the standard ~doom-emacs~ [[https://github.com/doomemacs/modules/tree/main/modules/lang/cc][cc module]], this is a very good workflow, with the only issue being the ability to set the project root and files to be considered.
+For ~eglot~ we can set the command line for ~clangd~ directly.
 #+begin_src emacs-lisp
-(after! eglot
-  (set-eglot-client! 'cc-mode '("clangd" "-j=3" "--clang-tidy")))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '((c-mode c++-mode c-ts-mode c++-ts-mode)
+                 . ("clangd" "-j=3" "--clang-tidy"))))
 #+end_src
 
 Note that the best way to make a language server behave is to have a compilation database, which can be generated (for a ~CMake~ project) as follows:
 #+begin_src bash
-# From src
-mkdir build
-cd build
-# cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 .. -G 'Unix Makefiles' # default on *nix
-cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=1 .. -G 'Ninja' # way faster
-ninja # or make
-cp compile_commands.json ..
+cmake -S . -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+test -s build/compile_commands.json
 #+end_src
 
-This will ensure the best experience, since the ~compile_commands.json~ (described [[https://clang.llvm.org/docs/JSONCompilationDatabase.html][here]]) file contains paths to all the files used, including system and write-only files [fn:whocares]. The setup here works well enough with the ~ccls~ language server as well, which in turn is a more maintained fork of ~cquery~.
+The [[https://clang.llvm.org/docs/JSONCompilationDatabase.html][~compile_commands.json~]] file contains the compiler invocation for each translation unit [fn:whocares]. If ~clangd~ still complains about an ~#include~, I'd check the ~-I~ flags for that particular file in ~build/compile_commands.json~. The setup here works well enough with the ~ccls~ language server as well.
 *** Python
 Palantir's ~python-language-server~ is EOL, and was [[https://github.com/joaotavora/eglot/pull/688][weird to begin with]], but the Spyder team has taken up the gauntlet and maintains the ~python-lsp-server~ ([[https://github.com/python-lsp/python-lsp-server][repo]]).
 #+attr_shortcode: :group pkg :label Install python-lsp-server
@@ -14117,16 +14128,14 @@ Palantir's ~python-language-server~ is EOL, and was [[https://github.com/joaotav
 #+attr_shortcode: :label micromamba :key micromamba
 #+begin_tab
 #+begin_src bash
-micromamba activate lsp # should be done in the ~/.bashrc
-micromamba install python-lsp-server -c conda-forge
+micromamba install -n lsp -c conda-forge python-lsp-server
 #+end_src
 #+end_tab
 #+attr_shortcode: :label pip :key pip
 #+begin_tab
 #+begin_src bash
-micromamba activate lsp # should be done in the ~/.bashrc
-# if you want all optional plugin extras:
-pip install 'python-lsp-server[all]'
+micromamba activate lsp
+python -m pip install 'python-lsp-server[all]'
 #+end_src
 #+end_tab
 #+end_code-tabs
@@ -14135,7 +14144,7 @@ For working with this in an optimal manner the ~eglot~ [[https://github.com/joao
 #+begin_src emacs-lisp
 ((python-mode
   . ((eglot-workspace-configuration
-      . ((:pylsp . (:plugins (:jedi_completion (:include_params t)))))))))
+      . (:pylsp (:plugins (:jedi_completion (:include_params t))))))))
 #+end_src
 It so happens that this method is flexible enough to allow multi-configuration of servers as well. Additionally, we have options for working with the setup:
 #+attr_shortcode: :group emacs :label Servers for eglot
@@ -14144,25 +14153,27 @@ It so happens that this method is flexible enough to allow multi-configuration o
 #+begin_tab
 #+begin_src emacs-lisp
 (after! eglot
-  (set-eglot-client! 'python-mode '("pylsp"))
-  (set-eglot-client! 'cc-mode '("clangd" "-j=3" "--clang-tidy")))
+  (add-to-list 'eglot-server-programs
+               '((python-mode python-ts-mode) . ("pylsp"))))
 #+end_src
 #+end_tab
 #+attr_shortcode: :label Vanilla Emacs :key vanilla
 #+begin_tab
 #+begin_src emacs-lisp
-(add-to-list 'eglot-server-programs
-             '(python-mode "pylsp"))
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               '((python-mode python-ts-mode) . ("pylsp"))))
 #+end_src
 #+end_tab
 #+end_code-tabs
 *** Bash
 This is fairly straightforward, and implemented in ~js~ [[https://github.com/bash-lsp/bash-language-server][here]].
 #+begin_src bash
-nvm use node
-npm i -g bash-language-server
+nvm use --lts
+npm install -g bash-language-server
+command -v bash-language-server
 #+end_src
-Along with:
+The directory containing ~bash-language-server~ depends on the version of Node we picked. For a remote buffer it needs to be on ~tramp-remote-path~ as well. The corresponding line in Doom's ~:lang~ section is
 #+attr_html: :title init.el
 #+begin_src emacs-lisp
 (sh +lsp) ;; in the init.el file
@@ -14171,11 +14182,10 @@ Along with:
 The installation of ~fortls~ (originally [[https://github.com/hansec/fortran-language-server][hansec/fortran-language-server]], now maintained as [[https://github.com/fortran-lang/fortls][fortran-lang/fortls]]) is simple enough.
 #+begin_src bash
 micromamba activate lsp
-# Use the maintained fork on current setups:
-pip install fortls
-# (2021 original: pip install fortran-language-server)
+python -m pip install fortls
+fortls --version
 #+end_src
-Unfortunately, ~doom-emacs~ does not actually support the ~fortran~ language server out of the box, so some additional ~emacs-lisp~ needs to go into the configuration.
+For free-form Fortran I use the ~f90-mode~ hook.
 #+begin_src emacs-lisp
 (add-hook 'f90-mode-hook 'eglot-ensure)
 #+end_src
@@ -14186,40 +14196,32 @@ This works quite well for larger projects.
 [[file:images/Fortran/2021-07-20_01-23-39_screenshot.png]]
 
 *** Nix
-~rnix-lsp~ ([[https://github.com/nix-community/rnix-lsp][repo]], since superseded by ~nil~ / ~nixd~ and ~nixfmt~) had no non-~nix~ installation and a slightly uncertain future, but in 2021 it was still fantastic and shouldn't be left out[fn:tragedy].
+~rnix-lsp~ ([[https://github.com/nix-community/rnix-lsp][repo]], since superseded by [[https://github.com/oxalica/nil][~nil~]] and [[https://github.com/nix-community/nixd][~nixd~]]) had no non-~nix~ installation and a slightly uncertain future, but in 2021 it was still fantastic and shouldn't be left out[fn:tragedy].
+With ~nil~ installed, the equivalent check is
 #+begin_src bash
-nix-env -i -f https://github.com/nix-community/rnix-lsp/archive/master.tar.gz
-nix-env -i nixpkgs-fmt
+command -v nil
 #+end_src
-As this is another unsupported server in ~doom-emacs~, the setup needs some tweaking.
+For ~nix-mode~ we can tell ~eglot~ to use ~nil~.
 #+begin_src emacs-lisp
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs '(nix-mode . ("nil"))))
 (add-hook 'nix-mode-hook 'eglot-ensure)
 #+end_src
 *** TeX
 The last of the language servers, ~digestif~ ([[https://github.com/astoff/digestif][repo]]) is implemented in ~lua~, and probably shouldn't be on a remote machine[fn:whynotremote], but nevertheless.
+With a copy of the [[https://github.com/astoff/digestif#installation][wrapper]] in ~$HOME/.local/bin~ we can check which one is on ~PATH~.
 #+begin_src bash
-mkdir -p ~/.local/lsp/bin
-cd ~/.local/lsp/bin
-wget https://raw.githubusercontent.com/astoff/digestif/master/scripts/digestif
-chmod +x digestif
-./digestif
+chmod +x "$HOME/.local/bin/digestif"
+command -v digestif
 #+end_src
-This sets up ~$HOME/.digestif/bin~ which is yet another path to be managed. Note that this assumes a standard ~TexLive~ installation with ~luatex~.
+The wrapper fetches the package under ~$HOME/.digestif~. The directory to add to ~exec-path~ is the one with the wrapper. Note that this assumes a standard ~TexLive~ installation with ~luatex~.
 ** Local Usage
 For local use, assuming similar installation instructions, it is easier to manipulate ~exec-path~.
 #+begin_src emacs-lisp
-(after! eglot
-  (add-hook 'nix-mode-hook 'eglot-ensure)
-  (add-hook 'f90-mode-hook 'eglot-ensure)
-  (set-eglot-client! 'cc-mode '("clangd" "-j=3" "--clang-tidy"))
-  (set-eglot-client! 'python-mode '("pylsp"))
-  (when (string= (system-name) "blah")
-    (setq exec-path
-          (append exec-path
-                  (list (expand-file-name "~/.micromamba/envs/lsp/bin") ;; python, fortran
-                        (expand-file-name "~/.local/lsp/bin")           ;; clangd
-                        (expand-file-name "~/.digestif/bin")            ;; tex
-                        (expand-file-name "~/.nvm/versions/node/v16.1.0/bin"))))))
+(when (string= (system-name) "blah")
+  (dolist (dir '("~/.micromamba/envs/lsp/bin" "~/.local/lsp/bin" "~/.local/bin"))
+    (add-to-list 'exec-path (expand-file-name dir) t)))
+(executable-find "fortls")
 #+end_src
 
 Where you will need to replace ~"blah"~ with the output of ~(system-name)~.
