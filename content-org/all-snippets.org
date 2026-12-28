@@ -443,24 +443,19 @@ CLOSED: [2025-07-26 Sat 19:58]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: catch2-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Catch2 test program needs one main. Here is how I pick the right Catch2 v3 dependency in Meson with pkg-config or CMake.
+:EXPORT_DESCRIPTION: Linking Catch2 with and without its own main, via pkg-config and CMake.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-The part I keep having to look up is which of the two Catch2 libraries
-supplies ~main~. For Catch2 v3 I include
-~<catch2/catch_test_macros.hpp>~ in my test files. If I have written
-my own ~main~, I use the following with ~pkg-config~. Here ~_deps~
-holds the dependencies of the code under test.
+With Catch2 v3, pkg-config ships lowercase ~catch2~ (custom ~main~) and ~catch2-with-main~ (bundled ~main~), using ~<catch2/catch_test_macros.hpp>~:
 #+begin_src meson
 test_deps = _deps + [dependency('catch2', method: 'pkg-config', version: '>=3')]
 #+end_src
-More often I want Catch2 to supply ~main~, in which case I use this instead.
+To link the bundled ~main~ via pkg-config:
 #+begin_src meson
 test_deps = _deps + [dependency('catch2-with-main', method: 'pkg-config', version: '>=3')]
 #+end_src
-On a machine with only the [[https://catch2-temp.readthedocs.io/en/latest/cmake-integration.html][CMake configuration]], the equivalent of
-the second example is
+When pkg-config files are absent (or on systems that only ship CMake configs), use the CMake method instead:
 #+begin_src meson
 test_deps = _deps + [dependency(
   'Catch2',
@@ -469,10 +464,8 @@ test_deps = _deps + [dependency(
   modules: ['Catch2::Catch2WithMain'],
 )]
 #+end_src
-For a custom ~main~ the CMake target is ~Catch2::Catch2~. Pick one
-of these definitions of ~test_deps~ and pass it to ~executable~ via
-~dependencies~. I use the same list for each test binary in the
-[[https://rgoswami.me/snippets/auto-disc-meson-tests/][test discovery example]].
+For a custom ~main~ the CMake target is ~Catch2::Catch2~.
+The rest of the tests can be set up via auto-discovery [[https://rgoswami.me/snippets/auto-disc-meson-tests/][as discussed before]].
 ** DONE Zotero Connector and Blog Posts :zotero:references:
 CLOSED: [2023-08-23 Wed 00:17]
 :PROPERTIES:
@@ -1375,7 +1368,7 @@ CLOSED: [2025-07-26 Sat 19:47]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: git-unmerged-cycle
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: During a rebase I open the first unmerged file in Emacs, stage it and repeat. Here are the Bash and Nushell versions, including filenames with a newline.
+:EXPORT_DESCRIPTION: During a rebase I often only want the first of the unmerged files.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
@@ -1409,9 +1402,8 @@ fi
 same thing again to get the next one. With no conflicts there is nothing
 to open.
 
-Git can quote a filename containing a tab or a newline. With ~-z~ we
-get the name as it stands, followed by a NUL. A newline is then part of
-the name.
+The slightly long winded business with ~-z~ is for filenames containing
+a tab [fn:: Or, for that matter, a newline.].
 ** DONE Search and merge with ~git~ filtered repositories :git:cmdline:
 CLOSED: [2025-09-04 Thu 02:10]
 :PROPERTIES:
@@ -1527,36 +1519,25 @@ CLOSED: [2025-07-26 Sat 19:43]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: cold-storage-compression
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: For a local copy of a simulation archive I use tar and lrzip. Here is how I check the compressed file and list its contents before unpacking it.
+:EXPORT_DESCRIPTION: Local copies of the data accompanying my publications, compressed with lrzip.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I like to keep a local copy of the data I deposit with a paper.
-With a directory of related calculations there are often long
-stretches of text in common, several files apart. This is the sort of
-thing [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][lrzip]] is meant for. I give it one tarball to work on.
-
+Recently some of my older publications were accepted and naturally were archived
+on the Materials Archive. That being said, local copies are also nice to have.
+The best compression I know of is via [[https://manpages.debian.org/testing/lrzip/lrzip.1.en.html][Lzma RZIP]] (~-L 9~ sets the compression level).
 #+begin_src bash
 lrzdir=gprd_sella_bench
 tar -cf "${lrzdir}.tar" "$lrzdir" &&
     lrzip -L 9 "${lrzdir}.tar" &&
     lrzip -t "${lrzdir}.tar.lrz"
 #+end_src
-
-The last command tests the compressed file. To see what I put in
-it, I can also ask ~tar~ for a listing without writing out the
-intermediate tarball.
-
+The last command tests the compressed file. To unpack it in an empty directory,
 #+begin_src bash
-lrunzip -o - gprd_sella_bench.tar.lrz | tar -tf -
+lrunzip -o - gprd_sella_bench.tar.lrz | tar xvf -
 #+end_src
 
-To unpack my copy I run the same pipeline with ~tar -xf -~ in an
-empty directory. I keep the original until I've compared the files.
-
-A small correction to the flags I used here. ~-L 9~ sets the
-compression level. ~-U~ lets the compression window grow beyond the
-available RAM. I've left the latter out.
+Though I do hear good things about ~7z~ [[https://softwarerecs.stackexchange.com/questions/49019/which-compression-utility-should-i-use-for-an-extremely-large-plain-text-file][too]].
 ** TODO Local TeX Configurations :@personal:workflow:tools:tex:
 Although ~tectonic~ has gotten better at compiling arbitrary ~TeX~ snippets, for
 my local Linux machines I still prefer to keep the possibility of getting full
@@ -1733,17 +1714,11 @@ CLOSED: [2025-08-06 Wed 16:30]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: caching-accel-meson
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I keep the choice of linker and compiler cache in separate Meson native files. This lets me try mold with or without ccache in a mixed C, C++ and Fortran build.
+:EXPORT_DESCRIPTION: Using mold and ccache with Meson native files.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-After changing one C++ file in a Python extension, I have to recompile
-that file and relink the extension. A compiler cache can help with the
-former if I've built the same file before. I still have to wait for the
-linker.
-
-For the linker I have the following in ~nativeFiles/mold.ini~. With GCC,
-Meson supplies ~-fuse-ld=mold~ from the entries under ~[binaries]~.
+~mold~ is an easy win, with the following native file (~c_ld = 'mold'~ already makes Meson pass ~-fuse-ld=mold~, so only extra linker flags need to go in ~*_link_args~):
 #+begin_src conf
 [binaries]
 c_ld = 'mold'
@@ -1756,28 +1731,23 @@ on account of [[https://github.com/rui314/mold/issues/1017][this problem with GS
 libraries the executable keeps. I'd leave it out unless the problem
 actually turns up.
 
-For a single build I can tell Meson exactly which commands to use.
-I put ~ccache~ in front of the two C family compilers and leave
-~gfortran~ alone.
+~ccache~ can be used to cache and rebuild C/C++ quicker as well (Meson auto-detects ~ccache~ when installed, and ~ccache~ does not cache Fortran ~gfortran~ compilations, so keep ~FC~ unwrapped):
 #+begin_src bash
 CC="ccache gcc" CXX="ccache g++" FC="gfortran" meson setup b2dir --native-file nativeFiles/mold.ini
 #+end_src
-For repeated use this becomes ~nativeFiles/ccache_gnu.ini~.
+Or in another native file:
 #+begin_src conf
 [binaries]
 c = ['ccache', 'gcc']
 cpp = ['ccache', 'g++']
 fortran = 'gfortran'
 #+end_src
-I can then pass both files to ~meson setup~ in a fresh directory.
+This can be called in a cascade:
 #+begin_src bash
 meson setup b3dir --native-file nativeFiles/mold.ini --native-file nativeFiles/ccache_gnu.ini
 #+end_src
-
-~meson compile -C b3dir -v~ shows the actual commands. Look for
-~ccache~ on the compilation lines and ~-fuse-ld=mold~ on the link
-line. ~ccache -s~ tells us whether any of those compilations were
-cache hits.
+Further improvements come from ~ccache~ with ~distcc~, or [[https://github.com/icecc/icecream][icecream]] or for a
+single binary extension, [[https://github.com/mozilla/sccache][sccache]].
 ** DONE ~act~ locally for ~sccache~ :cmdline:build:ci:github:
 CLOSED: [2026-01-31 Sat 08:08]
 :PROPERTIES:
@@ -1901,26 +1871,23 @@ Apple describes the [[https://support.apple.com/en-gb/guide/mac-help/mchlc5fb7f9
 
 I've taken out the machine-wide authorisation change I had here.
 I hadn't established that my example needed it.
-** DONE Links between ~ox-hugo~ posts in the same Org file :orgmode:hugo:emacs:
+** DONE Refactoring an ~ox-hugo~ site for newer ~orgmode~ :orgmode:hugo:emacs:
 CLOSED: [2025-08-29 Fri 00:01]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: refactoring-ox-hugo-orgmode
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: What broke when I exported two posts from the same Org file, the relref macro I used, and why I went back to ordinary Org links.
+:EXPORT_DESCRIPTION: I ended up starting with a manual conversion, which was very tedious. A note on links between subtrees and undoing the conversion.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Most of the posts here are subtrees of the same Org file.
-With Org 9.7 I could follow a link from one heading to another in
-Emacs and still get a broken link between the two exported posts
-[fn:: See [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][the discussion on the exporter]].].
-I have since gone back to ordinary Org links.
-Here is what I did in the interim.
+On newer versions of ~orgmode~ (i.e. anything ~9.7~ or newer) something upstream
+breaks the manner in which ~ox-hugo~ handles links for sub-tree exports[fn::
+xref [[https://github.com/kaushalmodi/ox-hugo/pull/755#issuecomment-2700856101][this comment]]]. The most robust workaround is to stop using native Org links
+and switch to a manual Hugo short-code via an Org macro.
 
 The process has two parts. First, we need the ~relref~ macro in the Org file with ~#+macro: relref @@hugo:[$1]({< relref "$2" >})@@~ [fn:: Wrap the single braces in a second pair of braces so Hugo sees the standard double-brace shortcode syntax (shown with single braces here so Hugo does not expand it inside this snippet)].
 
-For each link I needed the slug of the post and, on occasion,
-the anchor of a heading within it.
+Then every internal link needs to be refactored using the target file slug, optionally appending the anchor if required.
 #+begin_quote
 Before:
 #+begin_example
@@ -1933,48 +1900,50 @@ As I mentioned in my {{{relref(last post,scp-onboarding)}}}, I'm leading a secti
 #+end_example
 #+end_quote
 
-Typing the slugs out by hand got old fairly quickly.
-I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] for most of the conversion.
-Titles with inline code still needed a look.
+I ended up starting with a manual conversion, which was very tedious, but does
+result in a more stable site with links that are properly managed by Hugo's
+content engine, insulating the site from future Org mode changes.
+
+Eventually I used [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_links.py][a script]] to generate most of the ~relref~ changes, with the
+exception of titles with code snippets:
 #+begin_src bash
 pixi s
 python ./scripts/convert_links.py content-org/all-posts.org all-posts-converted.org
 #+end_src
 
 *** Update [2026-07-10]
-The [[https://github.com/HaoZeke/haozeke.github.io/blob/src/setup/vendor/ox-hugo.el][exporter I use here]] separates the file name from the search
-option and puts the ~file:~ prefix back when it reconstructs the link.
-That distinction matters when both headings belong to the same file.
-I ran [[https://github.com/HaoZeke/haozeke.github.io/blob/src/scripts/convert_relref_to_org_links.py][the conversion in reverse]] on ~all-posts.org~.
-I can once again follow the first of the two examples above in Emacs.
+The ~ox-hugo~ same-file cross-post failure under Org 9.7+ is fixed in the
+exporter (path/search-option split + restoring ~file:~ after interpret). This
+site loads that fix from ~setup/vendor/ox-hugo.el~. Internal post links in
+~content-org/all-posts.org~ were converted back to normal Org links
+(~[[Post title][description]]~); reverse of the ~relref~ macro conversion above
+via ~scripts/convert_relref_to_org_links.py~. The historical workaround text in
+this snippet is unchanged.
 
-** DONE One R formatter for Doom Emacs with ~pixi~ :tools:R:pixi:
+** DONE ~pixi~ global environments consistent formatting :tools:R:pixi:
 CLOSED: [2025-09-25 Thu 15:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: pixi-global-consistent
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I keep one copy of styler for Doom Emacs. A Pixi environment exposes R as pixiR, leaving each project's R installation alone.
+:EXPORT_DESCRIPTION: Formatting R code managed in per-project environments can be annoying, since I do not keep R installed system-wide.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I don't keep a system-wide installation of R.
-I do, however, like to have ~apheleia~ format an R buffer even when
-the project doesn't use ~styler~.
-I give the formatter its own R.
+Formatting ~R~ code managed in per-project environments can be annoying [fn:: since I do not keep ~R~ installed system-wide].
+Defining a dedicated global environment with ~pixi~ isolates the formatter cleanly:
 #+begin_src bash :eval never
 pixi global install --environment r_env r-styler --expose pixiR=R
 #+end_src
-The part I tend to forget is ~--expose pixiR=R~.
-The name on my ~PATH~ is ~pixiR~ and the executable in ~r_env~ is ~R~.
-This is what I have in Doom Emacs.
+Use ~pixi global install~ to create ~r_env~ (~pixi global add --environment r_env <pkg>~ adds further packages once the environment exists).
+The declaration lands in ~~/.pixi/manifests/pixi-global.toml~ so another machine can reproduce it with ~pixi global sync~.
+This globally managed renamed ~R~ executable can then be used for ~apheleia~ in ~doom~ or in scripts:
 #+begin_src emacs-lisp :eval never
 (set-formatter!
   'rstyler
   '("pixiR" "-s" "--no-save" "--no-restore" "-e" "styler::style_text(readLines(file('stdin')))")
   :modes '(ess-r-mode))
 #+end_src
-On another machine I can take the same ~pixi-global.toml~ along with
-my dotfiles and run ~pixi global sync~.
+Which works well, isolating the formatting logic from transient per-project states and fragile global state.
 ** DONE Co-authoring Github commits with ~pixi~ :git:pixi:workflow:
 CLOSED: [2026-02-05 Thu 11:02]
 :PROPERTIES:
@@ -2023,19 +1992,16 @@ make for a rather unhelpful co-author.
 
 Check the [[https://docs.github.com/en/account-and-profile/reference/email-addresses-reference][address]] with the co-author. Some of the older accounts have
 ~USERNAME@users.noreply.github.com~ without the numeric prefix.
-** DONE A notification when the PDF compiles :tex:orgmode:cmdline:
+** DONE Notify on ~pdf~ compilation :tex:orgmode:cmdline:
 CLOSED: [2025-10-04 Sat 01:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: notify-pdf-compilation
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I let watchexec watch the TeX and BibTeX files and have Tectonic tell me when to look at the PDF or the compiler log.
+:EXPORT_DESCRIPTION: Watching a pdf render from org-mode generated tex files is an exercise in futility. A simple watchexec command with a notifier is much nicer.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I edit the Org file.
-Once I've exported it, the files I want ~watchexec~ to watch are
-the ~.tex~ and ~.bib~ files.
-Watching the PDF itself would be a little optimistic on a failed build.
+Watching a ~pdf~ render from ~org-mode~ generated ~tex~ files is an exercise in futility. A simple ~watchexec~ command with a notifier is much nicer.
 #+begin_src bash
 watchexec \
   --exts tex,bib \
@@ -2049,20 +2015,18 @@ watchexec \
       notify-send \
         -u normal \
         -i document-save \
-        "TeX compiled" \
+        "✅  TeX compiled" \
         "$pdf ready"
     else
       notify-send \
         -u critical \
         -i document-save-as \
-        "TeX compilation failed" \
+        "❌  TeX compilation failed" \
         "Check terminal for error messages"
     fi
   '
 #+end_src
-The PDF from a successful run can still be open in the viewer after
-the next run fails.
-Hence the second notification.
+Could become a more full-fledged script later.
 ** DONE Lightweight C++ config with ~compile_flags.txt~ :cpp:config:
 CLOSED: [2026-01-22 Thu 19:35]
 :PROPERTIES:
@@ -2174,13 +2138,12 @@ CLOSED: [2025-11-22 Sat 19:46]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: trivial-llms-old-hardware
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: The editor runs on my laptop and the calculation on an older machine. I forward one port over SSH to keep the server on loopback.
+:EXPORT_DESCRIPTION: R1 represents the remote machine. L1 denotes the local machine. Tailscale connects the two.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-Apropos nothing, the GPU I want to use is in another machine.
-I'll call that machine R1 and my laptop L1.
-The two are on the same Tailscale network.
+Apropos nothing. R1 represents the remote machine. L1 denotes the local machine.
+Tailscale connects the two.
 
 On R1 I have the server listen on ~127.0.0.1:11434~.
 #+attr_shortcode: :group gpu :label Install Ollama on R1
@@ -2209,8 +2172,8 @@ ollama run MODEL_NAME
 gpustat -i 1
 #+end_src
 
-On L1, ~$R1_HOST~ is the name I use to log in to R1.
-I leave the first command running in its own terminal.
+~$R1_HOST~ is the name of R1 on the network.
+On the local machine (L1), open the SSH tunnel first, verify the forwarded API, and point your client at it:
 #+begin_src bash
 # L1: forward local 11434 -> R1 loopback 11434
 ssh -N -L 11434:127.0.0.1:11434 "$R1_HOST"
@@ -2220,6 +2183,8 @@ export OLLAMA_API_BASE=http://localhost:11434
 pixi global install --environment llmlocal aider-chat
 aider --model ollama_chat/MODEL_NAME blah.py
 #+end_src
+
+Tunneling the API port over SSH via Tailscale keeps the connection private without exposing the service on LAN or public interfaces.
 
 The two instances of ~11434~ either side of ~127.0.0.1~ in the
 ~ssh~ command needn't be the same.
