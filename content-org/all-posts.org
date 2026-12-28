@@ -27167,7 +27167,7 @@ change as often as I please.
 CLOSED: [2026-12-25 Fri 18:11]
 :PROPERTIES:
 :EXPORT_FILE_NAME: f2py-defined-io-coarray-classstar
-:EXPORT_DESCRIPTION: I get f2py to print a Fortran type, ask for data from a nonexistent image and find out why 2.5 misses a SELECT TYPE branch for real.
+:EXPORT_DESCRIPTION: Printing a Fortran derived type from Python. We also have a look at coarray components and what we can pass to CLASS(*) via f2py.
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
@@ -27175,22 +27175,22 @@ CLOSED: [2026-12-25 Fri 18:11]
 :END:
 
 #+begin_quote
-I have managed to get data off the second image of a Fortran program
-running on one image.
+A few more examples of interfacing Fortran derived types with Python.
 #+end_quote
 
 ** Background
 
-There is a perfectly reasonable explanation for the above, though it took
-writing a second program to check that I could actually get hold of the
-data on another image.
+In the [[https://rgoswami.me/posts/fortran-oop-python/][post on object oriented Fortran]] I had written a ~__repr__~ for
+our Cartesian point in C. For all of three coordinates I ended
+up formatting each number separately and passing the three strings
+to ~PyUnicode_FromFormat~.
 
-I had rather less ambitious plans to begin with.
-Having gone to all the trouble of
-[[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][passing a derived type back and forth]]
-between Python and Fortran, I would like to be able to print the thing.
-In particular, if I have already written a routine to do this in Fortran,
-I would be quite put out at having to write it again in C.
+Now, suppose I had already specified in Fortran how an object of
+this type was to be printed. If I change ~F6.2~ to ~F8.3~
+in the Fortran source, why should I also have to modify the C code?
+
+I would like ~print(p)~ to use the Fortran routine. We will use the
+same [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][~f2py~]] as in the last post.
 
 I use ~gfortran~ 16.2.1, Python 3.13 and ~meson~ 1.13.1.
 The ~f2py~ in the examples comes from
@@ -27488,14 +27488,13 @@ ValueError: read(formatted) of formatted_point failed with iostat=5010
 
 Bare ~p~ still shows the generated ~repr~ with the component names, while
 ~str(p)~ calls ~write_point~.
-I find it mildly amusing that I cannot read back the point I have
-just printed.
-~read_point~ wants three numbers and the first thing it encounters
-is a ~p~.
-Fortran lets me write the two routines independently, so I have only
-myself to blame.
-The last call, ~long_record(n=100000)~, exercises the business of measuring
-the record on the scratch file.
+Why does ~from_string("4 5 6")~ work and ~from_string(str(p))~ fail?
+I have been fairly particular about the format in ~write_point~ and
+used list-directed input in ~read_point~. In looking for the first of
+three real numbers we come across the ~p~ in ~point(~.
+
+The last call, ~long_record(n=100000)~, writes a record of 100,000
+characters to the scratch file.
 
 ** Coarray components
 
@@ -27613,13 +27612,14 @@ array([1., 1., 1.], dtype=float32)
 
 *** What does one image exercise?
 
-The last line is the one I object to.
-Where did ~remote(2, 3)~ get the data from?
-I can put 99 in place of 2, or even 0, and still get the same answer,
-with ~-fcheck=all~ to boot.
-I am required to supply a valid image index (F2018 9.6 paragraph 4).
-With ~-fcoarray=single~ I can check the interface from Python, but have
-learnt very little about fetching data from another image.
+Considering that ~num_images()~ is one, the result of ~remote(2, 3)~
+is a little disconcerting. I get exactly the same result with 99, or
+for that matter 0, even with ~-fcheck=all~. All three calls have an
+invalid image index (F2018 9.6 paragraph 4).
+
+I can check the Python interface with ~-fcoarray=single~. To check the
+transfer I need at least two images, and preferably different data on
+each.
 
 GCC 16 ships a
 [[https://gcc.gnu.org/onlinedocs/gcc-16.2.0/gfortran/Shared-memory-Coarrays.html][shared-memory coarray library]]
@@ -27699,12 +27699,11 @@ where ~container~ has three components: ~stored_tag~, ~stored_int~, and
 
 *** Which types can I pass from Python?
 
-There is an apparent snag here with the ~SELECT CASE~ from the
-[[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][last post]].
-What on earth do I put in the list of cases for ~CLASS(*)~?
+In the [[https://rgoswami.me/posts/f2py-polymorphic-proc-ptrs/][last post]] I could enumerate the extensions of the parent type.
+What do we put in the ~SELECT CASE~ for ~CLASS(*)~?
 
-Fortunately I also have to write the other end of this interface.
-I can list exactly the types I know how to pass from Python.[fn:onemodule]
+For ~f2py~ the list is actually quite short. We need an entry for
+each type we know how to pass from Python.[fn:onemodule]
 I have ~logical~, ~integer~, ~real~ and ~complex~ in the kinds shared
 by C and NumPy, and the derived types I wrap in the module.
 The scalar types take negative tags from ~-1~ to ~-10~, and the derived types
@@ -27799,12 +27798,15 @@ routine or, as in the last successful call, pass ~np.float32(2.5)~.
 | ~remote(2, 3)~ | Two integers and an array. The ~grid_type~ object stays in Fortran |
 | ~store_value(c, 2.5)~ | An address and a tag for a double |
 
-I am still missing types with coarray components, extensions of types
-I cannot wrap, and parameterized derived types with kinds I have not
-enumerated.
-Of these, the first is particularly irritating.
-I can get at every element of ~field%grid~ from Python and I cannot
-have a pointer to ~field~.
+Of the three examples, I find the coarray one the most interesting.
+From Python I can get at every element of ~field%grid~ on the one
+image. How far do we get with the [[https://rgoswami.me/posts/types-fortran-python-opaque/][opaque pointer]] approach for ~field~ itself? I can
+get the address with ~c_loc~ quite happily. It is the declaration of
+the pointer I need for ~c_f_pointer~ that violates C825.
+
+This leaves us with derived types with coarray components, extensions
+of unwrapped types and the combinations of kind parameters we have
+yet to enumerate.
 
 [fn:f18part12] I use the numbering in
 [[https://j3-fortran.org/doc/year/18/18-007r1.pdf][J3/18-007r1]] throughout.

@@ -10,7 +10,7 @@
 CLOSED: [2026-12-27 Sun 00:52]
 :PROPERTIES:
 :EXPORT_FILE_NAME: neb-rmsd-projection
-:EXPORT_DESCRIPTION: Where do we put a saddle point found independently of the band? We can place it on a plot using just two root-mean-square distances.
+:EXPORT_DESCRIPTION: How we calculate progress and orthogonal deviation from the RMSD to each end point, and what we lose in plotting an NEB path in two dimensions.
 :EXPORT_HUGO_LASTMOD: 2026-12-27T00:52:51Z
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib, biblio/refs.bib
@@ -20,8 +20,8 @@ CLOSED: [2026-12-27 Sun 00:52]
 :END:
 
 #+begin_quote
-I have all twenty-seven Cartesian coordinates of a saddle point and am still one
-coordinate short of being able to put it on a plot.
+On putting the results of an independent saddle point calculation
+on an NEB plot.
 #+end_quote
 
 ** Two structures at the barrier
@@ -44,13 +44,14 @@ We usually plot the energy against the distance travelled along the band.
 #+attr_html: :class paired-plot :alt The barrier falls from about 1.52 eV at step zero to 1.03 eV at step 8. The product is about 0.34 eV below the reactant. The dots mark the final images.
 [[file:images/neb-rmsd/band-path-web.webp]]
 
-To get to image 12 on the abscissa of the second plot we add up twelve
-successive displacements.
-Which displacements should I add up to get to the star?
+For image 12, the abscissa in the second figure is obtained by
+adding up twelve successive displacements. Now where does the
+structure from ORCA go? I have all twenty-seven Cartesian coordinates
+and no such sequence of displacements.
 
-To place the two symbols in the inset we needed only the distances of each
-structure from the reactant and the product.
-In particular, we could place the star before running the NEB calculation.
+For the first figure we need only the root-mean-square deviation
+(RMSD) from the reactant and that from the product. In fact we could have put the star on
+this plot before starting the NEB calculation.
 
 In [[https://rgoswami.me/posts/neb-visualizations/][Visual Diagnostics for NEB Paths]]
 we used this construction to follow the optimisation.
@@ -430,20 +431,19 @@ I get the following three distances, all in Angstrom.
 | From the diamond to the star on the plot        | 0.009437 |
 | Between the two superposed molecular structures | 0.013950 |
 
-It is the first of these that I have labelled /orthogonal deviation/.
-The perpendicular is to the straight line joining the end points in the plane of
-the two RMSDs.
-We have made no use of the shape of the band in drawing it.
+The first entry is the /orthogonal deviation/. The line to which we
+have dropped the perpendicular joins the reactant and the product
+in the plane in which we plotted one RMSD against the other.
 
-I can reproduce the second row from the four RMSDs to the end points.
-Only for the third do we fit image 12 and the ORCA structure to one another.
+To get the second entry we have superposed image 12 on the reactant and
+on the product. We have done the same with the structure from
+ORCA. In four fits we have yet to superpose image 12 on the ORCA
+structure. The distance between the two symbols is 0.009437 Angstrom.
+The RMSD from the fifth fit is 0.013950 Angstrom.
 
-Suppose I had kept only the reactant, the product, image 12 and the structure
-from ORCA.
-I could no longer tell you where image 12 went on the abscissa of the energy
-profile.
-I could put both the diamond and the star back in precisely the same places in
-the inset.
+If I kept only these two structures and the end points I could still
+put the diamond and the star in exactly the same places. Where would
+I put image 12 on the energy profile?
 
 #+html: {{< neb-continuation >}}
 
