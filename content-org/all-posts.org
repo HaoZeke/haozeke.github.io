@@ -14583,23 +14583,27 @@ I could go on about these topics all day, thankfully for the most part, I do.
 CLOSED: [2021-10-02 Sat 04:19]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cython-derivedtype-f2py
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: A point, three coordinates and a dictionary. What Fortran changes in place when we call it from Cython and the Python C API.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-Moving simple Fortran derived types to Python and back via C
+If I pass a dictionary to Fortran and move the point by one unit
+along each axis, what happens to the dictionary?
 #+end_quote
 ** Background
-The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had one array and a length. For the most part the
-objects I pass around in Fortran are a little more interesting. Derived
-types, for instance, have been around since Fortran 90 [fn:sowhat]. The point of this exploration is to
-design interfaces to ~Python~, mostly for the long term advancement of ~f2py~,
-and just for the heck of it. Simple in the context of the title means that we consider only derived types whose members have direct ~C~ equivalents as defined in the Fortran 2003 @reidNewFeaturesFortran2003 standard.
+The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had an array and a length. I wanted to
+know how much more work ~f2py~ would have to do for a derived
+type. We've had those since Fortran 90 [fn:sowhat].
+
+I'll start with the easy case. Each component has a C counterpart
+and the whole type is interoperable under the rules introduced in
+Fortran 2003 @reidNewFeaturesFortran2003.
 ** C Structures and Derived Types - I
-Consider, first an example of what shall be a rather simple collection of records, the prototypical darling of most simulations, the point in Euclidean space, $\mathbb{R}^{3}$.
+Take a point in $\mathbb{R}^3$.
 #+begin_src f90
 type, bind(c) :: cartesian
    real(c_double) :: x,y,z
@@ -14615,17 +14619,8 @@ typedef struct {
 } cartesian;
 #+end_src
 
-To try this out, we need to have a procedure which operates on the type, due to a chronic lack of imagination, let us simply take a point and add one to each axis.
-#+begin_src f90
-subroutine unit_move(cartpoint) bind(c)
-  type(cartesian), intent(inout) :: cartpoint
-  print*, "Modifying the derived type now!"
-  cartpoint%x=cartpoint%x+1
-  cartpoint%y=cartpoint%y+1
-  cartpoint%z=cartpoint%z+1
-end subroutine unit_move
-#+end_src
-Now we can wrap these into a nice little module:
+Let's add one to each coordinate. I'll call the subroutine
+~unit_move~. Here is the whole module.
 #+name: cart-source
 #+attr_html: :title vec.f90
 #+begin_src f90
@@ -14650,7 +14645,7 @@ module vec
 end module vec
 #+end_src
 
-Call it with a simple ~main~.
+A small Fortran program will give us something to compare against.
 #+name: cart-fortran
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -14666,7 +14661,7 @@ program main
 end program main
 #+end_src
 
-Finally we need a build system, lets say ~meson~.
+For this first build all we need is a Fortran compiler and Meson.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('fcbase', 'fortran',
@@ -14679,20 +14674,27 @@ executable('fcbase',
            install : true)
 #+end_src
 
-Now we can finally try this out.
+From the directory containing the three files I get the following.
 #+begin_src bash
 meson setup testfc
 meson compile -C testfc
 ./testfc/fcbase
+#+end_src
+
+#+begin_example
   0.20000000298023224       0.50000000000000000       0.30000001192092896
  Modifying the derived type now!
    1.2000000029802322        1.5000000000000000        1.3000000119209290
-#+end_src
-
-This probably surprised no one. So let's get to something more interesting.
+#+end_example
+That rather long tail on ~0.2~ is worth a second look. The
+literal in ~main.f90~ is a default real. On my machine it gets
+rounded to single precision before it goes into the double
+precision component. Try ~0.2_c_double~ instead. Both have to
+approximate a fifth in binary, but the latter gets to use the
+extra digits. A half is exact in either kind.
 
 *** C and Fortran
-We can start with a simple ~C~ header.
+The header gives C both the layout and the prototype.
 #+name: cart-header
 #+attr_html: :title vecfc.h
 #+begin_src C
@@ -14703,37 +14705,33 @@ typedef struct {
   double x,y,z;
 } cartesian;
 
+void unit_move(cartesian *a);
+
 #endif /* VECFC_H */
 #+end_src
-Along with its associated translation unit.
+Here is the caller.
 #+name: cart-c
 #+attr_html: :title vecfc.c
 #+begin_src C
-#include<stdlib.h>
-#include<stdio.h>
-#include<vecfc.h>
+#include <stdio.h>
+#include "vecfc.h"
 
-void unit_move(cartesian *word);
-
-int main(int argc, char* argv[argc+1]) {
-    puts("Initializing the struct");
-    cartesian a={3.0, 2.5, 6.2};
-    printf("%f %f %f",a.x,a.y,a.z);
-    puts("\nFortran function with derived type from C:");
+int main(void) {
+    cartesian a = {3.0, 2.5, 6.2};
+    printf("%f %f %f\n", a.x, a.y, a.z);
     unit_move(&a);
-    puts("\nReturned from Fortran");
-    printf("%f %f %f",a.x,a.y,a.z);
-    return EXIT_SUCCESS;
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    return 0;
 }
 #+end_src
 
-The function declaration is straightforward, but for the fact that since we are
-passing something both in and out of the function, it must be a pointer, and as
-we have no real error propagation or feasible return type, ~void *~ makes sense
-too. The calling semantics are equally transparent, creating an instance of the
-~struct~ and then passing it by reference.
+The ~void~ is the return type. The subroutine has no function
+result. Its argument is a ~cartesian *~. Our ~bind(c)~ procedure
+takes an interoperable scalar without ~value~, so the C argument
+is a pointer (F2018, 18.3.6). The changes turn up in ~a~.
 
-The meson extension is fairly trivial, we only need to add the right file and declare the project language correctly.
+Replace ~meson.build~ with the following. The program now starts
+in ~vecfc.c~.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('cderived', 'c', 'fortran',
@@ -14742,93 +14740,66 @@ project('cderived', 'c', 'fortran',
 
 executable('cderived',
            'vec.f90',
-           # 'vecfc.c',
-           # 'vecfc.h',
-           'main.f90',
+           'vecfc.c',
            install : true)
 #+end_src
-This seems to work.
 #+begin_src bash
-meson setup testfc
-meson compile -C testfc
-./testfc/fcbase
-Initializing the struct
-3.000000 2.500000 6.200000
-Fortran function with derived type from C:
- Modifying the derived type now!
-
-Returned from Fortran
-4.000000 3.500000 7.200000%
+meson setup testc
+meson compile -C testc
+./testc/cderived
 #+end_src
 
+#+begin_example
+3.000000 2.500000 6.200000
+ Modifying the derived type now!
+4.000000 3.500000 7.200000
+#+end_example
+
 *** Cython and Fortran
-So far so good. Let's get to something slightly more interesting. Although in
-the long run ~cython~ isn't really the approach ~numpy~ is going towards at the
-moment, it still makes sense to give it a shot as a first approximation.
+The C driver knew what a ~cartesian~ was. I'd like to write
+~{'x': 3.3, 'y': 5.2, 'z': 2.6}~ in Python. Cython will do the
+conversion for us once we tell it what's in ~vecfc.h~.
 #+name: cart-cython
 #+attr_html: :title veccyf.pyx
 #+begin_src cython
-cdef struct cartesian:
-    double x,y,z
+cdef extern from "vecfc.h":
+    ctypedef struct cartesian:
+        double x, y, z
+    void unit_move(cartesian *a)
 
-cdef extern:
-    void unit_move(cartesian *word)
-
-def unitmv(dpt={'x':0,'y':0,'z':0}):
-    cdef cartesian A=dpt
-    unit_move(&A)
-    return(A)
+def unitmv(dpt=None):
+    if dpt is None:
+        dpt = {'x': 0, 'y': 0, 'z': 0}
+    cdef cartesian a = dpt
+    unit_move(&a)
+    return a
 #+end_src
 
-The most interesting aspect is that, having defined our ~C~ structure and the
-external function, we need something to offer to ~Python~. Since ~cython~
-structures can be mapped from simple ~python~ dictionaries, we take an input of
-one, construct the ~structure~ on the fly in the function and then use our
-Fortran subroutine. Cython converts the resulting structure back to a dictionary. This isn't the most efficient way to
-work with this, but it will do for now.
+There are two conversions in those last three lines. The
+initializer copies the values into a C structure. ~unit_move~
+changes the structure in place and ~return a~ makes a new
+dictionary from its fields.
 
-The ~meson~ update follows from the explanation in the previous post, namely,
-that we need to include our ~Python~ sources.
+Here is the third ~meson.build~. We don't use the NumPy C API
+for this one.
 #+name: cart-meson
 #+attr_html: :title meson.build
 #+begin_src meson
-project('pointeuc', 'c', 'fortran',
-  version : '0.1',
-  default_options : ['warning_level=3'])
+project('pointeuc', 'c', 'fortran', 'cython',
+        version : '0.1', default_options : ['warning_level=3'])
 
-add_languages('cython')
-
-py_mod = import('python')
-py3 = py_mod.find_installation()
+py3 = import('python').find_installation()
 py3_dep = py3.dependency()
-
-incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
-  check : true
-).stdout().strip()
-
-inc_np = include_directories(incdir_numpy)
-
-py3.extension_module('veccyf',
-                     'veccyf.pyx',
-                     'vec.f90',
-                     include_directories: inc_np,
+py3.extension_module('veccyf', 'veccyf.pyx', 'vec.f90',
                      dependencies : py3_dep)
 #+end_src
 
-The ~NumPy~ dependency in this situation is really optional, but makes for a
-more interoperable structure. Now we're ready to try this out in an
-interactive manner.
 #+begin_src bash
 meson setup testcpyth
 meson compile -C testcpyth
-cd testcpyth
-python -c "import veccyf; A=veccyf.unitmv({'x':3.3,'y':5.2,'z':2.6}); print(A)"
- Modifying the derived type now!
-{'x': 4.3, 'y': 6.2, 'z': 3.6}
 #+end_src
 
-Taking this a bit slower, it is still as neat as ever.
+From a Python session in ~testcpyth~,
 #+name: cart-test
 #+begin_src python
 import veccyf
@@ -14836,148 +14807,72 @@ point = {'x': 4.3,
          'y': 2.6,
          'z': 6.4}
 opoint = veccyf.unitmv(point)
+print(point)
 print(opoint)
 #+end_src
-Aside from the output string, this works as expected, and is pretty neat, all
-things considered. This might feed into an ~f2py~ workflow, but then, it adds a
-layer of indirection which seems overly circuitous. The design could have also
-been far improved by using a ~bind(c, name=uniquname)~ as well.
+#+begin_example
+ Modifying the derived type now!
+{'x': 4.3, 'y': 2.6, 'z': 6.4}
+{'x': 5.3, 'y': 3.6, 'z': 7.4}
+#+end_example
 
-Note that a much more rational approach would have been to generate a class in Python.
+This is a slightly odd use of ~intent(inout)~ if all you see is
+the Python call. The original dictionary hasn't moved at all.
+Ignoring the return value loses the result.
 **** Prognosis for F2PY
-The essential information used from the ~fortran~ code for the ~cython~ types (and ~C~ structures) was essentially:
-- The types of each variable for the derived type
-  - ~double~ for every one of them in this case
-- The names of each variable
-  - ~x~, ~y~, and ~z~ here
+What would we have to generate? For the declaration in the
+header I need the component names, their order and their C
+types. For the call I need the binding label and the way the
+procedure takes each argument.
 
-Apart from this, for functions which operate on aforementioned types,we require:
-- The external declaration (due to the ~iso_c_binding~)
-- A mapping from structure to a python object, typically a dictionary
+In my 2021 output ~crackfortran~ called the type ~unknown_type~
+even though it had found ~x~, ~y~ and ~z~. Here's a shorter way
+of looking at the parser output with NumPy 2.5.5. Run it beside
+~vec.f90~.
 
-It so happens that much of the information needed for generation of the relevant
-~C~ code is already present in ~f2py~, and can be inspected via the
-~crackfortran~ module.
-
+#+name: cart-parse
 #+begin_src python
-# python -m numpy.f2py.crackfortran vec.f90 -show
-Reading fortran codes...
-	Reading file 'vec.f90' (format:free)
-{'before': '', 'this': 'use', 'after': ', intrinsic :: iso_c_binding '}
-Line #2 in vec.f90:"  use, intrinsic :: iso_c_binding "
-	analyzeline: Could not crack the use statement.
-Line #5 in vec.f90:"  type, bind(c) :: cartesian "
-	analyzeline: No name/args pattern found for line.
-Post-processing...
-	Block: vec
-		Block: unknown_type
-		Block: unit_move
-Post-processing (stage 2)...
-[{'args': [],
-  'block': 'module',
-  'body': [{'args': [],
-            'block': 'type',
-            'body': [],
-            'entry': {},
-            'externals': [],
-            'from': 'vec.f90:vec',
-            'interfaced': [],
-            'name': 'unknown_type',
-            'parent_block': <Recursion on dict with id=4500228096>,
-            'sortvars': ['x', 'y', 'z'],
-            'varnames': ['x', 'y', 'z'],
-            'vars': {'x': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'},
-                     'y': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'},
-                     'z': {'kindselector': {'kind': 'c_double'},
-                           'typespec': 'real'}}},
-           {'args': ['array'],
-            'block': 'subroutine',
-            'body': [],
-            'entry': {},
-            'externals': [],
-            'from': 'vec.f90:vec',
-            'interfaced': [],
-            'name': 'unit_move',
-            'parent_block': <Recursion on dict with id=4500228096>,
-            'saved_interface': '\n'
-                               '      subroutine unit_move(array) \n'
-                               '          type(cartesian), intent(inout) :: '
-                               'array\n'
-                               '      end subroutine unit_move',
-            'sortvars': ['array'],
-            'vars': {'array': {'attrspec': [],
-                               'intent': ['inout'],
-                               'typename': 'cartesian',
-                               'typespec': 'type'}}}],
-  'entry': {},
-  'externals': [],
-  'from': 'vec.f90',
-  'implicit': None,
-  'interfaced': [],
-  'name': 'vec',
-  'sortvars': [],
-  'vars': {}}]
+from numpy.f2py.crackfortran import crackfortran
+
+module, = crackfortran(["vec.f90"])
+point, move = module["body"]
+print(point["name"], point["varnames"])
+print(point["vars"]["x"])
+print(move["name"], move["vars"]["array"])
 #+end_src
 
-The information is clearly present, which brings us to the next phase.
+After the parser's own messages I get
+
+#+begin_example
+cartesian ['x', 'y', 'z']
+{'typespec': 'real', 'kindselector': {'kind': 'c_double'}}
+unit_move {'typespec': 'type', 'typename': 'cartesian', 'attrspec': [], 'intent': ['inout']}
+#+end_example
+
+The parser has identified the type and the argument. We still
+have a choice to make about the Python object. For instance,
+nothing in that output says I want to take a dictionary or to
+return a new one.
 *** Python-C and Fortran
-The most natural way to feed into ~f2py~ would be to directly write out an
-equivalent ~Python-C~ API which effectively mimics the extension module of the
-last section.
+Let's write the conversion ourselves with the Python C API.
 
 I am rather fond of dictionaries here, but there is a catch. Try passing
 ~{'z': 2.6, 'x': 3.3, 'y': 5.2}~. Taking the first three values in insertion
 order puts ~2.6~ in ~x~. We have to ask for the coordinates by name.
 ~unit_move~ is a subroutine, so its C return type is ~void~.
-#+begin_src C
-static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
-    cartesian a;
-    PyObject* dict;
-    if (!PyArg_ParseTuple(args, "O!:unitinc", &PyDict_Type, &dict))
-        return NULL;
-    const char *keys[] = {"x", "y", "z"};
-    double *fields[] = {&a.x, &a.y, &a.z};
-    for (int i = 0; i < 3; ++i) {
-        PyObject *v = PyMapping_GetItemString(dict, keys[i]);
-        if (!v) return NULL;
-        *fields[i] = PyFloat_AsDouble(v);
-        Py_DECREF(v);
-        if (PyErr_Occurred()) return NULL;
-    }
-    unit_move(&a);
-    return Py_BuildValue("{s:d,s:d,s:d}", "x", a.x, "y", a.y, "z", a.z);
-}
-#+end_src
+~PyMapping_GetItemString~ gives us a new reference. We can let
+it go as soon as we have converted the value. ~PyFloat_AsDouble~
+can give us ~-1.0~ for an ordinary coordinate, so we
+check ~PyErr_Occurred()~ for a conversion error.
 
-This also works well enough with minor modifications to ~meson~.
-#+begin_src bash
-python -c "import eucli; A=eucli.unitinc({'z':2.6,'x':3.3,'y':5.2}); print(A)"
- Modifying the derived type now!
-{'x': 4.3, 'y': 6.2, 'z': 3.6}
-#+end_src
 **** Boilerplate
-The rest of the hand written wrapper is boilerplate, but the full file is reproduced here:
+I kept the header from the C driver. The whole extension fits in
+one file.
 #+name: cart-extension
+#+attr_html: :title eucli.c
 #+begin_src C
-/* Make "s#" use Py_ssize_t rather than int. */
-#ifndef PY_SSIZE_T_CLEAN
-#define PY_SSIZE_T_CLEAN
-#include <stdio.h>
-#endif /* PY_SSIZE_T_CLEAN */
-
-#include "Python.h"
-
-// Fortran-C stuff
-
-typedef struct {
-  double x,y,z;
-} cartesian;
-
-void unit_move(cartesian *word);
-
-// Python-C stuff
+#include <Python.h>
+#include "vecfc.h"
 
 static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
     cartesian a;
@@ -15006,33 +14901,55 @@ static PyMethodDef EucliMethods[] = {
 static struct PyModuleDef eucli_module = {
    PyModuleDef_HEAD_INIT,
    "eucli",
-   "blah",
+   "Move a Cartesian point.",
    -1,
    EucliMethods
 };
 
 PyMODINIT_FUNC PyInit_eucli(void)
 {
-    PyObject *m;
-    m = PyModule_Create(&eucli_module);
-    if (!m) {
-        return NULL;
-    }
-
-    return m;
+    return PyModule_Create(&eucli_module);
 }
 #+end_src
 
-** Conclusions
-What if I move ~unit_move~ inside ~cartesian~? The
-[[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] is where the correspondence with a C structure
-breaks down. There are still some rather awkward design decisions in this case;
-including things like considering the mapping and their interoperability with
-~NumPy~ arrays, but by and large this would depend on the functions which use
-these. In terms of derived types of simple structures, without allocatable
-arrays, the extensions appear to be straightforward.
+Append this to the same ~meson.build~.
 
-[fn:sowhat] This is more surprising with each passing year
+#+name: cart-capi-meson
+#+begin_src meson
+py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
+#+end_src
+
+#+begin_src bash
+meson compile -C testcpyth
+cd testcpyth
+#+end_src
+
+With ~z~ first this time,
+
+#+name: cart-reordered
+#+begin_src python
+import eucli
+
+coords = {'z': 2.6, 'x': 3.3, 'y': 5.2}
+print(eucli.unitinc(coords))
+#+end_src
+
+#+begin_example
+ Modifying the derived type now!
+{'x': 4.3, 'y': 6.2, 'z': 3.6}
+#+end_example
+
+** Conclusions
+I'd keep the point with ~z~ first as a test. Adding one to
+three numbers is hard to get wrong. Returning all three numbers
+under the wrong names is surprisingly easy.
+
+The two modules agree about the coordinates, and both leave the
+dictionary alone. What if I'd like to write ~point%unitmv()~ in
+Fortran? That's where the [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] complicates our
+rather convenient correspondence with a C structure.
+
+[fn:sowhat] This is more surprising with each passing year.
 * TODO F2PY and the Python Packaging Story :@notes:python:ramblings:fortran:f2py:
 ** Background
 One of the nicer aspects of working on the LFortran project and considering its

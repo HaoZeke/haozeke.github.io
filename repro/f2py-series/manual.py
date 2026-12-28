@@ -159,9 +159,7 @@ def cartesian(root, get):
         "vecfc.h": get("cart-header"),
         "veccyf.pyx": get("cart-cython"),
         "eucli.c": get("cart-extension"),
-        "meson.build": get("cart-meson") + """
-py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
-""",
+        "meson.build": get("cart-meson", "cart-capi-meson"),
     })
     v.run("gfortran", "vec.f90", "main.f90", "-o", "cart")
     v.run("./cart", contains=["Modifying the derived type"])
@@ -170,6 +168,19 @@ py3.extension_module('eucli', 'eucli.c', 'vec.f90', dependencies: py3_dep)
 import eucli
 assert opoint == {'x': 5.3, 'y': 3.6, 'z': 7.4}
 assert eucli.unitinc(point) == opoint
+assert point == {'x': 4.3, 'y': 2.6, 'z': 6.4}
+""" + get("cart-reordered") + """
+for move in (veccyf.unitmv, eucli.unitinc):
+    assert move(coords) == {'x': 4.3, 'y': 6.2, 'z': 3.6}
+    assert coords == {'z': 2.6, 'x': 3.3, 'y': 5.2}
+    assert move({'y': -1, 'z': -2, 'x': -3}) == {'x': -2, 'y': 0, 'z': -1}
+for bad, error in (({'x': 0, 'z': 1}, KeyError), ({**coords, 'y': None}, TypeError)):
+    try:
+        eucli.unitinc(bad)
+    except error:
+        pass
+    else:
+        raise AssertionError(f"expected {error.__name__} for {bad}")
 """)
 
 
