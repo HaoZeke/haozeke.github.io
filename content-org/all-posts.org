@@ -16999,48 +16999,44 @@ Metcalf, Reid & Cohen 2018) are collected in
 CLOSED: [2021-12-24 Fri 18:13]
 :PROPERTIES:
 :EXPORT_FILE_NAME: revisiting-wayland-2021-archlinux
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Sway on a ThinkPad X1 Carbon in 2021. Why scaling the output left me with blurry X11 windows and what I did about Zotero and screen sharing.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("ArchLinux Chronoscope" "Wayland Wayfinders")
 :END:
 #+begin_quote
-Ruminating on ~wayland~ and ~sway~ for daily use with ArchLinux
+On the X1 Carbon I could scale a whole output in one line.
+The trouble started when I opened Zotero.
 #+end_quote
 #+attr_html: :class note-alert
 #+begin_alert
 #+begin_alert-heading
-*Historical Note*
+*December 2021*
 #+end_alert-heading
-This is a December 2021 migration log. Wayland and ~sway~ HiDPI workarounds from
-that era (~sway-hidpi-git~, ~wlroots-hidpi-git~, ~i915 fastboot=1~, and
-~trizen~) have been superseded upstream, while broken commands and misplaced
-kernel parameters below have been corrected in place.
+These are my notes for the sixth generation X1 Carbon. The patched
+~sway~ and ~wlroots~ packages below have since disappeared. For a
+new install I'd start with the [[https://wiki.archlinux.org/title/Installation_guide][ArchWiki]] and keep the notes on
+XWayland handy for the first application that looks blurry.
 #+end_alert
 ** Background
-[[https://grimoire.science/working-with-wayland-and-sway/][Many years ago]], I found time to make an attempt to switch away from the X11
-Window system [[https://wiki.archlinux.org/title/Wayland][to Wayland]]. At the time, I ended up switching back to Xorg, but I
-did want to revisit it. Since I returned from home recently and was gifted a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][Gen 6 ThinkPad X1 Carbon]], I had a perfect opportunity to do so [fn:yeahright].
+My [[https://grimoire.science/working-with-wayland-and-sway/][first attempt]] at switching [[https://wiki.archlinux.org/title/Wayland][to Wayland]] ended with me back on
+Xorg. Three years later I was given a [[https://www.lenovo.com/us/en/p/laptops/thinkpad/thinkpadx1/thinkpad-x1-carbon-(6th-gen)/22tp2txx16g][ThinkPad X1 Carbon]]
+[fn:yeahright]. I was curious how much of the fiddling from
+the last install I could dispense with.
 
-Part of this post will be interspersed with generic non-Wayland observations,
-but it has been a few years since my last setup and things have changed. Rather
-than regurgitate the fantastic [[https://wiki.archlinux.org/title/installation_guide][ArchWiki installation guide]], a FAQ style
-short-doc seems more appropriate.
-
-As before, none of these configurations should be considered
-complete/recommended/normative; *use the installation guide* and _follow the Arch Way_. These are install notes, not tutorials.
 ** ArchLinux baseline
-- *Networking* :: The days of ~wifi-menu~ are gone. The new ~iwd~ interface ([[https://wiki.archlinux.org/title/Iwd][ArchWiki]]) is [[https://lwn.net/Articles/770991/][the newest, swankiest kid]] on the block [fn:potificate] and works great with ~NetworkManager~
-- *Input devices* :: ~loadkeys~ for the console, ~libinput~ configurations can be handled via the window manager under Wayland
-- *Audio* :: ~pulseaudio~ works well as always, though ~pipewire~ is pretty neat as well
+- *Networking* :: On this install I chose [[https://lwn.net/Articles/770991/][iwd]] and used it with ~NetworkManager~.
+- *Input devices* :: ~loadkeys~ on the console. I set the ~libinput~ options in ~sway~.
+- *Audio* :: PipeWire on this install.
 - *Nix* :: Via the [[https://nixos.org/download/][multi-user install]]
-- *Time* :: Being as this is a laptop configuration, it is best to configure ~chrony~ ([[https://wiki.archlinux.org/title/Chrony][described here]]) as the ~ntp~ client and server of choice
+- *Time* :: [[https://wiki.archlinux.org/title/Chrony][chrony]] for the laptop.
 - *AUR Helper* :: ~trizen~ at the time (since moved to ~paru~ / ~yay~)
 - *Portability* :: Details are presented concisely on [[https://wiki.archlinux.org/title/Laptop][the ArchWiki]]
 - *Device details* :: The ArchWiki [[https://wiki.archlinux.org/title/Lenovo_ThinkPad_X1_Carbon_(Gen_6)][has an entry]], which includes modem setup woes and also ~throttled~ details for better power management (I ended up using [[https://github.com/erpalma/throttled][throttled]] over ~thermald~)
 - *Window and login* :: ~sway~, and ~greetd~
 *** Configurations
-In general the idea is to run as few services as possible so ~systemctl
---type=service~ is very helpful.
+After an install I generally go through ~systemctl --type=service~
+to see how much I've managed to start up at boot.
 #+begin_src bash
 systemctl --type=service
  UNIT                                                 LOAD   ACTIVE SUB     DESCRIPTION
@@ -17057,50 +17053,46 @@ systemctl --type=service
 ...
 #+end_src
 **** rEFInd Stanzas
-Some things I forgot which I should not have, and which should be taken in more of a RTFM vein.
-- ~/boot/refind_linux.conf~ :: for kernel parameters used with auto-detected stanzas, e.g. enabling app-armor everywhere via ~lsm=landlock,lockdown,yama,apparmor,bpf~
-  - This *is not* where boot stanzas are to be defined
-- ~/boot/EFI/refind/refind.conf~ :: for manual stanzas, settings, themes and other things
+The two files are easy to confuse. In my installation the
+kernel lived in ~/boot~.
 
-Also random observations.
-- ~/etc/fstab~ is completely useless for booting, but should mount ~/boot~ correctly otherwise updates get messed up
-- ~cat /proc/cmdline~ will dump the current kernel parameters
-- ~options "root=UUID=BLAH"~ or ~root=PARTUUID=BLAH~ selects the *arch* root partition, not the *boot* partition
-  - ~volume~ in a manual stanza selects the boot/ESP partition (or filesystem) where the kernel and initramfs live
+- ~/boot/refind_linux.conf~ :: Options for kernels rEFInd finds in that directory.
+- ~/boot/EFI/refind/refind.conf~ :: The menu, themes and any entries I write by hand.
+
+For a manual entry, ~volume~ tells rEFInd where to look for the
+kernel and the initramfs. The ~root=UUID=...~ on the kernel command
+line identifies the root filesystem. ~cat /proc/cmdline~ tells me
+which options actually reached the kernel.
+
+There is another way of getting this wrong. If ~/boot~ is a
+separate filesystem I need it mounted when I update the kernel.
+Otherwise the new files land in the directory underneath the mount
+and rEFInd still finds the old kernel. Hence the entry in
+~/etc/fstab~.
 **** Network and Time
-Networking with ~iwd~ is very well [[https://wiki.archlinux.org/title/Iwd][described on the ArchWiki]], with the exception of its interaction with NetworkManager which essentially involves configuring it to use the IWD backend via ~/etc/NetworkManager/NetworkManager.conf~:
+For the [[https://wiki.archlinux.org/title/NetworkManager#Using_iwd_as_the_Wi-Fi_backend][iwd backend]] I put the following in
+~/etc/NetworkManager/conf.d/wifi_backend.conf~.
 #+attr_html: :title /etc/NetworkManager/NetworkManager.conf
 #+begin_src conf
 [device]
 wifi.backend=iwd
 #+end_src
-Now all that remains is to disable ~wpa_supplicant~ and enable ~iwd~ + ~NetworkManager~:
-#+begin_src bash
-sudo systemctl disable --now wpa_supplicant
-sudo systemctl enable --now iwd
-sudo systemctl enable --now NetworkManager
-#+end_src
-Personally I combine this with the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
+Both processes turn up in the listing above. With this backend
+NetworkManager starts ~iwd~ itself. There is no need to enable
+~iwd.service~ separately.
+I used the [[https://aur.archlinux.org/packages/networkmanager-dispatcher-chrony/][NetworkManager dispatcher script]] for ~chrony~.
 ***** Eduroam
-For the most part, auto configuration works. However, for ~eduroam~ I needed to setup ~/var/lib/iwd/eduroam.8021x~ with the following:
-#+attr_html: :title /var/lib/iwd/eduroam.8021x
-#+begin_src toml
-[Security]
-EAP-Method=TTLS
-EAP-Identity=$BLAH@DOMAIN
-EAP-TTLS-Phase2-Method=MSCHAPV2
-EAP-TTLS-Phase2-Identity=$BLAH@DOMAIN
+My notes for ~iwctl~ had a TTLS profile with a couple of
+placeholders for the username and domain. That leaves out how to
+check the authentication server's certificate and which server name
+to expect. Both depend on the university that issued the account.
 
-[Settings]
-Autoconnect=true
-#+end_src
-
-With this ~iwctl~ works well enough:
-#+begin_src bash
-iwctl station wlan0 connect eduroam
-#+end_src
+Pick your *home* institution in the [[https://cat.eduroam.org/][eduroam configuration tool]].
+If it isn't listed, get the profile from your own IT department.
 ***** Mobile broadband
-The Fibocom L850-GL hardware can be setup via the experimental native xmm7360-pci driver. Unfortunately, upstream has not processed a couple of important pull requests. So using my fork (install the Python dependencies through ~pacman~ rather than running ~sudo pip~ against the system Python, which Arch's PEP 668 policy blocks):
+For the Fibocom L850-GL I used my fork of the experimental
+~xmm7360-pci~ driver. At the time I needed patches that
+hadn't made it upstream. The APN below is specific to the SIM.
 #+begin_src bash
 git clone https://github.com/HaoZeke/xmm7360-pci.git
 cd xmm7360-pci
@@ -17109,91 +17101,84 @@ make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is # or whatever your apn is
 #+end_src
-To test that everything is working, a new device should have shown up with ~ip addr~.
+I checked for the new interface with ~ip addr~.
 #+begin_src bash
 6: wwan0: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN group default qlen 1000
     link/none
 #+end_src
-It should have some ~inet~ addresses as well. Unfortunately, the steps above need to be run every time, so whenever needed:
+I also looked for an ~inet~ address on ~wwan0~. I had to repeat
+the following steps whenever I needed mobile broadband.
 #+begin_src bash
 make && make load
 make && make load # first one doesn't take
 sudo /usr/bin/python rpc/open_xdatachannel.py --apn net.nova.is
 #+end_src
 **** Audio
-As [[https://grimoire.science/working-with-wayland-and-sway/][discussed earlier]], no special requirements need to be considered beyond
-setting up ~/etc/libao.conf~ which in itself is only needed for [[https://github.com/PromyLOPh/pianobar][pianobar]].
+I still had one use for ~/etc/libao.conf~, namely
+[[https://github.com/PromyLOPh/pianobar][pianobar]]. I kept the [[https://grimoire.science/working-with-wayland-and-sway/][same settings]] with PipeWire.
 #+attr_html: :title /etc/libao.conf
 #+begin_src conf
 default_driver=pulse
 # dev=default
 quiet
 #+end_src
-Actually this also holds true for ~pipewire~ and that's pretty much what I
-decided to go with this time around.
-**** Snap and AppArmor
-In general, it seems that ~snap~ packages have better support for ~wayland~,
-like for Telegram. Setting this up involves working out ~apparmor~ as well via
-the kernel parameters. However, for me and some other people apparently,
-enabling ~apparmor.service~ corresponds to taking a few seconds of added boot
-time. Unacceptable for me at any rate. So no ~snapd~ either.
 
-Flatpak uses namespaces, but honestly on an ArchLinux machine it is always
-better to just build things.
+**** Snap and AppArmor
+I had better luck with the Snap build of Telegram under Wayland.
+On this machine enabling ~apparmor.service~ added a few seconds
+to the boot time. I ended up building the applications I wanted
+on Arch and leaving ~snapd~ out of this install.
 **** Intel graphics
-Following along the [[https://wiki.archlinux.org/title/Intel_graphics#Enable_GuC_/_HuC_firmware_loading][standard wiki page]], I ended up setting ~fastboot~ and ~enable_fbc~, verified with:
+For [[https://wiki.archlinux.org/title/Intel_graphics][Intel graphics]] I checked which options the running driver saw.
 #+begin_src bash
 sudo systool -m i915 -av
 #+end_src
-The ~i915~ module options go in ~/etc/modprobe.d/i915.conf~ (note that ~fastboot=1~ became the default and was deprecated on newer kernels; ~intel_iommu=on,igfx_off~ is a kernel command-line parameter for ~/boot/refind_linux.conf~, not a ~modprobe.d~ option):
+This was my ~/etc/modprobe.d/i915.conf~ in 2021. The
+~intel_iommu=on,igfx_off~ option belongs on the kernel command
+line. I'd check which parameters the installed kernel still
+accepts before reusing any of these settings.
 #+attr_html: :title /etc/modprobe.d/i915.conf
 #+begin_src conf
 options i915 enable_fbc=1 fastboot=1
 #+end_src
 ** Window / Session Management
-Window and session managers are not exactly a dime a dozen. The X window system
-has served me well for many many years yet, for this post, of the X window
-system, the [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][less said the better]]. Wayland on the other hand, is fast, shiny, and
-doesn't as yet have [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]].
+After years of X11 and its [[https://www.explainxkcd.com/wiki/index.php/963:_X11][233 configuration flags]]
+I was hoping to spend a bit less time with [[https://www.x.org/archive/X11R6.8.0/doc/xorg.conf.5.html#sect8][xorg.conf]].
 ** Sway basics
-~Weston~ remains the reference implementation, and GNOME has continued
-championing the cause of Wayland which is great. However, since my foray
-in 2018; tiling window managers have come a long way. Migrating away from the
-MacOS' "tiling managers" was smooth and very reminiscent of my older ~i3-gaps~
-setup.
+Coming from the tiling managers on macOS, I was surprised at
+how much of my old ~i3-gaps~ setup felt familiar in ~sway~.
 *** High DPI
-An interesting quirk of ~sway~ in 2021 was that Hi-DPI support was still [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][at the draft
-stage]]. For the most part this is becoming a non-issue as more applications
-support Wayland out of the box, or at least optionally.
+I could already scale an output by a factor of 1.5 in ~sway~.
 
-However, certain applications were unusable without the HiDPI support patches,
-including most ~java~ packages like ~cryptomator~. At the time, that meant grabbing the
-patched AUR forks (now retired as upstream Wayland/XWayland scaling matured):
+#+begin_src bash
+swaymsg output "$MON" scale 1.5
+#+end_src
+
+Here ~$MON~ is the output name from ~swaymsg -t get_outputs~.
+The trouble was what happened to an X11 window on that output.
+Scaling up the image of a small window gives me a bigger window
+with the same number of pixels in the original text. I'd much
+prefer to have the application draw the text at the size I need.
+
+In 2021 the [[https://github.com/swaywm/wlroots/pull/2064#issuecomment-622647075][XWayland patches]] let me set ~xwayland force scale 2~
+separately. I tried the following AUR packages for the Java
+applications, particularly Cryptomator.
 #+begin_src bash
 # 2021 workaround; these patched AUR forks are retired
 trizen -S sway-hidpi-git wlroots-hidpi-git xorg-xwayland-hidpi-git
 #+end_src
 
-Note that by default ~sway~ supports fractional scaling too via, ~swaymsg output
-$MON scale 1.5~ and also when in the configuration. However, the patches are
-required for ~xwayland force scale 2~ and sundry commands.
-
-#+begin_quote
-This turned out to be a dead end, even though it worked reasonably well, the scaling of icons was messy and it still necessitated a set of environment variables for Desktop entries
-#+end_quote
+It worked up to a point. The icons were a mess and I was
+still setting environment variables in individual desktop files.
 
 *** Display management
-A Reddit user ~WhyNotHugo~, has an excellent [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][line of reasoning]] for why a display
-manager is needed, rephrased to be:
-- Enough system users / applications expect the existence of a ~display-manager~ including ~systemd-logind~ and ~plymouth~
-- No special handling needs to be done to ensure only ~tty1~ spawns a graphical session
-- The DM is meant to ensure that window manager crashes don't yield an unlocked desktop
+~WhyNotHugo~ [[https://www.reddit.com/r/swaywm/comments/qiz4aa/comment/hin41hg/][made the case for a display manager]]. I liked having
+one place to start the graphical session, with a greeter to come
+back to if the window manager died. ~agreety~ would do. I went
+with ~tuigreet~.
 
-Anyway, the basic ~agreety~ should suffice for the most part; though a more
-pleasant setup is with ~greetd-tuigreet~.
-
-More importantly, the session itself should include the appropriate environment
-variables as [[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][described here]] and reproduced below. Essentially this involves using a runner script, ~/usr/local/bin/sway-run.sh~ which ensures the correct variables are setup.
+I had ~greetd~ run =/usr/local/bin/sway-run.sh=. That put the
+[[https://man.sr.ht/~kennylevinsen/greetd/#how-to-set-xdg_session_typewayland][session variables]] in one place.
 #+attr_html: :title /usr/local/bin/sway-run.sh
 #+begin_src bash
 #!/bin/sh
@@ -17208,7 +17193,7 @@ export XDG_CURRENT_DESKTOP=sway
 exec systemd-cat --identifier=sway sway "$@"
 #+end_src
 
-Where the sourced file is:
+Here is ~/usr/local/bin/wayland_enablement.sh~.
 #+begin_src bash
 #!/bin/sh
 export GDK_BACKEND=wayland,x11
@@ -17219,18 +17204,16 @@ export ECORE_EVAS_ENGINE=wayland-egl
 export ELM_ENGINE=wayland_egl
 export SDL_VIDEODRIVER=wayland
 export _JAVA_AWT_WM_NONREPARENTING=1
-export NO_AT_BRIDGE=1
 export BEMENU_BACKEND=wayland
 #+end_src
 
-Now instead of using ~tuigreet --cmd sway~ in ~/etc/greetd/config.toml~ we can
-use ~sway-run~ as the ~cmd~.
+In ~/etc/greetd/config.toml~ the command for ~tuigreet~ was then
+~tuigreet --cmd /usr/local/bin/sway-run.sh~.
 
-It is important to optionally provide ~GDK_BACKEND~ with a fallback option
-otherwise ~zotero~ and others might fail with ~Error: cannot open display: :0~.
-
-This still breaks for a bunch of special cases for which I went with a
-specialized ~.desktop~ file in ~$HOME/.local/share/applications/enpass-xcb.desktop~. For example, consider the ~enpass~ file (since it only supports ~xcb~):
+The second half of ~GDK_BACKEND=wayland,x11~ mattered. Without
+the fallback, Zotero could give me ~Error: cannot open display: :0~.
+Enpass needed ~xcb~ so I gave it its own desktop entry in
+~$HOME/.local/share/applications/enpass-xcb.desktop~.
 
 #+attr_html: :title ~/.local/share/applications/enpass-xcb.desktop
 #+begin_src ini
@@ -17241,22 +17224,21 @@ Exec=env QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=2 enpass
 Icon=enpass
 #+end_src
 
-However, this is still not ideal.
+By then I was back to keeping a list of exceptions.
 
 ** XWayland proxies
-Rather than work with the patched ~sway~ and ~wlroots~ packages, a recent
-approach by [[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] based on isolating the XWayland setup works a lot
-better for high DPI screens and systems. There are some caveats and still
-requires modified desktop files, but it works a lot better and has fewer bugs
-than the standard XWayland setup with ~sway~. However, ~xlsclients~ does not
-track the X11 applications started in the manner described here.
+[[https://roscidus.com/blog/blog/2021/10/30/xwayland/][Thomas Leonard]] was working on isolating XWayland in a virtual
+machine. What interested me was the proxy. I could send a couple
+of X11 applications through it and leave the Wayland clients
+alone. One catch when debugging this setup is that ~xlsclients~
+on the original display won't list the clients on the second one.
 #+begin_src bash
 git clone https://github.com/talex5/wayland-proxy-virtwl.git
 cd wayland-proxy-virtwl
 opam install .
 # Installs to $HOME/.opam/default/bin/wayland-proxy-virtwl
 #+end_src
-For my system, the corresponding service required both a change in DPI, and the "unscaling".
+On my screen I used ~Xft.dpi:150~ and ~--x-unscale=2~ together.
 #+begin_src ini
 [Unit]
 Description=Wayland-proxy-virtwl
@@ -17268,18 +17250,21 @@ ExecStart=%h/.opam/default/bin/wayland-proxy-virtwl --tag="[my-vm] " --wayland-d
 WantedBy=default.target
 #+end_src
 
-Systemd's ~%h~ specifier expands to the user's home directory inside user units. Now any subsequent X11 applications can be used via:
+In a systemd user unit ~%h~ expands to my home directory. With
+the service in place I could launch Enpass and GVim like so.
 #+begin_src bash
 systemctl --user restart wayland-proxy-virtwl.service
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 enpass
 DISPLAY=":0" GDK_BACKEND="x11"  WAYLAND_DISPLAY="wayland-1" gvim
 #+end_src
-When things work out, then the applications will have ~[my-vm]~ in the window title. This still requires that ~xorg-xwayland~ be installed, and in some situations it needs to be restarted, but by and large this is a smooth setup.
+I kept the ~[my-vm]~ tag in the title bar so I could tell at a
+glance which window I was looking at. I still needed
+~xorg-xwayland~ and the occasional restart.
 ** Miscellaneous
 *** Terminal Emulators
-Though ~kitty~ and a few other stalwarts do support ~wayland~, foot seems to be
-the fastest, especially since it has a server client mode much like ~emacs~ with
-~foot -s~ and ~footclient~.
+I liked ~foot~ for much the same reason I like ~emacsclient~.
+With ~foot -s~ running I could get another terminal with
+~footclient~.
 *** Screenshots
 ~slurp~ and ~grim~ still function well together. This makes it mostly painless.
 #+begin_src bash
@@ -17287,60 +17272,57 @@ slurp | grim -g - - | wl-copy
 #+end_src
 Typically this is bound to ~WIN+O~ for me.
 *** Screen Recorders
-Unfortunately, the ~zoom~ desktop client [[https://github.com/swaywm/sway/issues/4358][does not support]] ~sway~ which is
-problematic. However, with pipewire setup, Firefox passes the [[https://mozilla.github.io/webrtc-landing/gum_test.html][gUM test]] for
-screen-sharing which is good enough. For recording stuff, OBS has a plugin, but
-[[https://github.com/foxcpp/ssr-wlroots][simplescreenrecorder has a fork]] which works out of the box, with XWayland
-required for the UI though.
+I couldn't [[https://github.com/swaywm/sway/issues/4358][share my screen]] from the Zoom client in ~sway~.
+Firefox with PipeWire passed the [[https://mozilla.github.io/webrtc-landing/gum_test.html][getUserMedia test]].
+For recordings I found a [[https://github.com/foxcpp/ssr-wlroots][fork of SimpleScreenRecorder]] that
+could record the Wayland desktop. Its own window needed XWayland.
 #+begin_src bash
 trizen -S simplescreenrecorder-wlroots-git
 DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" simplescreenrecorder
 #+end_src
 *** Reference Management
-I've been a ~zotero~ user for many years now (with [[https://turtletech.us/zotero][WebDAV sync]]), however it suffers from the same
-UI scaling issues and cannot be fixed either by forcing ~xwayland~ execution nor
-by trying other scaling methods. The last resort is to set up a ~user.js~ file in ~$HOME/.zotero/zotero/$PROFILE/user.js~ with:
+I use Zotero with [[https://turtletech.us/zotero][WebDAV sync]]. Sending it through the proxy
+gave me errors. With the regular display I could at least adjust
+the scale in ~$HOME/.zotero/zotero/$PROFILE/user.js~.
 #+attr_html: :title ~/.zotero/zotero/$PROFILE/user.js
 #+begin_src js
 user_pref('layout.css.devPixelsPerPx', '2');
 user_pref("extensions.zotero.fontSize", "0.3");
 #+end_src
 
-With this, the toolbar text is still too large, as are all the preference text elements, however it is still moderately usable.
-
-Somehow this does conflict and error out with the proxied XWayland, but the regular settings work alright.
+The toolbar and the preferences were still too big. The list
+of papers was usable.
 *** Mail Clients
-The mail client story is increasingly complicated on Linux machines in general.
-Since Thunderbird tanked with XUL ecosystem eons ago there haven't been many
-contenders. Given the situation with window management, a ~localserver~ approach
-to web-clients like Mailpile [fn:welldesc] would have been perfect... Except it
-is still based around ~python2~ and shows no sign of moving forward. I really
-[[Reclaiming Email with Astroid][like Astroid]], but it doesn't seem to have been updated in a while either. Thunderbird works fine too, and does not require XWayland which is a plus point.
+I [[Reclaiming Email with Astroid][like Astroid]]. I was also tempted by the idea of running
+Mailpile locally [fn:welldesc], though it still depended on
+Python 2 at the time. Thunderbird had the considerable advantage
+of working on Wayland as it stood.
 *** Electron
-Anything with a recent electron binary (around 13) will just need a few flags.
+For Electron 13 I used the following flags.
 #+begin_src bash
 code --enable-features=UseOzonePlatform --ozone-platform=wayland
 obsidian --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
 *** Browsers
-Personally I prefer ~firefox~ in spite of its shitty tendencies on the regular editions (e.g. not allowing unsigned extensions).
+I stuck with Firefox.
+
 **** Firefox
-Firefox's ~wayland~ build on the AUR remains a nightmare to compile and work
-with. The developer version can leverage the ~MOZ_ENABLE_WAYLAND=1~ to get
-reasonably good results.
+Building the AUR package gave me enough trouble that I went
+with the developer edition and ~MOZ_ENABLE_WAYLAND=1~.
 **** Chrome
-As of this post the stable branch of ~google-chrome~ does indeed support Wayland with a switch:
+With Chrome in December 2021 I had to ask for Wayland explicitly.
 #+begin_src bash
 google-chrome-stable --enable-features=UseOzonePlatform --ozone-platform=wayland
 #+end_src
-The stable branch is rather boring anyway, on Arch Linux at least, the launchers support ~$XDG_CONFIG_HOME/chrome-dev-flags.conf~ or its equivalents.
+For the development build on Arch I could leave the flags in
+~$XDG_CONFIG_HOME/chrome-dev-flags.conf~.
 #+attr_html: :title $XDG_CONFIG_HOME/chrome-dev-flags.conf
 #+begin_src conf
 --enable-features=UseOzonePlatform
 --ozone-platform=wayland
 #+end_src
 *** RStudio
-No ~wayland~ support. Needs to be forced into ~xwayland~ and have the fonts scaled via:
+For RStudio I forced XWayland and adjusted the fonts.
 #+attr_shortcode: :group xwayland :label Start RStudio
 #+begin_code-tabs
 #+attr_shortcode: :label HiDPI setup :key hidpi
@@ -17357,20 +17339,17 @@ DISPLAY=":0"  WAYLAND_DISPLAY="wayland-1" QT_SCALE_FACTOR=2 QT_QPA_PLATFORM=xcb 
 #+end_tab
 #+end_code-tabs
 ** Conclusions
-Things have definitely improved in three years, however the overall aggravation
-and microaggressions which come with working around window manager issues seem
-to be too high a price for the potential battery / quality of life savings. In
-particular, as before, forcing programs to run in ~xwayland~ makes them
-effectively worse than their ~x11~ counterparts and requires far more
-maintenance load. It seems likely then, that in spite of great progress it is
-still probably best to stick to X11; especially for new users who might not
-immediately suspect the display server as a source of buggy UX elements (or
-screen-sharing woes).
+I kept ~sway~ this time. That may sound odd after all the
+paragraphs on XWayland, but most of those paragraphs are about
+the same handful of applications. Once I had their desktop files
+sorted out I could get on with things.
 
-Though the conclusions above are still valid, with the XWayland fixes, this is definitely viable and will remain my daily driver.
+Would I have asked someone installing Arch for the first time
+to do all this? Probably not. If Zotero opens with an enormous
+toolbar and the next application looks fine, the display server
+is quite a way down the list of things I'd think to blame.
 
-[fn:yeahright] This precludes any actual tasks I have, naturally, the color of the bike shed and the wool of a Llama take precedence
-[fn:potificate] Naturally I haven't really taken time to dive into why, as evidenced by the many many many adjectives
+[fn:yeahright] Naturally the colour of the bike shed and the wool of a llama took precedence over whatever I was meant to be doing.
 [fn:welldesc] A good initial set of thoughts on this are provided by [[https://emeraldreverie.org/2018/10/03/first-impressions-of-mailpile/][this post]]
 * DONE Spack and PyTorch Development Workflows :@notes:@research:ramblings:pytorch:hpc:spack:
 CLOSED: [2022-04-24 Sun 19:16]
