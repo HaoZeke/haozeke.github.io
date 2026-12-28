@@ -19536,25 +19536,47 @@ should move with the address.
 CLOSED: [2023-06-26 Mon 21:34]
 :PROPERTIES:
 :EXPORT_FILE_NAME: managing-scanned-books
-:EXPORT_DESCRIPTION: I put a colour book on my Kobo. Page order, OCR and bookmarks took more care than getting the scans off the copier.
+:EXPORT_DESCRIPTION: Where I consider digitizing colored content.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Modern reading")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2023-06-26_21-31-14_screenshot.png")
 :END:
 #+begin_quote
-I wanted to read a book on my Kobo. First I had to get it off the copier.
+Where I consider digitizing colored content.
 #+end_quote
-
 ** Background
-I could get this particular book only on paper [fn:whybother]. In
-[[My Life in E-ink][My Life in E-ink]] I started with a PDF. Here I had a pile of them,
-one for each batch of scans [fn:whyfiles]. A single image from the
-scanner can contain two facing pages.
+It so happened that I recently acquired a rather unique book which (somewhat
+oddly) had no corresponding digital variant [fn:whybother]. I've discussed how I modify books
+and papers [[My Life in E-ink][for consumption on my Kobo Aura HD in the past]], but this comes before
+that. Much of this is essentially a plug for [[https://github.com/4lex4/scantailor-advanced][Scantailor Advanced]] [fn:whatadvanced].
+** Goals
+Starting with the initial output ~pdf~ files from a scanner's "scan to me" function [fn:whyfiles] the goal is to have all the bells and whistles of a well-done digital book:
+- Fixing orientations :: This is meant to deal with rotations mostly, skew is later
+- Splitting pages :: Since most scanners with books take two pages at a time
+- Handling skew :: Deskewing works to reorient pages for visibility
+- Reworking content selections :: The automated selection worked well for this, and is especially useful if there are artifacts
+- Adding back margins :: For padding post selection
+- Output determination :: 600 DPI is generally enough, and "mixed" mode works great for images, the one thing to add is that "Higher search sensitivity" for picture shapes is pretty useful
 
-** Putting the scans in order
-My appendix would come first if I let the shell sort the files. I'd
-like to give it the last number instead.
+These six steps can be carried out with Scantailor Advanced, which has a very
+intuitive GUI for the same, but there are two more things:
+- Optical Character Recognition (OCR)
+- A proper Table of Contents
+
+We will also have to first get high resolution images out of the ~pdf~ files.
+For starters our project might look like this:
+#+begin_src bash
+# ls
+appendix.pdf	chap6.pdf		     images
+chap2_chap3.pdf  chap7.pdf		     toc_chap1_intro.pdf
+chap4.pdf	chap8.pdf
+chap5.pdf
+#+end_src
+** From ~pdf~ to ~tiff~
+Without any bells and whistles, a simple bash script will suffice to extract
+high resolution ~.tiff~ files from ~.pdf~ inputs. The only caveat is the need to
+carefully format the page names so they can be joined together easily. This led to:
 
 #+name: scan-batches
 #+begin_src bash
@@ -19583,31 +19605,43 @@ number for the page within that batch. I want ~mkdir~ to complain if
 ~images~ already exists. A page left over from a previous run is quite
 hard to spot in a few hundred thumbnails.
 
-** Splitting the spreads
-Most of the work happens in [[https://github.com/4lex4/scantailor-advanced][ScanTailor Advanced]]. I open ~images~ and
-work through the six tabs in order.
-
-1. Rotate the scans so that the text is upright.
-2. Split each spread down the gutter. Check the cover and the last
-   page separately. Either can be a single page.
-3. Deskew each half. The two sides of a bound book needn't lie at the
-   same angle on the glass.
-4. Check the content boxes. Look for a page number or the last line
-   of a caption sitting outside the box.
-5. Put the margins back. I like to turn a few consecutive pages at
-   this point to see if the text moves about.
-6. Write the TIFFs to ~out~. For this book I used mixed mode and
-   turned up the search sensitivity for pictures.
+At this point we can plug the images directly into ScanTailor Advanced and work
+through the GUI.
 
 The ~300~ in the script is the resolution at which we render the
 input, in dots per inch. Asking for 600 dpi on output won't recover
 detail missing in the scan.
+** OCR Setup
+Working with the TIFF images which form the output at ScanTailor Advanced is a
+good bet. System packages needed on Arch Linux (via ~pacman~ / an AUR helper like ~paru~; ~pdftk~ is packaged via ~pdftk-java~) are:
+#+begin_src bash
+paru -S tesseract tesseract-data-eng \
+    tesseract-data-isl \
+    ghostscript unpaper pngquant \
+    python-img2pdf jbig2enc pdftk-java
+#+end_src
+Subsequently I ended up with a throwaway ~conda~ environment for using [[https://github.com/ocrmypdf/OCRmyPDF][OCRmyPDF]]
+(like with all ~python~ tools).
+#+begin_src bash
+micromamba create -p "$(pwd)/.ocrtmp" -c conda-forge pip ocrmypdf
+micromamba activate "$(pwd)/.ocrtmp"
+#+end_src
+Since ~ocrmypdf~ works on single PDF files or alternatively single images, one
+brute-force approach is simply:
+#+begin_src bash
+cd out # where scantailor puts things
+mkdir temp
+for file in page*.tif; do
+  [ -e "$file" ] || continue
+  base=$(basename "$file" .tif)
+  ocrmypdf -l eng --output-type pdf "$file" "temp/${base}.pdf"
+done
+#+end_src
+Which leads to a series of ~.pdf~ files.
 
-** OCR
-I used to run [[https://ocrmypdf.readthedocs.io/en/latest/cookbook.html][OCRmyPDF]] once per image and then put the resulting
-PDFs together. It is rather easier to do it in the opposite order.
-With ~img2pdf~, OCRmyPDF and the English data for Tesseract installed,
-this is the whole of the OCR step for an English book.
+*** Update (December 2026)
+Back in the project directory, with ~img2pdf~ and ~ocrmypdf~ installed,
+we can also do this in one go.
 
 #+name: scan-ocr
 #+begin_src bash
@@ -19616,38 +19650,69 @@ export LC_ALL=C
 img2pdf out/*.tif | ocrmypdf -l eng --output-type pdf - book.pdf
 #+end_src
 
-Try copying a phrase across a line break and searching for a name in
-the index. The page can look quite lovely even when the text behind it
-is gibberish.
-
+I'll use ~book.pdf~ from here on for the TOC. The compression example
+below uses the individual files in ~out/temp/~.
 ** Concatenation and Compression
-These are the sizes I got in 2023 when I combined the individual
-pages with Ghostscript at two output resolutions.
+[[https://www.ghostscript.com/][Ghostscript]] is the best way to get a single reasonably *compressed* output from
+these files[fn:whatelse]:
+#+begin_src bash
+cd out
+export OUTPUT_PDF_DPI=500 # good enough for me
+# Or 600 for the Scantailor default
+gs -q -dNOPAUSE -dBATCH -sDEVICE=pdfwrite \
+    -dCompatibilityLevel=1.7 -dPDFSETTINGS=/ebook \
+    -dEmbedAllFonts=true -dSubsetFonts=true \
+    -dColorImageDownsampleType=/Bicubic \
+    -dColorImageResolution=$OUTPUT_PDF_DPI \
+    -dGrayImageDownsampleType=/Bicubic \
+    -dGrayImageResolution=$OUTPUT_PDF_DPI \
+    -dMonoImageDownsampleType=/Bicubic \
+    -dMonoImageResolution=$OUTPUT_PDF_DPI \
+    -sOutputFile="output_${OUTPUT_PDF_DPI}.pdf" \
+    temp/*.pdf
+cd ..
+#+end_src
+The compatibility level sets the PDF version. Linearization is a separate step [fn:whatlinis].
+Sometimes this leads to files which are still too large (Table [[tbl:sizes]]).
 
 #+label: tbl:sizes
 #+name: tbl:sizes
-#+caption: Two Ghostscript exports of the same colour book.
+#+caption: For a color book
 | DPI | Size (in MB) |
 | 300 |        139.2 |
 | 600 |        303.5 |
 
-In a separate comparison I started with a 390 MB PDF. [[https://github.com/pts/pdfsizeopt][pdfsizeopt]]
-got it down to 250 MB and took about three days on my ThinkPad X1
-Carbon. Acrobat got it down to 108 MB in minutes. I'd look at the
-lettering in the illustrations before choosing between the two.
+In such cases [[https://github.com/pts/pdfsizeopt][pdfsizeopt]] can also be used. For example, with a separate
+~390 MB~ file,
+#+begin_src bash
+pdfsizeopt original.pdf
+#+end_src
 
-#+caption: The same detail from the 250 MB file on the left and the 108 MB file on the right.
+The compression takes a while [fn:whywait], but the results are completely
+lossless and the reduction was pretty neat, from ~390 MB~ to ~250 MB~, though it
+took forever, and [[https://acrobat.adobe.com/link/acrobat/compress-pdf][Adobe Acrobat]] reduced a ~390 MB~ file to ~108 MB~ in minutes.
+
+#+DOWNLOADED: screenshot @ 2023-06-26 21:31:14
+#+caption: Lossless compression (~250 MB~) on the left, lossy Acrobat compression (~108 MB~) on the right
 [[file:images/Concatenation_and_Compression/2023-06-26_21-31-14_screenshot.png]]
 
-The cover alone was a 39.3 MB TIFF. ZIP compression brought it down
-to 19.7 MB. At JPEG quality 90 it was 2 MB.
 
+For handling the cover image I ended up with:
+#+begin_src bash
+# from the ScanTailor 600 DPI image
+# 39.3 MB
+tiffcp -c zip:p9 cpage-1.tif cpage.tif # 19.7 MB
+# Use `convert` on ImageMagick v6; v7 uses `magick`
+magick cpage.tif -compress JPEG -quality 90 cpage.jpg # 2.0 MB
+#+end_src
+Then I dumped it through a web JPEG compressor [fn:othercompressor] (around ~560 KB~; locally, ~jpegoptim~ or ~mozjpeg~ avoids uploading files) before finishing up
+with ~ocrmypdf~ for the final ~pdf~ of ~535 KB~.
 ** TOC Generation
-The printed page number is of little use to [[https://gitlab.com/pdftk-java/pdftk][pdftk]]. If the cover and
-front matter take up four pages, Chapter 1 starts on page 5 of the
-PDF, even if the first page of the chapter says 1. The number in
-~BookmarkLevel~ controls the indentation. Here is my ~toc.txt~ for
-the first two chapters.
+Sometimes I feel too lazy and end up doing my table of contents editing in
+Master PDF editor [fn:reallycommercial]. That being said my most favored way for
+a fully fledged TOC with chapters and sub-headings is with the maintained Java port [[https://gitlab.com/pdftk-java/pdftk][pdftk-java]] (the original PDF Labs site is gone; ~qpdf~ is also handy for PDF surgery):
+Save the following in ~toc.txt~. ~BookmarkPageNumber~ counts from one
+and includes the cover and front matter.
 
 #+name: scan-contents
 #+begin_src text
@@ -19671,17 +19736,16 @@ BookmarkTitle: Chapter 2
 BookmarkLevel: 1
 BookmarkPageNumber: 15
 #+end_src
+This can be applied with:
 
 #+name: scan-bookmarks
 #+begin_src bash
 pdftk book.pdf update_info_utf8 toc.txt output chapters.pdf
 #+end_src
-
+Sometimes I end up padding the ~pdf~ with a few extra pages to ensure the page
+numbers (printed) match the ones in the TOC.
 ** Linearization
-Some of my devices open PDFs in a browser. [[https://qpdf.readthedocs.io/en/stable/cli.html][qpdf]] can arrange the
-objects in the file so that the browser can show the first page while
-the rest downloads. This is worth doing *after* adding the bookmarks.
-Rewriting the file can undo the arrangement.
+For linearization [fn:whybotherlin] we need [[https://qpdf.readthedocs.io/][qpdf]].
 
 #+name: scan-web
 #+begin_src bash
@@ -19689,13 +19753,27 @@ qpdf --linearize chapters.pdf kobo.pdf
 qpdf --check-linearization kobo.pdf
 #+end_src
 
-For a last check I would go to the index. Pick an
-entry near the end of the book, go to the chapter from the table of
-contents and find the page. One missed spread in the middle can put
-the whole second half of a book out by two pages.
+This has seemingly no effect on size so it can be the last step.
+** Conclusions
+This isn't my first time working with a scanned book. Felt like a lot more steps
+than before though. Some more bash magic could have automated extracting the
+images from scanner generated ~pdf~ files, and perhaps some other minor
+tweaks [fn:likehpc] or other tools [fn:likewhat], though for my purposes, this
+worked well enough. I was a little disappointed to not be able to hit optimal
+file sizes without web tools, but given the amount of time expended, it was
+probably to be expected.
 
-[fn:whybother] A few paper cuts steeled my resolve to get this onto my devices.
-[fn:whyfiles] The scanner sent the PDFs by email. The book in one go was too large an attachment.
+[fn:whybother] A few papercuts steeled my resolve to get this onto my devices
+[fn:whatadvanced] A more maintained fork of the old and venerable Scantailor which now weirdly has [[https://scantailor.org/][a fan-page]] with dubious plugs to something called Truthfinder...
+[fn:whyfiles] Scanning the book in one go led to overly large attachments for my email provider.
+[fn:whatelse] If compression doesn't matter using ~pdftk~ (needed for the TOC) would be fine too.
+[fn:whywait] The TOC work can go on simultaneously, and compression can take days
+[fn:reallycommercial] They used to have a really nice trial of version 4 which did everything I needed..
+[fn:whybotherlin] Some of my devices use web browsers for rendering ~pdf~ files.
+[fn:likehpc] ScanTailor could be run on an HPC most probably, as could the ~ocrmypdf~ step, the pdf compression definitely should (took around three days on my ThinkPad X1 Carbon 6th Gen)
+[fn:likewhat] [[https://github.com/Krasjet/pdf.tocgen][pdf.tocgen]] is pretty cool
+[fn:whatlinis] Swankier [[https://apryse.com/blog/pdf-format/what-is-pdf-linearization][explanation here]]
+[fn:othercompressor] When file sizes are really a bottleneck there's also the sister [[https://pdfcompressor.com/][pdfcompressor]] site, or for really small files there's the [[https://acrobat.adobe.com/link/acrobat/compress-pdf][Adobe Acrobat compressor]]
 * TODO Favorite ~pre-commit~ hooks
 ** C++ Hooks
 ** Python Hooks
@@ -20974,19 +21052,24 @@ my own needs, it is nicer to have separate posts for separate languages.
 CLOSED: [2023-08-19 Sat 13:33]
 :PROPERTIES:
 :EXPORT_FILE_NAME: managing-cloud-based-calibre
-:EXPORT_DESCRIPTION: How I copy a closed calibre library to a dated directory, check the copy and read it on another machine without overwriting my books.
+:EXPORT_DESCRIPTION: Ruminations on cross-cloud library management
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Modern reading")
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/ox-hugo/2024-07-06_12-46-20_screenshot.png")
 :END:
 #+begin_quote
-There are several copies of my books. Which one gets to change the catalogue?
+Ruminations on cross-cloud library management
 #+end_quote
 ** Background
-I [[My Life in E-ink][read on a few different devices]]. I wanted to add a book on my laptop
-and have it available on the others. The awkward file turned out to be
-~metadata.db~.
+I have a set of different devices across which I need to sync my library
+(described in [[https://rgoswami.me/posts/my-life-in-eink/][an earlier post]]). Ideally this should be a lazy synchronization
+mechanism and be as general as possible.
+** Constraints
+~calibre~ should never be modifying the files while they are being synced, not
+only because it creates and removes a lot of temporary files and folders which
+will cause churn, but also because it actually locks files during modification
+and this leads to permission issues.
 
 In calibre, changing an author's name can change the directory in which
 the book lives. Copy the database at one end of that operation and the
@@ -20994,20 +21077,168 @@ directory at the other and the catalogue can point to a file that isn't
 there. A successful transfer of each file tells us very little about
 the pair.
 
-** One machine edits the library
-I tried running calibre on a [[https://www.pcloud.com/][pCloud]] mount. That was slow. Keeping a
-continuously synchronised local directory gave me permission errors
-instead. The [[https://manual.calibre-ebook.com/faq.html][calibre FAQ]] goes into the problems with a library on a network
-drive.
+** Approximations to solutions
+*** 0th: Cloud native synchronization tools
+I use [[https://www.pcloud.com/][pCloud]], which has a nifty GUI client (and CLI) across my operating systems
+which essentially provides a mounted drive.
+- Store directly on the drive
+  + Very slow, since many directories and temporaries are created
+*** 1st: GUI based synchronization
+Next we can consider using ~sync~ via the GUI. This essentially binds two
+folders together and continuously ensures they are up to date.
+- This syncs continuously and so ended up with permission errors
+*** 2nd: ~rsync~ to mounted drive
+As a slightly more complicated workflow we can use a local synchronization tool
+on a ~cron~ schedule to sync to the drive mount.
+#+begin_src bash
+rsync --dry-run -avP /path/to/source/directory/ /path/to/destination/directory
+#+end_src
+**** Pros
+- ~cron~ job can be linked to triggers like:
+  + Checking if ~calibre~ is running
+  + Checking for network / power requirements
+**** Cons
+- This doesn't really sync immediately, and the delay might be pretty
+  significant if earlier jobs are skipped
+*** 3rd: Use ~rclone~ manually
+~rsync~ is really meant for SSH connections, while [[https://rclone.org][Rclone]] is fantastic for
+working with cloud providers. Setting this up is a breeze.
+#+begin_src bash
+rclone config
+# Best to encrypt it
+rclone sync --dry-run -P /path/to/calibre/library remote-name:/path/in/pcloud
+#+end_src
+**** Pros
+:PROPERTIES:
+:CUSTOM_ID: rclone-pros
+:END:
+- Simple setup
+**** Cons
+:PROPERTIES:
+:CUSTOM_ID: rclone-cons
+:END:
+- Manual, so this will need to be run every time
+** Coupling to ~calibre~
+~calibre~ is the only program which is supposed to manage the libraries. In that
+sense, it makes sense to strongly couple syncing with ~calibre~. Most of my
+machines have ~gnome-keyring~ installed, and ~rclone~ [[https://rclone.org/docs/#configuration-encryption][supports secrets]] stored in
+password managers so:
+#+begin_src bash
+secret-tool store --label="rclone" service "rclone" user "calisync"
+#+end_src
+
+Which can then simply be set to ~RCLONE_PASSWORD_COMMAND~ and used directly:
+#+begin_src bash
+export RCLONE_PASSWORD_COMMAND='secret-tool lookup service "rclone" user "calisync"'
+rclone sync --dry-run -P CalibreLibs/Synced pCloud:/Calibre --ask-password=false
+#+end_src
+
+#+attr_html: :class warning-alert
+#+begin_alert
+#+begin_alert-heading
+*Warning*
+#+end_alert-heading
+One-way ~rclone sync~ makes the destination match the source, including
+deletions. If you edit the library from more than one machine, running a
+push-only ~rclone sync~ from a stale host will overwrite newer remote changes.
+I have added ~--dry-run~ to the examples of ~sync~ in this post.
+They only list the changes. For making the actual copy see the update below.
+#+end_alert
+
+Putting this together, we can wrap ~calibre~ runs in a script:
+#+begin_src bash
+#!/bin/bash
+# $HOME/.local/bin/calibre_and_sync.sh
+set -euo pipefail
+
+export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
+
+# Start calibre in the foreground and wait for it to exit
+calibre
+
+# Preview changes after Calibre closes
+rclone sync --dry-run -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false
+#+end_src
+
+It can be made more fancy if necessary, but should ideally just be customized
+for each machine. In any case the script is mostly to be used from a ~.desktop~
+file, e.g. in =~/.local/share/applications/CaliSync.desktop=.
+
+#+attr_html: :title ~/.local/share/applications/CaliSync.desktop
+#+begin_src ini
+[Desktop Entry]
+Type=Application
+Name=CaliSync
+Exec=/home/username/.local/bin/calibre_and_sync.sh
+Icon=calibre-gui
+GenericName=E-book library management with cloud sync
+Comment=Start Calibre and sync library with pCloud
+Terminal=false
+Categories=Office;Utility;
+#+end_src
+
+Do keep in mind that environment variables are not expanded, so generalizing
+this would require a suitable dotfile management system like ~chezmoi~ (as [[https://github.com/HaoZeke/Dotfiles/commit/7e6fbb192135fa43ea55638c5722ea4cd528b52d][seen
+here]]).
+*** Visual Tweaks
+The script discussed in the previous section is fine, but it is often nicer to
+have a visual indication of what's going on in terms of the upload, especially
+if there are a lot of files.
+#+begin_src bash
+#!/bin/bash
+# $HOME/.local/bin/calibre_and_sync.sh
+set -euo pipefail
+
+export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
+
+# Start Calibre and wait
+calibre
+
+# Setup and run sync
+zenity --notification --text="Previewing changes"
+(
+  rclone sync --dry-run -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false 2>&1 | \
+  while read -r line; do
+    echo "# $line"
+  done
+) |
+zenity --progress \
+  --title="Syncing Calibre Library with pCloud" \
+  --text="Previewing changes..." \
+  --percentage=0 \
+  --pulsate \
+  --auto-close \
+  --auto-kill
+zenity --notification --text="Preview completed"
+#+end_src
+
+This is nice, but doesn't actually show the full progress. ~zenity~ doesn't
+support embedding a terminal, so the only other option is to spawn one directly
+(passing ~RCLONE_PASSWORD_COMMAND~ via the environment avoids nested shell
+quoting issues):
+
+#+begin_src bash
+#!/bin/bash
+# $HOME/.local/bin/calibre_and_sync.sh
+set -euo pipefail
+
+export RCLONE_PASSWORD_COMMAND='secret-tool lookup service rclone user calisync'
+
+# Start Calibre and wait
+calibre
+
+# Setup and run sync
+zenity --notification --text="Previewing changes"
+foot -- rclone sync --dry-run -P "$HOME/CalibreLibs/Synced" pCloud:/Calibre --ask-password=false
+zenity --notification --text="Preview completed"
+#+end_src
+
+*** Update (December 2026)
 
 I keep the working directory on a local disk. One machine edits it.
 Close calibre completely, including the tray icon, and stop any other
 program that can change the library before making the copy.
 
-*** A dated copy with ~rclone~
-:PROPERTIES:
-:CUSTOM_ID: rclone-pros
-:END:
 I called the remote ~pCloud~ in ~rclone config~. Change the name and the
 local path to suit. This is a separate command I run when I'm through
 editing. The example assumes Bash.
@@ -21028,10 +21259,6 @@ there may be a newer directory on the remote which has never passed
 the check. The [[https://rclone.org/commands/rclone_check/][download check]] reads the files back, so allow for that
 traffic.
 
-*** What this costs
-:PROPERTIES:
-:CUSTOM_ID: rclone-cons
-:END:
 This keeps a full copy for each date. For a large library that gets
 expensive. I used to use [[https://rclone.org/commands/rclone_sync/][rclone sync]] here. If I'd removed a book on the
 laptop, that command could remove the other copy as well. With a
@@ -21060,33 +21287,51 @@ there. I go back to the first machine to correct an author or add a
 book. There's no merge of two copies of ~metadata.db~ in this arrangement.
 
 ** Integrating with ~zotero~
-I used Zotero for my references when I wrote this. I've since moved to
-Ridley. The useful Zotero setting was the
-[[https://www.zotero.org/support/preferences/advanced#linked_attachment_base_directory][Linked Attachment Base Directory]][fn:1].
-
-Suppose the EPUB is at ~Author/Title/book.epub~ under the library root.
-Set the base directory on each machine to the root of its local copy.
-The relative part of the path can then be the same on both, even when
-the home directories differ. If I switch to a new snapshot I have to
-point Zotero at the new base.
+I've discussed working with [[My Life in E-ink][Zotero before]] (my own reference workflow has since
+moved to Ridley, though the attachment-linking pattern still applies to Zotero),
+and when working with cloud synced calibre libraries, to prevent duplication of
+files, relative linking of base directory attachments works really well[fn:1].
+[[https://turtletech.us/posts/mendeley-to-zotero-ridley/][TurtleTech has a solid writeup]] on the full WebDAV sync setup, which also covers
+migrating from Mendeley.
 
 #+DOWNLOADED: screenshot @ 2024-07-06 12:46:20
 #+CAPTION: Zotero settings for linking files consistently
 [[file:images/Integrating_with_~zotero~/2024-07-06_12-46-20_screenshot.png]]
 
-This setting applies to linked attachments. It doesn't transfer a book.
-Zotero's [[https://www.zotero.org/support/attaching_files][stored attachments]] use a different mechanism. I let calibre
-handle the filenames. A rename in Zotero can leave calibre looking in
-the wrong place, and the converse holds too.
+Some reasons to do this:
+
+- The main goal of this is to enable keeping notes per-book
+  + Also to get easy access without duplicated files. Linked attachments
+    need a [[https://www.zotero.org/support/preferences/advanced#linked_attachment_base_directory][base directory]] on each machine. Zotero doesn't transfer them.
+- Allows easier, more natural ~bibtex~ handling in Zotero, without going through
+  a sync plugin like [[https://forums.zotero.org/discussion/60898/calibre-zotero-metadata-importer-plug-in][ZMI]]
+
+However:
+- Do *not* rename from Zotero, this will break integration with Calibre
 
 ** Conclusions
-Most of the time I only want to carry on reading a book in
-[[https://koreader.rocks/][KOReader]]. For that I can copy the EPUB alone. It's when I want to browse
-the same catalogue on the other machine that it's worth moving the whole
-directory.
+With this setup, it is now fairly trivial to sync libraries across devices, and
+thus, to take advantage of suitably large storage devices and local ~calibre~
+readers. Android devices and ~calibre~ library support has been a bit of a
+roller-coaster, especially since Calibre Companion was [[https://www.mobileread.com/forums/showthread.php?t=348027][sold off and abandoned]],
+but for now, it works, as does [[https://calibresync.bitbucket.io/][Calibre Sync]] and [[https://koreader.rocks/][KoReader]]. That being said,
+pairing this setup with something like [[https://foldersync.io/][FolderSync]] and
+[[https://www.appbrain.com/app/leger-calibre/com.calibre.local][Leger Calibre]] would be ideal, but Leger Calibre has gone the [[https://www.mobileread.com/forums/showthread.php?t=267147&highlight=leger+calibre][way of the dodo]],
+leaving one with precious few options, though [[https://koreader.rocks/][KoReader]] is still the best
+option for local ~calibre~ management without cover information.
 
-The first version of these notes used rclone 1.63.1, pCloud 1.14.0,
-rsync 3.2.7 and Zenity 3.44.2.
+*** ~reprex~ addendum
+The examples from August 2023 used the following versions.
+#+begin_example
+rclone version
+rclone v1.63.1
+# pcloud 1.14.0
+rsync --version
+rsync  version 3.2.7  protocol version 31
+Copyright (C) 1996-2022 by Andrew Tridgell, Wayne Davison, and others.
+zenity --version
+3.44.2
+#+end_example
 
 [fn:1] As first [[https://librarian.blogs.princeton.edu/2013/05/organizing-my-research-life-updated/][noted here]] by Wayne Bivens-Tatum
 * DONE Lowering resource usage with ~foot~ and ~systemd~ :@notes:workflow:tools:sway:wayland:systemd:
