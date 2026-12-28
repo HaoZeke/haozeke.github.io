@@ -102,3 +102,48 @@ CHECK
 #+end_src
 
 The three tests are ~parent and child~, ~handles~ and ~capsules~.
+
+** Timing parts 1 and 4
+
+There are two rather different questions in [[file:measurements/fibonacci.csv][fibonacci.csv]]. How long does it
+take me to run the example in a new Python interpreter? Having imported
+~fib~, how long does it take me to call ~fib.fib(a)~? I have kept both sets
+of numbers. The former includes printing the array and waiting for Python
+to exit. It needn't involve a cold filesystem cache.
+
+I used one physical core of an Intel Xeon Gold 6248R (3.00 GHz) on an
+otherwise idle compute node with GCC 14.3.0. The following commands build
+the examples from the listings. Each output directory should be new.
+
+#+begin_src bash
+cd repro/f2py-series
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+run=(uv run --no-project --python 3.13.18 --with numpy==2.5.5 --with meson==1.13.1
+     --with ninja==1.13.2 --with Cython==3.3.2 --with packaging==26.4)
+for example in fibonacci points
+do
+    "${run[@]}" python timings.py "$example" --output "build/$example"
+done
+#+end_src
+
+~elapsed_ns~ is the time for the entire run. Divide it by ~n~ for the
+average per call within a loop. I alternate the order of a pair and rotate
+the starting point for the longer lists. ~order~ gives the position within
+a round. Trials -5 through -1 are warmups. The plots use trials 0 through
+24. The bars span the first and third quartiles with a tick at the median.
+
+In [[file:measurements/points.csv][points.csv]] I start afresh with ~(1, 10, 2)~ for each timing. The check on
+the coordinates is outside the loop. I subtract the time for the ~for~
+loop from that for the list comprehension *within* each trial. Similarly
+the ratios printed by [[file:timings.py][timings.py]] are computed before taking the median.
+Both comparisons are for these runs on one processor.
+
+To draw the figures from the CSV files here, run
+
+#+begin_src bash
+uv run --no-project --python 3.13.15 --with matplotlib==3.11.2 --with numpy==2.5.5 \
+    python plot_timings.py --output build/figures
+#+end_src
+
+For your own numbers, put the two ~times.csv~ files in one directory as
+~fibonacci.csv~ and ~points.csv~ and pass that directory to ~--input~.
