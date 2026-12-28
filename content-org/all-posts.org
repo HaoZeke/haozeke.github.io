@@ -12758,7 +12758,6 @@ elemental real(dp) function dsin(x) result(r)
 real(dp), parameter :: pi = 3.1415926535897932384626433832795_dp
 real(dp), intent(in) :: x
 real(dp) :: y
-integer :: n
 if (abs(x) < pi/2) then
     r = kernel_dsin(x)
 else ! fold to pi/2
@@ -12770,22 +12769,25 @@ else ! fold to pi/2
     r = kernel_dsin(y)
 end if
 end function
-! Implement kernel_dsin with Sollya (read post)
+include 'kernel_dsin.inc'
+end module lfortran_intrinsic_sin
 #+end_src
 The general approach to testing this is then:
 #+attr_html: :title test_sina.f90
 #+begin_src fortran
 program main
   use :: lfortran_intrinsic_sin, only: sin2 => dsin
-  real(kind=8) :: x,y
-  integer(kind=8) :: i
+  use iso_fortran_env, only: dp => real64
+  implicit none
+  real(dp) :: y
+  integer :: i
   do i=1,1000000
-     y = real(i)/100.0
+     y = real(i,dp)/100.0_dp
      print*, y, abs(sin(y)-sin2(y))
   end do
 end program
 #+end_src
-Which can be compiled with:
+Which can be compiled with (after saving ~kernel_dsin.inc~ below in the same directory):
 #+begin_src bash
 gfortran -ffree-line-length-none lfortran_intrinsic_sin.f90 test_sina.f90 && ./a.out
 #+end_src
@@ -12804,6 +12806,7 @@ p;
 #+end_src
 Where the signature of ~remez~ is ~func, degree, interval, default=1, quality=1e-5, bounds=[0;infty]~;
 Now we can implement ~kernel_dsin~ as follows:
+#+attr_html: :title kernel_dsin.inc
 #+begin_src fortran
 elemental real(dp) function kernel_dsin(x) result(res)
   real(dp), intent(in) :: x
@@ -12818,8 +12821,13 @@ gfortran -ffree-line-length-none lfortran_intrinsic_sin.f90 test_sina.f90 && ./a
 awk 'NR == 1 || $2 < min {line = $0; min = $2}END{print line}' remez16
 awk 'NR == 1 || $2 > max {line = $0; max = $2}END{print line}' remez16
 #+end_src
+With ~gfortran~ 16.2.1 the largest absolute difference on this grid is
+$3.898\times10^{-13}$ at $x=9999.69$. The distinction between the error
+in the polynomial and that in reducing the argument came up again in
+my [[/posts/leshouches-2021-meta/][Les Houches talk]].
+
 *** Taylor and Chebyshev
-To extract information from the "certified" functions in ~Sollaya~ we need to remember that the return value is a list.
+To extract information from the "certified" functions in ~Sollya~ we need to remember that the return value is a list.
 #+begin_src bash
 nix-shell -p sollya rlwrap
 rlwrap -A sollya
@@ -12839,12 +12847,12 @@ Where ~taylorform16~ contains:
 #+begin_src bash
 f=sin(x);
 d=[-pi/2;pi/2];
-p=taylorform(f,16,d);
+p=taylorform(f,16,0,d,absolute);
 p[0];
 #+end_src
 This workflow can be easily extended into a script based runner.
 ** Better Polynomials
-Some basic understanding of series expansions and / or visual inspection would make it clear that for ~sin~ at-least; the odd terms are essentially $0$. ~Sollya~ can handle these; as described in @mullerElementaryFunctions2016. We opted to go the rounding error route.
+Some basic understanding of series expansions and / or visual inspection would make it clear that for ~sin~ at-least; the even terms are essentially $0$. ~Sollya~ can handle these; as described in @mullerElementaryFunctions2016. We opted to go the rounding error route.
 ** Rounding Errors
 With Ondrej, we were able to isolate the inaccuracy in our pure ~fortran~ implementation and we realized it stemmed from the manner in which our argument reduction is carried out. This is a well known problem with attempted solutions from 1980s @payneRadianReductionTrigonometric1983a (including a related implementation [[http://ftp.netbsd.org/pub/NetBSD/NetBSD-current/src/lib/libm/arch/vax/n_sincos.S][in BSD]])[fn:wherewhysohist]. In particular, as per this [[https://www.csee.umbc.edu/~phatak/645/supl/Ng-ArgReduction.pdf][WG document of the SunPro group]] @ngArgumentReductionHuge2006 describing the canonical implementation; the error is actually from the division and difference. This is also touched upon elsewhere in the literature, @brisebarreNewRangeReductionAlgorithm2005 and @defourNewRangeReduction, along with @mullerHandbookFloatingPointArithmetic2018 . Naturally one of first places to check is the relevant [[http://www.open-std.org/JTC1/SC22/WG11/docs/n462.pdf][ISO draft standard on elementary functions]] @ISOIECSTANDARD .
 
@@ -12999,16 +13007,23 @@ The method to calculate the exponent is largely taken from @detreyParameterizedF
 2. For the remaining part, use a 16th order Remez between ~[0,1]~, something like ~p=remez(exp(x),16,[0,1],default,1e-16,1e-30);~
 This is clearly a terrible idea, and there are far better approaches, however, it will suffice for now.
 *** Better Trigonometric Functions
-Visual inspection and basic trigonometry (along with series expansions) brings about the understanding that our polynomial approximation should only contain odd terms. This is easily accomplished in Sollya with [[https://www.sollya.org/sollya-4.1/help.php#fpminimax][fpminimax]].
-#+begin_src bash
-P = fpminimax(sin(x),[|1,3,5,7,9,11,13,15,17,19,21|],[|1,D...|],[-pi/2;pi/2], fixed, relative);
+Visual inspection and basic trigonometry (along with series expansions) brings about the understanding that our polynomial approximation should only contain odd terms. This is easily accomplished in Sollya with [[https://www.sollya.org/sollya-8.0/help.php?name=fpminimax][fpminimax]].
+#+begin_src text
+I = [-pi/2;pi/2];
+P = fpminimax(sin(x),[|1,3,5,7,9,11,13,15,17,19,21|],
+              [|1,53,53,53,53,53,53,53,53,53,53|],I,fixed,relative);
+degree(P);
 #+end_src
 We can also compute the supnorm of the approximation over the interval:
-#+begin_src bash
-supnorm(P,sin(x),[-pi/2;pi/2],relative,2^(-40));
+#+begin_src text
+supnorm(P,sin(x),I,relative,2^(-40));
 #+end_src
-Which for the seventh order polynomial above turns out to be around 2E-17 throughout. The double word (DD) variant is not worth the extra effort, since the real issue with the approximation here is still the range reduction.
-** Conclusions
+Which for the polynomial of degree 21 above turns out to be around 2.29E-17. The double word (DD) variant is not worth the extra effort, since the real issue with the approximation here is still the range reduction.
+
+With ~Sollya~ 8.0 I get an upper bound of $2.286\times10^{-17}$ on the
+relative error, assuming exact evaluation. Stopping the list of powers
+at 7 gives me $1.1521\times10^{-6}$ instead.
+
 I like writing; but somehow this was one of the most difficult things to write about; mostly because I'm still itching to get back to the codebase. I believe this is probably a good sign. Surprisingly, GSoC21 turned out to be one of my most enriching experiences as a developer till date. Unsurprising given the fantastic people involved, actually. There is very much left to be said about ~LFortran~, some of which will be said by me at the [[https://web.archive.org/web/20210822135151/https://tcevents.chem.uzh.ch/event/14/contributions/69/][upcoming FortranCon 2021]], and in other outlets.
 ** Reading list
 The six references cited across this closing report (Čertík et al.'s ~dftatom~
