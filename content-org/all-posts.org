@@ -13040,27 +13040,30 @@ The school was an enriching experience, as I mentioned in passing to one of the 
 CLOSED: [2021-09-23 Thu 05:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: numpy-meson-f2py
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_DESCRIPTION: Build a Fibonacci extension with f2py and Meson. Compare what ctypes, Cython and the NumPy C API pass to Fortran and what comes back.
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-Exploring ~meson~ for interfacing ~fortran~ and ~python~ via ~f2py~ and standard techniques, with benchmarks.
+I wanted to know what ~f2py -c~ had done by the time I could
+type ~import fib~. So I took the build apart.
 #+end_quote
 ** Background
-A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][recent post]] gauging community interest in ~f2py~ brought to light (among other
-aspects) the fact that the build systems of ~f2py~ are rather opaque to the end
-user. There are good reasons for this, since many of the tools discussed in this
-post were not around / in any shape to be used during the active development of
-~f2py~[fn:whynomake].
+A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][discussion on Fortran Discourse]] got me thinking about the
+files ~f2py~ leaves behind. If I already have a project that
+builds a Fortran library, which of those files do I need to
+compile to get at it from Python?
 
-An update for those of you who simply want to compile ~fib1.f~. The rather
-convoluted business of assembling a Meson project by hand below is what I
-wanted to understand in 2021. With [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] we can ask
-~f2py~ to do it for us. I've kept the ~numpy.distutils~ build tree and the
-timings for comparison.
+If you have ~fib1.f~ handy, skip to [[*Compiling with Meson][the one-line build]].
+In 2021 I had to put the Meson project together by hand. With
+[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] I can now ask ~f2py~ to do it. I'd still
+like to see what goes into that extension, so we'll build it
+both ways.
 ** The Fibonacci example
-Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
+I'll borrow the Fibonacci subroutine from the [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][f2py guide]].
+Seven numbers are quite enough to tell whether we've passed
+the length correctly.
 #+name: fib-fixed-source
 #+attr_html: :title fib1.f
 #+begin_src fortran
@@ -13085,11 +13088,9 @@ C
 C END FILE FIB1.F
 #+end_src
 
-I had left the declaration of ~I~ to the compiler. This works
-quite nicely with a bare ~gfortran fib1.f main.f~. Somewhat less
-so with the ~meson.build~ below, which gives me ~-fimplicit-none~
-with ~gfortran~ at warning level 3. Hence the rather innocuous
-~, I~ in the declaration above.
+I left out the declaration of ~I~ the first time round. With
+implicit typing that's an integer. With ~implicit none~ it is a
+compiler error. I've written out the declaration in both versions.
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+name: fib-free-source
@@ -13114,7 +13115,9 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-Note that this program in its current form is not really an executable, as it is essentially a subprogram; and needs to be coupled to a ~main~ program to work from ~fortran~. This does not concern us really since we will be primarily using ~python~ to drive user interaction. However, for completeness (~gfortran main.f fib1.f~):
+Before bringing Python into the picture I like to have a small
+Fortran caller. For the fixed form files run
+~gfortran fib1.f main.f -o fixed~ and then ~./fixed~.
 #+name: fib-fixed-test
 #+attr_html: :title main.f
 #+begin_src fortran
@@ -13126,7 +13129,9 @@ Note that this program in its current form is not really an executable, as it is
       END PROGRAM
 #+end_src
 
-Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
+For the free form files use ~gfortran fib1.f90 main.f90 -o free~
+and ~./free~. Compile the module first so that ~main.f90~ can
+~use~ it.
 #+name: fib-free-test
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -13142,8 +13147,9 @@ end program main
 
 ** Compiling with Meson
 
-With the fixed form file above, a C compiler, a Fortran compiler, Meson
-and Ninja on the path, the entire exercise boils down to
+Start with ~fib1.f~ in a directory of its own. I have NumPy,
+Meson and Ninja in the Python environment, and a C and a Fortran
+compiler on the path.
 
 #+begin_src bash
 python -m numpy.f2py -c fib1.f -m fib --backend meson
@@ -13164,13 +13170,16 @@ form file instead, the extra ~module fib1~ is visible in Python. The call
 is ~fib.fib1.fib(a)~.
 
 ** NumPy Distutils
-The following is the build with Python 3.9 and the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils backend]] I used
-for the timings.
+For comparison, here's the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils build]] I timed in
+2021 with Python 3.9. This section records what I saw then.
+The commands from [[*Meson and F2PY][the next section]] work with a current NumPy.
 #+begin_src bash
 f2py -m fib -c fib1.f
-python -c "import fib; import numpy as np; a=np.zeros(7); fib.fib(a); print(a); exit();"
+python -c "import fib, numpy as np; a=np.zeros(7); fib.fib(a); print(a)"
 #+end_src
-This is good enough, and there are standard extensions to expose more information to the binding, detailed [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][in the documentation]]. That, however isn't the point. The ~-c~ flag, convenient in many ways though it is, is a proxy for a rather more involved set of files.
+There are [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][directives]] I can put in the Fortran source to
+change the interface. Here I want to see what the build has
+already done with the file as it stands.
 #+begin_src bash
 mkdir blah
 f2py -m fib -c fib1.f --build-dir blah
@@ -13205,20 +13214,23 @@ if __name__ == "__main__":
     setup(name = 'fib', ext_modules = [ fibby ])
 #+end_src
 
-Which can then be built simply with:
+I could then find the shared library with
 #+begin_src bash
 python setup.py build
 ag -g .so
 # build/lib.macosx-10.9-x86_64-3.9/fib.cpython-39-darwin.so
 #+end_src
 
-However this does not scale very well with more general build systems, though a
-custom command approach for ~CMake~ and ~scikit-build~ is a [[https://github.com/Nicholaswogan/skbuild-f2py-examples][nice workaround by
-Nick Wogan]].
+For a project that already uses CMake, [[https://github.com/Nicholaswogan/skbuild-f2py-examples][Nick Wogan's examples]]
+show how to put the generation step in a custom command.
 ** Meson and F2PY
-As ~scipy~ [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moves towards meson]] mainly driven by [[https://rgommers.github.io/][Ralf Gommers]], it makes sense to look into its use to drive the compilation of an extension module as well. We start by generating the files for the interface.
-#+begin_src bash
-f2py fib1.f -m fib
+[[https://rgommers.github.io/][Ralf Gommers]] was working on [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moving SciPy to Meson]]. That gave
+me a good excuse to try it on a considerably smaller project.
+
+Dropping ~-c~ from ~f2py fib1.f -m fib -c~ left me with this
+output in 2021. Look at the case of ~FIB~.
+
+#+begin_example
 Reading fortran codes...
 	Reading file 'fib1.f' (format:fix,strict)
 Post-processing...
@@ -13230,10 +13242,12 @@ Building modules...
 		Constructing wrapper function "FIB"...
 		  FIB(A,[N])
 	Wrote C/API module "fib" to file "./fibmodule.c"
-#+end_src
-I had originally suggested editing ~fibmodule.c~. Rather silly, since the
-first thing I do on changing ~fib1.f~ is regenerate the file. Have ~f2py~
-[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]] instead. In a directory with just ~fib1.f~,
+#+end_example
+
+I had suggested editing ~fibmodule.c~. The first thing I do
+when I change ~fib1.f~, of course, is regenerate ~fibmodule.c~.
+It makes more sense to ask ~f2py~ to [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]]. Start
+again with just ~fib1.f~.
 
 #+begin_src bash
 python -m numpy.f2py --lower -m fib fib1.f
@@ -13258,7 +13272,7 @@ py3 = py_mod.find_installation()
 py3_dep = py3.dependency()
 
 incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
+  ['-c', 'import numpy; print(numpy.get_include())'],
   check : true
 ).stdout().strip()
 
@@ -13274,24 +13288,24 @@ py3.extension_module('fib',
            install : true)
 #+end_src
 
-Now we're all set.
+Now I can build the extension and try the import in the build
+directory. The parentheses leave my shell in the source tree.
 #+begin_src bash
 meson setup builddir
 meson compile -C builddir
-cd builddir
-python -c "import fib; import numpy as np; a=np.empty(7); fib.fib(a); print(a); exit();"
+(cd builddir && python -c "import fib, numpy as np; a=np.empty(7); fib.fib(a); print(a)")
 #+end_src
-This makes for a far more pleasant experience, since ~meson~ works well with larger projects as well. However, note the sizes (and complexities) of the ~C~ portions.
-#+begin_src bash
-wc -l fortranobject.c fortranobject.h fibmodule.c
-    1107 fortranobject.c
-     132 fortranobject.h
-     372 fibmodule.c
-    1611 total
-#+end_src
-Not something we'd probably like to mess around with. Standardization reduces the burden of user-code, as we will see in the next section.
+
+Of the C files, ~fibmodule.c~ depends on our subroutine.
+~fortranobject.c~ and its header come with NumPy. That distinction
+is useful when I change the arguments to ~fib~. I have to
+regenerate the first file. I can use the same two support files
+for the other subroutines in the library.
 ** Standard Bindings
-The standard compliant approach was aptly covered almost a decade ago by [[https://ondrejcertik.com/][Ondřej Čertík]] and codified in his [[https://www.fortran90.org/src/best-practices.html#python-interface][fortran90 best practices guide]]. We start by updating our free-form code to be compliant with newer ~ISO_C_BINDING~ guidelines.
+Let's try the interface in [[https://www.fortran90.org/src/best-practices.html#python-interface][Ondřej Čertík's guide]]. From here on
+~fib1.f90~ refers to the version below. Keep it and the relevant
+~meson.build~ in a separate directory for each wrapper, since
+two of them use the same Python module name.
 #+name: fib-bind-source
 #+attr_html: :title fib1.f90
 #+begin_src f90
@@ -13315,7 +13329,10 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~ attribute. Also, to reduce the number of pointers for easy to copy types, we used ~value~; which causes behavior similar to the pass-by-value model. With this, the a ~C~ driver can be as simple as:
+~bind(c, name='c_fib')~ gives us the label to use in C. The
+~value~ attribute on ~n~ is why the prototype below takes an
+~int~. We pass the address of the first element for ~a~. The
+kinds ~c_int~ and ~c_double~ are supplied by ~iso_c_binding~.
 #+name: fib-c-test
 #+attr_html: :title fibby.c
 #+begin_src C
@@ -13324,18 +13341,19 @@ The main differences are the ~c_type~ declarations and the ~bind(c,name='blah')~
 
 void c_fib(double *a, int n);
 
-int main(int argc, char* argv[argc+1]) {
+int main(void) {
     puts("Fortran fib from C:");
     int n=7;
     double a[n];
     c_fib(a, n);
     for (int i=0; i<n; i++) {
         printf("%f ",a[i]);
-    };
+    }
+    putchar('\n');
     return EXIT_SUCCESS;
 }
 #+end_src
-This can now be built via:
+To link the two object files I use the Fortran driver.
 #+begin_src bash
 gfortran -c fib1.f90
 gcc -c fibby.c
@@ -13343,14 +13361,13 @@ gfortran fibby.o fib1.o -o fibby
 ./fibby
 #+end_src
 *** ~ctypes~ Wrapper
-Which brings me to a rather amusing bit. What exactly did we need
-~cfib.c~ for? The declaration ~void c_fib(double *a, int n)~ tells the C
-compiler how to call ~c_fib~. The symbol itself is in ~fib1.o~, so on Linux
-we can get away with just
+What did I need ~fibby.c~ for? It gave me a caller. The symbol
+~c_fib~ itself is in the Fortran object file. So on Linux I can
+make a shared library from the Fortran source alone.
 #+begin_src bash
 gfortran -fPIC -shared -o libfib.so fib1.f90
 #+end_src
-We can work with this in ~python~ as:
+We still need to tell ~ctypes~ what that function takes.
 #+name: fib-ctypes
 #+begin_src python
 from ctypes import CDLL, POINTER, c_int, c_double
@@ -13359,12 +13376,18 @@ fibby = CDLL("./libfib.so")
 fibby.c_fib.argtypes = (POINTER(c_double), c_int)
 fibby.c_fib.restype = None
 a = np.zeros(7)
-fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(7))
+fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(a.size))
 print(a)
 #+end_src
-I rather like the fact that the entire C file has disappeared[fn:wherecomplexity].
-Remember to set [[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back from a
-function. What we get back from our subroutine is in ~a~.
+I rather like the fact that the C file has disappeared. Its
+prototype has moved to the two lines setting ~argtypes~ and
+[[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back. Our
+subroutine returns nothing and writes to ~a~.
+
+That pointer doesn't carry the array's length, strides or type.
+Here I made ~a~ myself, so I know it's a contiguous vector of
+seven doubles. Taking a slice like ~a[::2]~ would break that
+assumption.
 
 *** Cython wrapper
 
@@ -13391,7 +13414,7 @@ def fib(double[::1] a):
     return out
 #+end_src
 
-This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html][Cython is supported]].
+[[https://mesonbuild.com/Cython.html][Meson can run Cython]] as part of the build.
 #+name: fib-cython-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13411,30 +13434,31 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-As before.
+Use the ~fib1.f90~ with the C binding alongside ~fibby.pyx~.
 #+begin_src bash
 meson setup bdircython
 meson compile -C bdircython
-cd bdircython
-python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
+(cd bdircython && python -c "import fibby, numpy as np; print(fibby.fib(np.empty(7)))")
 #+end_src
 
-Note the difference in the calling semantics here. Also, recall that ~.pyx~ files are actually used to generate ~C~ code.
+This time ~fibby.fib~ returns the result. If I had used the
+same call as in the first example and then printed ~a~ I'd be
+looking at the uninitialised contents of ~np.empty~.
+
+To look at the C generated from ~fibby.pyx~ I give it a name of
+its own. ~fibby.c~ is already the name of the C driver above.
 
 #+begin_src bash
-cython fibby.pyx
-wc -l fibby.c
-    6376 fibby.c
+cython -o generated-fibby.c fibby.pyx
+wc -l generated-fibby.c
 #+end_src
 
-This is vastly more code compared to the ~f2py~ generated wrapper code; which
-seems pretty unattractive.
-
 *** Python-C API
-Incidentally, a Fibonacci sequence is a particularly poor example of a
-~ufunc~. Split the vector in two and run the same loop on each half. We
-have two zeroes, two ones, and a fairly unhappy mathematician. NumPy can
-quite legitimately call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more than once.
+Fibonacci numbers make a poor ~ufunc~. Imagine splitting the
+output after four elements. Starting the recurrence afresh on
+the second chunk gives us $0,1,1,2,0,1,1$. We wanted
+$0,1,1,2,3,5,8$. NumPy is free to call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more
+than once.
 
 I find it easier to ask [[https://numpy.org/doc/stable/reference/c-api/array.html][NumPy]] for the space and call the subroutine once
 from ~fibbyhand.c~. ~c_int~ on the Fortran side is why I have to bother
@@ -13482,7 +13506,8 @@ PyMODINIT_FUNC PyInit_fibby(void)
     return PyModule_Create(&module);
 }
 #+end_src
-Compiling this with ~meson~ is a snap.
+This file includes ~numpy/arrayobject.h~, so Meson needs to
+know where NumPy keeps its headers.
 #+name: fib-extension-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13497,7 +13522,7 @@ py3 = py_mod.find_installation()
 py3_dep = py3.dependency()
 
 incdir_numpy = run_command(py3,
-  ['-c', 'import os; os.chdir(".."); import numpy; print(numpy.get_include())'],
+  ['-c', 'import numpy; print(numpy.get_include())'],
   check : true
 ).stdout().strip()
 
@@ -13510,31 +13535,36 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-We can compile this much the same as the others.
+From the directory with ~fibbyhand.c~ and ~fib1.f90~,
 #+begin_src bash
 meson setup bdircythonhand
 meson compile -C bdircythonhand
-cd bdircythonhand
-python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
+(cd bdircythonhand && python -c "import fibby, numpy as np; print(fibby.fib(np.empty(7)))")
 #+end_src
 One mildly annoying detail here is the conversion of the array dimension,
 an ~npy_intp~, to an ~int~. Changing the cast alone does nothing for an
 array whose length does not fit.
 
 ** Benchmarks
-I have left the timings from 2021 in, including the run with my original
-handwritten loop. The listings above have changed.
-We can use [[https://lib.rs/crates/hyperfine][hyperfine]] for basic benchmarks.
+These are my timings from 2021. I've changed the listings since
+then, including the hand-written loop. I used [[https://lib.rs/crates/hyperfine][hyperfine]] to time
+a whole invocation of Python. The 155.4 ms in this sample output
+doesn't match any of the five means in the table.
+
 #+begin_src bash
 hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"' --warmup 5 -s full -r 25
+#+end_src
+
+#+begin_example
 Benchmark #1: python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"
   Time (mean ± σ):     155.4 ms ±   9.7 ms    [User: 133.1 ms, System: 40.2 ms]
   Range (min … max):   145.6 ms … 190.4 ms    25 runs
-#+end_src
-Results for the various approaches are collected below in Table [[tbl:bench]].
+#+end_example
+
+The means in Table [[tbl:bench]] are the ones I recorded for the comparison.
 
 #+name: tbl:bench
-#+caption: The results are for 25 runs with 5 warmup for ~np.empty(7)~ as the input
+#+caption: Elapsed time in 2021 for ~np.empty(7)~, with five warmups and 25 measured runs per command.
 | *Command*                   | *Mean [ms]* | *Min [ms]* | *Max [ms]* |
 |-----------------------------+-------------+------------+------------|
 | Handwritten NumPy-C-Fortran | 126.0 ± 3.9 |      119.8 |      136.8 |
@@ -13551,31 +13581,19 @@ call I would move the imports and the allocation out of the loop and
 leave ~print~ well alone.
 
 ** Conclusions
-The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
-~a~. There I want to pass the three coordinates together, and retain the
-names ~x~, ~y~ and ~z~ in Python.
+What I keep coming back to is the difference between
+~fib.fib(a)~ and ~b = fibby.fib(a)~. In one case I have to
+supply the space and in the other I get a new array. That's
+a decision I'd like to make before writing any C.
 
-~f2py~, like ~Fortran~, is here to stay. As the standards strive towards better
-compliance with ~C~ however, it also gets larger and rather more
-complicated [fn:reallylarger]. One thing which was not covered here was the
-actual ~ISO_Fortran_binding.h~[fn:findex] and other modifications to the ~C~
-code while interpolating with Fortran itself.
+In the [[https://rgoswami.me/posts/cython-derivedtype-f2py/][next example]] I want to pass a point to Fortran. I'll give
+it a dictionary with ~x~, ~y~ and ~z~. Which object should I
+look at when the call returns?
 
-To hold its place in the larger ecosystem, ~f2py~ will be essential in
-protecting the average user from the standard itself, automatically providing
-optimal bindings for users as initially planned by [[https://github.com/pearu][Pearu Peterson]]. Modernization
-efforts with  [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], Ralf, Pearu, and others at Quansight
-(including the rest of the community and [[https://rgoswami.me/about][me]]) are sure to gravitate towards generating better, more reliable
-interfaces to bridge the gaps between Fortran and Python as supported by the
-NumPy core developers[fn:spthanks]. Clearly, the way forward is to work in
-lockstep with the NumPy-C API and recent Fortran standards.
-
-[fn:wherecomplexity] This is a bit unfair, the complexity has been offloaded to the compiler, and they're notorious for not supporting newer Fortran standards
-[fn:findex] Some examples from the community [[https://fortran-lang.discourse.group/t/iso-c-binding-pass-an-array-from-c-to-fortran-edit-python-interop-content/514][are here]]
-[fn:whynomake] ~Make~, ~autotools~ and the like are definitely worse than ~np.distutils~
-[fn:whyover] It is the first example from the [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][canonical reference]]
-[fn:reallylarger] Though it is and will remain far more svelte compared to ~C++~
-[fn:spthanks] Including a special shout out to [[https://github.com/charris][Charles Harris]] for reviewing unreasonably large DOC PRs
+Many thanks to [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], [[https://rgommers.github.io/][Ralf Gommers]],
+[[https://github.com/pearu][Pearu Peterson]] and the NumPy and Quansight teams for the
+discussions on ~f2py~. A special thanks to [[https://github.com/charris][Charles Harris]] for
+reviewing some unreasonably large documentation PRs.
 * DONE 42nd Annual Conference of the TeX Users Group :@conferences:@research:presentations:ramblings:documentation:tex:
 CLOSED: [2021-08-07 Sat 15:39]
 :PROPERTIES:
