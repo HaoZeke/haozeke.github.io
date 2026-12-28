@@ -13628,6 +13628,8 @@ lockstep with the NumPy-C API and recent Fortran standards.
 CLOSED: [2021-08-07 Sat 15:39]
 :PROPERTIES:
 :EXPORT_FILE_NAME: tug-2021-meta
+:EXPORT_DESCRIPTION: A meta-post on social events and my presentation at TUG21
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 #+BEGIN_QUOTE
@@ -13648,14 +13650,16 @@ In this talk I would like to introduce the usage of TeX and templates along with
 
 - A ~pdf~ copy of the slides are embedded below
 - The ~orgmode~ source is here on the [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/TUG2021/tug21rgpres.org][site's GH repo]]
+- [[https://tug.org/tug2021/assets/pdf/tug21rgpres.pdf][Download the slides from TUG (PDF)]]
+- [[https://speakerdeck.com/rgoswami/continuous-integration-and-tex-with-org-mode][Read the slides on Speaker Deck]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="bed5bfe07de04f22a8a79c69a705c063" data-ratio="1.77966101694915" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
 ** Video
 - As seen in the [[https://tug.org/tug2021/sched.html][schedule]]:
-#+begin_export html
-<iframe width="560" height="315" src="https://www.youtube.com/embed/EnrvU6kFp8Q" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
-#+end_export
+  + [[https://www.youtube.com/watch?v=EnrvU6kFp8Q][Recording of the talk]]
+
+#+html: {{< youtube EnrvU6kFp8Q >}}
 ** Thoughts
 - We had a Zulip channel and separate streams for each talk
   + This was a bit confusing for some participants
@@ -14513,6 +14517,8 @@ This is a huge honor and will help focus and improve my efforts towards helping 
 CLOSED: [2021-09-10 Fri 13:12]
 :PROPERTIES:
 :EXPORT_FILE_NAME: leshouches-2021-meta
+:EXPORT_DESCRIPTION: A meta-post on an oral presentation around Fortran and languages
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/GSoC21.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments false :link-citations true
@@ -14534,9 +14540,35 @@ Anything tagged Fortran on this site.
 - [[file:/revealjs/lesHouches21/progLangInters.html][Best viewed here]] using a browser (in a new tab)
 - A ~pdf~ copy of the slides are embedded below
 - The ~orgmode~ source [[https://raw.githubusercontent.com/HaoZeke/haozeke.github.io/src/presentations/lesHouches21/fortran_aseViz.org][is here on the site's GH repo]]
+- [[https://speakerdeck.com/rgoswami/programming-language-interstices][Slides on Speaker Deck]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="a6e11d26499b44b2bcb1cb630803de0d" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
+
+*Errata.* In ~dsin~ I have used ~xnew~ without ever assigning anything to it.
+The line in question should read
+
+#+begin_src fortran
+y = modulo(x, 2*pi)
+#+end_src
+
+Also, I was a little hasty in blaming ~modulo~. We can dispense with
+~kernel_dsin~ altogether and compare ~sin(y)~ with ~sin(x)~. With
+~gfortran~ 16.2.1, ~real64~ and $x$ in radians I get
+
+| $x$       | Complete turns $k$ | $\sin y-\sin x$ |
+|-----------+--------------------+-----------------|
+| $1$       |                  0 |               0 |
+| $10^5$    |             15,915 |       -3.90e-12 |
+| $10^{10}$ |      1,591,549,430 |        3.40e-7  |
+
+Call the value we store for $2\pi$ in double precision $p$. For the same
+$k$ the difference between $x-kp$ and $x-2k\pi$ is $k(2\pi-p)$, even
+before we round the remainder. In the last case this works out to
+$3.90\times 10^{-7}$ radians. Multiplying by $\cos x$ gives us the
+last entry in the table. Incidentally, ~__ieee754_rem_pio2~ is the name
+of a [[https://www.netlib.org/fdlibm/e_rem_pio2.c][routine in fdlibm]].
+
 ** Video
 TBD
 ** Thoughts
