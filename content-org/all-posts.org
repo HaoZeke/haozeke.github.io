@@ -13040,30 +13040,28 @@ The school was an enriching experience, as I mentioned in passing to one of the 
 CLOSED: [2021-09-23 Thu 05:45]
 :PROPERTIES:
 :EXPORT_FILE_NAME: numpy-meson-f2py
-:EXPORT_DESCRIPTION: Build a Fibonacci extension with f2py and Meson. Compare what ctypes, Cython and the NumPy C API pass to Fortran and what comes back.
+:EXPORT_DESCRIPTION: Exploring meson for interfacing fortran and python via f2py and standard techniques, with benchmarks.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-I wanted to know what ~f2py -c~ had done by the time I could
-type ~import fib~. So I took the build apart.
+Exploring ~meson~ for interfacing ~fortran~ and ~python~ via ~f2py~ and standard techniques, with benchmarks.
 #+end_quote
 ** Background
-A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][discussion on Fortran Discourse]] got me thinking about the
-files ~f2py~ leaves behind. If I already have a project that
-builds a Fortran library, which of those files do I need to
-compile to get at it from Python?
+A [[https://fortran-lang.discourse.group/t/about-f2py-ipc-and-wrappers/1838][recent post]] gauging community interest in ~f2py~ brought to light (among other
+aspects) the fact that the build systems of ~f2py~ are rather opaque to the end
+user. There are good reasons for this, since many of the tools discussed in this
+post were not around / in any shape to be used during the active development of
+~f2py~[fn:whynomake].
 
-If you have ~fib1.f~ handy, skip to [[*Compiling with Meson][the one-line build]].
-In 2021 I had to put the Meson project together by hand. With
-[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] I can now ask ~f2py~ to do it. I'd still
-like to see what goes into that extension, so we'll build it
-both ways.
+An update for those of you who simply want to compile ~fib1.f~. The rather
+convoluted business of assembling a Meson project by hand below is what I
+wanted to understand in 2021. With [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][Meson support in NumPy]] we can ask
+~f2py~ to do it for us. I've kept the ~numpy.distutils~ build tree and the
+timings for comparison.
 ** The Fibonacci example
-I'll borrow the Fibonacci subroutine from the [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][f2py guide]].
-Seven numbers are quite enough to tell whether we've passed
-the length correctly.
+Though rather contrived and overused[fn:whyover], for the rest of this post I will assume the following Fortran program, in a variety of guises.
 #+name: fib-fixed-source
 #+attr_html: :title fib1.f
 #+begin_src fortran
@@ -13088,9 +13086,11 @@ C
 C END FILE FIB1.F
 #+end_src
 
-I left out the declaration of ~I~ the first time round. With
-implicit typing that's an integer. With ~implicit none~ it is a
-compiler error. I've written out the declaration in both versions.
+I had left the declaration of ~I~ to the compiler. This works
+quite nicely with a bare ~gfortran fib1.f main.f~. Somewhat less
+so with the ~meson.build~ below, which gives me ~-fimplicit-none~
+with ~gfortran~ at warning level 3. Hence the rather innocuous
+~, I~ in the declaration above.
 
 For the free form version, ~fib1.f90~, I'll put the subroutine in a module.
 #+name: fib-free-source
@@ -13115,9 +13115,7 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-Before bringing Python into the picture I like to have a small
-Fortran caller. For the fixed form files run
-~gfortran fib1.f main.f -o fixed~ and then ~./fixed~.
+Note that this program in its current form is not really an executable, as it is essentially a subprogram; and needs to be coupled to a ~main~ program to work from ~fortran~. This does not concern us really since we will be primarily using ~python~ to drive user interaction. However, for completeness (~gfortran main.f fib1.f~):
 #+name: fib-fixed-test
 #+attr_html: :title main.f
 #+begin_src fortran
@@ -13129,9 +13127,7 @@ Fortran caller. For the fixed form files run
       END PROGRAM
 #+end_src
 
-For the free form files use ~gfortran fib1.f90 main.f90 -o free~
-and ~./free~. Compile the module first so that ~main.f90~ can
-~use~ it.
+Along with the non-scream-case version (~gfortran fib1.f90 main.f90~):
 #+name: fib-free-test
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -13147,9 +13143,8 @@ end program main
 
 ** Compiling with Meson
 
-Start with ~fib1.f~ in a directory of its own. I have NumPy,
-Meson and Ninja in the Python environment, and a C and a Fortran
-compiler on the path.
+With the fixed form file above, a C compiler, a Fortran compiler, Meson
+and Ninja on the path, the entire exercise boils down to
 
 #+begin_src bash
 python -m numpy.f2py -c fib1.f -m fib --backend meson
@@ -13170,16 +13165,13 @@ form file instead, the extra ~module fib1~ is visible in Python. The call
 is ~fib.fib1.fib(a)~.
 
 ** NumPy Distutils
-For comparison, here's the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils build]] I timed in
-2021 with Python 3.9. This section records what I saw then.
-The commands from [[*Meson and F2PY][the next section]] work with a current NumPy.
+The following is the build with Python 3.9 and the [[https://numpy.org/doc/stable/reference/distutils_status_migration.html][distutils backend]] I used
+for the timings.
 #+begin_src bash
 f2py -m fib -c fib1.f
-python -c "import fib, numpy as np; a=np.zeros(7); fib.fib(a); print(a)"
+python -c "import fib; import numpy as np; a=np.zeros(7); fib.fib(a); print(a); exit();"
 #+end_src
-There are [[https://numpy.org/doc/stable/f2py/f2py.getting-started.html][directives]] I can put in the Fortran source to
-change the interface. Here I want to see what the build has
-already done with the file as it stands.
+This is good enough, and there are standard extensions to expose more information to the binding, detailed [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][in the documentation]]. That, however isn't the point. The ~-c~ flag, convenient in many ways though it is, is a proxy for a rather more involved set of files.
 #+begin_src bash
 mkdir blah
 f2py -m fib -c fib1.f --build-dir blah
@@ -13217,21 +13209,21 @@ if __name__ == "__main__":
     setup(name = 'fib', ext_modules = [ fibby ])
 #+end_src
 
-I could then find the shared library with
+Which can then be built simply with:
 #+begin_src bash
 python setup.py build
 ag -g .so
 # build/lib.macosx-10.9-x86_64-3.9/fib.cpython-39-darwin.so
 #+end_src
 
-For a project that already uses CMake, [[https://github.com/Nicholaswogan/skbuild-f2py-examples][Nick Wogan's examples]]
-show how to put the generation step in a custom command.
+However this does not scale very well with more general build systems, though a
+custom command approach for ~CMake~ and ~scikit-build~ is a [[https://github.com/Nicholaswogan/skbuild-f2py-examples][nice workaround by
+Nick Wogan]].
 ** Meson and F2PY
-[[https://rgommers.github.io/][Ralf Gommers]] was working on [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moving SciPy to Meson]]. That gave
-me a good excuse to try it on a considerably smaller project.
-
-Dropping ~-c~ from ~f2py fib1.f -m fib -c~ left me with this
-output in 2021. Look at the case of ~FIB~.
+As ~scipy~ [[https://labs.quansight.org/blog/2021/07/moving-scipy-to-meson/][moves towards meson]] mainly driven by [[https://rgommers.github.io/][Ralf Gommers]], it makes sense to look into its use to drive the compilation of an extension module as well. We start by generating the files for the interface.
+#+begin_src bash
+f2py fib1.f -m fib
+#+end_src
 
 #+begin_example
 Reading fortran codes...
@@ -13246,11 +13238,9 @@ Building modules...
 		  FIB(A,[N])
 	Wrote C/API module "fib" to file "./fibmodule.c"
 #+end_example
-
-I had suggested editing ~fibmodule.c~. The first thing I do
-when I change ~fib1.f~, of course, is regenerate ~fibmodule.c~.
-It makes more sense to ask ~f2py~ to [[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]]. Start
-again with just ~fib1.f~.
+I had originally suggested editing ~fibmodule.c~. Rather silly, since the
+first thing I do on changing ~fib1.f~ is regenerate the file. Have ~f2py~
+[[https://numpy.org/doc/stable/f2py/buildtools/meson.html][lower the names]] instead. In a directory with just ~fib1.f~,
 
 #+begin_src bash
 python -m numpy.f2py --lower -m fib fib1.f
@@ -13291,24 +13281,26 @@ py3.extension_module('fib',
            install : true)
 #+end_src
 
-Now I can build the extension and try the import in the build
-directory. The parentheses leave my shell in the source tree.
+Now we're all set.
 #+begin_src bash
 meson setup builddir
 meson compile -C builddir
 (cd builddir && python -c "import fib, numpy as np; a=np.empty(7); fib.fib(a); print(a)")
 #+end_src
+This makes for a far more pleasant experience, since ~meson~ works well with larger projects as well. However, note the sizes (and complexities) of the ~C~ portions.
+#+begin_src bash
+wc -l fortranobject.c fortranobject.h fibmodule.c
+#+end_src
 
-Of the C files, ~fibmodule.c~ depends on our subroutine.
-~fortranobject.c~ and its header come with NumPy. That distinction
-is useful when I change the arguments to ~fib~. I have to
-regenerate the first file. I can use the same two support files
-for the other subroutines in the library.
+#+begin_example
+    1107 fortranobject.c
+     132 fortranobject.h
+     372 fibmodule.c
+    1611 total
+#+end_example
+Not something we'd probably like to mess around with. Standardization reduces the burden of user-code, as we will see in the next section.
 ** Standard Bindings
-Let's try the interface in [[https://www.fortran90.org/src/best-practices.html#python-interface][Ondřej Čertík's guide]]. From here on
-~fib1.f90~ refers to the version below. Keep it and the relevant
-~meson.build~ in a separate directory for each wrapper, since
-two of them use the same Python module name.
+The standard compliant approach was aptly covered almost a decade ago by [[https://ondrejcertik.com/][Ondřej Čertík]] and codified in his [[https://www.fortran90.org/src/best-practices.html#python-interface][fortran90 best practices guide]]. We start by updating our free-form code to be compliant with newer ~ISO_C_BINDING~ guidelines.
 #+name: fib-bind-source
 #+attr_html: :title fib1.f90
 #+begin_src f90
@@ -13332,10 +13324,7 @@ module fib1
       end subroutine
 end module fib1
 #+end_src
-~bind(c, name='c_fib')~ gives us the label to use in C. The
-~value~ attribute on ~n~ is why the prototype below takes an
-~int~. We pass the address of the first element for ~a~. The
-kinds ~c_int~ and ~c_double~ are supplied by ~iso_c_binding~.
+The main differences are the ~c_double~ and ~c_int~ declarations and the ~bind(c,name='c_fib')~ attribute. Also, to reduce the number of pointers for easy to copy types, we used ~value~; which causes behavior similar to the pass-by-value model. With this, a ~C~ driver can be as simple as:
 #+name: fib-c-test
 #+attr_html: :title fibby.c
 #+begin_src C
@@ -13356,7 +13345,7 @@ int main(void) {
     return EXIT_SUCCESS;
 }
 #+end_src
-To link the two object files I use the Fortran driver.
+This can now be built via:
 #+begin_src bash
 gfortran -c fib1.f90
 gcc -c fibby.c
@@ -13364,13 +13353,14 @@ gfortran fibby.o fib1.o -o fibby
 ./fibby
 #+end_src
 *** ~ctypes~ Wrapper
-What did I need ~fibby.c~ for? It gave me a caller. The symbol
-~c_fib~ itself is in the Fortran object file. So on Linux I can
-make a shared library from the Fortran source alone.
+Which brings me to a rather amusing bit. What exactly did we need
+~fibby.c~ for? The declaration ~void c_fib(double *a, int n)~ tells the C
+compiler how to call ~c_fib~. The symbol itself is in ~fib1.o~, so on Linux
+we can get away with just
 #+begin_src bash
 gfortran -fPIC -shared -o libfib.so fib1.f90
 #+end_src
-We still need to tell ~ctypes~ what that function takes.
+We can work with this in ~python~ as:
 #+name: fib-ctypes
 #+begin_src python
 from ctypes import CDLL, POINTER, c_int, c_double
@@ -13382,15 +13372,9 @@ a = np.zeros(7)
 fibby.c_fib(a.ctypes.data_as(POINTER(c_double)), c_int(a.size))
 print(a)
 #+end_src
-I rather like the fact that the C file has disappeared. Its
-prototype has moved to the two lines setting ~argtypes~ and
-[[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back. Our
-subroutine returns nothing and writes to ~a~.
-
-That pointer doesn't carry the array's length, strides or type.
-Here I made ~a~ myself, so I know it's a contiguous vector of
-seven doubles. Taking a slice like ~a[::2]~ would break that
-assumption.
+I rather like the fact that the entire C file has disappeared[fn:wherecomplexity].
+Remember to set [[https://docs.python.org/3/library/ctypes.html#return-types][~restype~]]. By default ~ctypes~ expects an ~int~ back from a
+function. What we get back from our subroutine is in ~a~.
 
 *** Cython wrapper
 
@@ -13417,7 +13401,7 @@ def fib(double[::1] a):
     return out
 #+end_src
 
-[[https://mesonbuild.com/Cython.html][Meson can run Cython]] as part of the build.
+This is closer to ~f2py~ in the sense that the ~C~ code is simply hidden. It requires a compilation step typically done via ~setuptools.py~, but, this is much nicer with ~meson~ since from ~0.59.0~, [[https://mesonbuild.com/Cython.html][Cython is supported]].
 #+name: fib-cython-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13437,31 +13421,32 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-Use the ~fib1.f90~ with the C binding alongside ~fibby.pyx~.
+As before.
 #+begin_src bash
 meson setup bdircython
 meson compile -C bdircython
 (cd bdircython && python -c "import fibby, numpy as np; print(fibby.fib(np.empty(7)))")
 #+end_src
 
-This time ~fibby.fib~ returns the result. If I had used the
-same call as in the first example and then printed ~a~ I'd be
-looking at the uninitialised contents of ~np.empty~.
-
-To look at the C generated from ~fibby.pyx~ I give it a name of
-its own. ~fibby.c~ is already the name of the C driver above.
+Note the difference in the calling semantics here. Also, recall that ~.pyx~ files are actually used to generate ~C~ code.
 
 #+begin_src bash
-cython -o generated-fibby.c fibby.pyx
-wc -l generated-fibby.c
+mkdir -p cython-output
+(cd cython-output && cython -o fibby.c ../fibby.pyx && wc -l fibby.c)
 #+end_src
 
+#+begin_example
+    6376 fibby.c
+#+end_example
+
+This is vastly more code compared to the ~f2py~ generated wrapper code; which
+seems pretty unattractive.
+
 *** Python-C API
-Fibonacci numbers make a poor ~ufunc~. Imagine splitting the
-output after four elements. Starting the recurrence afresh on
-the second chunk gives us $0,1,1,2,0,1,1$. We wanted
-$0,1,1,2,3,5,8$. NumPy is free to call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more
-than once.
+Incidentally, a Fibonacci sequence is a particularly poor example of a
+~ufunc~. Split the vector in two and run the same loop on each half. We
+have two zeroes, two ones, and a fairly unhappy mathematician. NumPy can
+quite legitimately call the [[https://numpy.org/doc/stable/reference/c-api/ufunc.html][inner loop]] more than once.
 
 I find it easier to ask [[https://numpy.org/doc/stable/reference/c-api/array.html][NumPy]] for the space and call the subroutine once
 from ~fibbyhand.c~. ~c_int~ on the Fortran side is why I have to bother
@@ -13509,8 +13494,7 @@ PyMODINIT_FUNC PyInit_fibby(void)
     return PyModule_Create(&module);
 }
 #+end_src
-This file includes ~numpy/arrayobject.h~, so Meson needs to
-know where NumPy keeps its headers.
+Compiling this with ~meson~ is a snap.
 #+name: fib-extension-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -13538,7 +13522,7 @@ py3.extension_module('fibby',
   dependencies : py3_dep
 )
 #+end_src
-From the directory with ~fibbyhand.c~ and ~fib1.f90~,
+We can compile this much the same as the others.
 #+begin_src bash
 meson setup bdircythonhand
 meson compile -C bdircythonhand
@@ -13549,13 +13533,11 @@ an ~npy_intp~, to an ~int~. Changing the cast alone does nothing for an
 array whose length does not fit.
 
 ** Benchmarks
-These are my timings from 2021. I've changed the listings since
-then, including the hand-written loop. I used [[https://lib.rs/crates/hyperfine][hyperfine]] to time
-a whole invocation of Python. The 155.4 ms in this sample output
-doesn't match any of the five means in the table.
-
+I have left the timings from 2021 in, including the run with my original
+handwritten loop. The listings above have changed.
+We can use [[https://lib.rs/crates/hyperfine][hyperfine]] for basic benchmarks.
 #+begin_src bash
-hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b)"' --warmup 5 -s full -r 25
+hyperfine 'python -c "import fibby; import numpy as np; a=np.empty(7); b=fibby.fib(a); print(b); exit();"' --warmup 5 -s full -r 25
 #+end_src
 
 #+begin_example
@@ -13563,11 +13545,10 @@ Benchmark #1: python -c "import fibby; import numpy as np; a=np.empty(7); b=fibb
   Time (mean ± σ):     155.4 ms ±   9.7 ms    [User: 133.1 ms, System: 40.2 ms]
   Range (min … max):   145.6 ms … 190.4 ms    25 runs
 #+end_example
-
-The means in Table [[tbl:bench]] are the ones I recorded for the comparison.
+Results for the various approaches are collected below in Table [[tbl:bench]].
 
 #+name: tbl:bench
-#+caption: Elapsed time in 2021 for ~np.empty(7)~, with five warmups and 25 measured runs per command.
+#+caption: The results are for 25 runs with 5 warmup for ~np.empty(7)~ as the input
 | *Command*                   | *Mean [ms]* | *Min [ms]* | *Max [ms]* |
 |-----------------------------+-------------+------------+------------|
 | Handwritten NumPy-C-Fortran | 126.0 ± 3.9 |      119.8 |      136.8 |
@@ -13584,19 +13565,31 @@ call I would move the imports and the allocation out of the loop and
 leave ~print~ well alone.
 
 ** Conclusions
-What I keep coming back to is the difference between
-~fib.fib(a)~ and ~b = fibby.fib(a)~. In one case I have to
-supply the space and in the other I get a new array. That's
-a decision I'd like to make before writing any C.
+The [[https://rgoswami.me/posts/cython-derivedtype-f2py/][Cartesian point]] makes for a slightly more interesting argument than
+~a~. There I want to pass the three coordinates together, and retain the
+names ~x~, ~y~ and ~z~ in Python.
 
-In the [[https://rgoswami.me/posts/cython-derivedtype-f2py/][next example]] I want to pass a point to Fortran. I'll give
-it a dictionary with ~x~, ~y~ and ~z~. Which object should I
-look at when the call returns?
+~f2py~, like ~Fortran~, is here to stay. As the standards strive towards better
+compliance with ~C~ however, it also gets larger and rather more
+complicated [fn:reallylarger]. One thing which was not covered here was the
+actual ~ISO_Fortran_binding.h~[fn:findex] and other modifications to the ~C~
+code while interpolating with Fortran itself.
 
-Many thanks to [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], [[https://rgommers.github.io/][Ralf Gommers]],
-[[https://github.com/pearu][Pearu Peterson]] and the NumPy and Quansight teams for the
-discussions on ~f2py~. A special thanks to [[https://github.com/charris][Charles Harris]] for
-reviewing some unreasonably large documentation PRs.
+To hold its place in the larger ecosystem, ~f2py~ will be essential in
+protecting the average user from the standard itself, automatically providing
+optimal bindings for users as initially planned by [[https://github.com/pearu][Pearu Peterson]]. Modernization
+efforts with  [[https://melissawm.github.io/about-me/][Melissa Weber Mendonça]], Ralf, Pearu, and others at Quansight
+(including the rest of the community and [[https://rgoswami.me/about][me]]) are sure to gravitate towards generating better, more reliable
+interfaces to bridge the gaps between Fortran and Python as supported by the
+NumPy core developers[fn:spthanks]. Clearly, the way forward is to work in
+lockstep with the NumPy-C API and recent Fortran standards.
+
+[fn:wherecomplexity] This is a bit unfair, the complexity has been offloaded to the compiler, and they're notorious for not supporting newer Fortran standards
+[fn:findex] Some examples from the community [[https://fortran-lang.discourse.group/t/iso-c-binding-pass-an-array-from-c-to-fortran-edit-python-interop-content/514][are here]]
+[fn:whynomake] ~Make~, ~autotools~ and the like are definitely worse than ~np.distutils~
+[fn:whyover] It is the first example from the [[https://numpy.org/devdocs/f2py/f2py.getting-started.html][canonical reference]]
+[fn:reallylarger] Though it is and will remain far more svelte compared to ~C++~
+[fn:spthanks] Including a special shout out to [[https://github.com/charris][Charles Harris]] for reviewing unreasonably large DOC PRs
 * DONE 42nd Annual Conference of the TeX Users Group :@conferences:@research:presentations:ramblings:documentation:tex:
 CLOSED: [2021-08-07 Sat 15:39]
 :PROPERTIES:
@@ -14514,23 +14507,15 @@ This was the first time in a long while since I gave an in-person short presenta
 CLOSED: [2021-09-24 Fri 01:37]
 :PROPERTIES:
 :EXPORT_FILE_NAME: fortrancon-2021-meta
-:EXPORT_DESCRIPTION: Slides, recordings and source for my FortranCon 2021 talks on f2py and evaluating intrinsic functions in LFortran.
+:EXPORT_DESCRIPTION: A meta-post on twin presentations on F2PY and LFortran at FortranCon'21
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
 :END:
 #+BEGIN_QUOTE
-Two talks at FortranCon 2021. I spent fifteen minutes getting
-Python to call Fortran and five on a Fortran call the compiler
-can work out for itself.
+A meta-post on twin presentations on F2PY and LFortran at FortranCon'21
 #+END_QUOTE
 ** Background
-I got to speak twice at the [[https://web.archive.org/web/20210924162756/https://tcevents.chem.uzh.ch/event/14/overview][second FortranCon]]. I rather liked
-having to switch hats in the middle. With ~f2py~ I want to
-leave the compilation to somebody else. With LFortran I get to
-worry about what ~real(i)~ means to the compiler.
-
-I've kept the abstracts from 2021 below. Some of what we put
-on the ~f2py~ roadmap has since turned into [[https://rgoswami.me/posts/f2py-defined-io-coarray-classstar/][running examples]].
+I had the honor and pleasure to have two presentations at the [[https://web.archive.org/web/20210924162756/https://tcevents.chem.uzh.ch/event/14/overview][second annual FortranCon]] in 2021. The fun part was both talks featured the language standard prominently, but were meant to form two sides of a coin.
 ** f2py: Two Decades Later
 - Co-Authors :: [[https://rgommers.github.io/][Dr. Ralf Gommers]] (Quansight Labs), [[https://melissawm.github.io/][Dr. Melissa Mendonca]] (Quansight Labs), [[https://github.com/pearu][Dr. Pearu Peterson]] (Quansight Labs)
 - Duration :: 20 minutes (15 + 5)
@@ -14539,12 +14524,12 @@ on the ~f2py~ roadmap has since turned into [[https://rgoswami.me/posts/f2py-def
 f2py is the gold standard for interfacing Fortran and Python. The most famous downstream consumer of the generated wrappers is undoubtedly the scipy ecosystem. Crucially, f2py is not a compiler, and generates a best effort set of wrappers, aided by special comment lines. One of the key inter-operable approaches to compilation of the subsequent wrappers relies on numpy.distutils. Given the planned obsolescence of this module; we discuss the methodology by which the build phase can be split into a two phase process and document better the pyf enhancements made to facilitate callbacks. A brief outline of test suites and documentation within the numpy ecosystem and proposed enhancement proposals will be discussed as well. We lay out the roadmap towards f2py remaining relevant beyond f77 by implementing derived types and newer features like parallelism with co-arrays. Playing to its strengths as a code-enhancer and using the flexibility of not being constrained by the actual compilation process allows for the reimagining of f2py as a tool and library.
 #+END_QUOTE
 **** Other Content
-The [[NumPy, Meson and ~f2py~][Fibonacci example]] builds the extension from scratch. It
-also opens the [[https://rgoswami.me/read/?book=bridging-fortran-python&chapter=numpy-meson-f2py][Fortran and Python book]].
+- [[NumPy, Meson and ~f2py~][NumPy Meson and ~f2py~]]
+- [[https://rgoswami.me/read/?book=bridging-fortran-python&chapter=numpy-meson-f2py][NumPy, Meson and f2py in the book]]
 *** Slides
-- [[file:/revealjs/fortrancon21/quansight/f2py2declater.html][Open the slides in the browser]]
-- [[https://speakerdeck.com/rgoswami/f2py-two-decades-later][Slides on Speaker Deck]]
-- [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/fortranCon2021/quansightF2PY/fortrancon_quansightf2py.org][Org source]]
+- [[file:/revealjs/fortrancon21/quansight/f2py2declater.html][Best viewed here]] using a browser (in a new tab)
+- A [[https://speakerdeck.com/rgoswami/f2py-two-decades-later][PDF copy of the slides]] is embedded below
+- The ~orgmode~ source [[https://raw.githubusercontent.com/HaoZeke/haozeke.github.io/src/presentations/fortranCon2021/quansightF2PY/fortrancon_quansightf2py.org][is here on the site's GH repo]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="d3840612af464e5baea5ee5e6dcd6692" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
@@ -14566,9 +14551,8 @@ The Fortran standard is a rather imposing document; though with F2018 at around 
 :PROPERTIES:
 :CUSTOM_ID: lfortran-other-content
 :END:
-My notes start with [[Fortran, GSoC21 and Me][how I ended up working on LFortran]].
-The [[https://rgoswami.me/read/?book=gsoc21-lfortran&chapter=gsoc21-w1][book opens at week one]]. For the example in the talk I'd
-start with weeks six and eight.
+The whole GSoC series ([[https://rgoswami.me/read/?book=gsoc21-lfortran&chapter=gsoc21-w1][open the book at week one]]).
+0. [[Fortran, GSoC21 and Me][Fortran GSoC21 and Me]]
 
 1. [[GSoC21 W1: LFortran Kickoff][GSoC21 W1: LFortran Kickoff]]
 
@@ -14596,9 +14580,9 @@ start with weeks six and eight.
 :PROPERTIES:
 :CUSTOM_ID: lfortran-slides
 :END:
-- [[file:/revealjs/fortrancon21/gsoc/implFSLFortran.html][Open the slides in the browser]]
-- [[https://speakerdeck.com/rgoswami/implementing-fortran-standardese-within-lfortran][Slides on Speaker Deck]]
-- [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/fortranCon2021/gsocLFortran/fortrancon_gsoclfortran.org][Org source]]
+- [[file:/revealjs/fortrancon21/gsoc/implFSLFortran.html][Best viewed here]] using a browser (in a new tab)
+- A [[https://speakerdeck.com/rgoswami/implementing-fortran-standardese-within-lfortran][PDF copy of the slides]] is embedded below
+- The ~orgmode~ source [[https://raw.githubusercontent.com/HaoZeke/haozeke.github.io/src/presentations/fortranCon2021/gsocLFortran/fortrancon_gsoclfortran.org][is here on the site's GH repo]]
 #+BEGIN_EXPORT html
 <script async class="speakerdeck-embed" data-id="b663e416185f43d88a9598ab0c221901" data-ratio="1.37081659973226" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
@@ -14606,19 +14590,17 @@ start with weeks six and eight.
 :PROPERTIES:
 :CUSTOM_ID: lfortran-video
 :END:
-The five-minute talk [[https://www.youtube.com/watch?v=4236hgpMBLY&t=643s][starts at 10:43]] in the recording.
+From around [[https://www.youtube.com/watch?v=4236hgpMBLY&t=643s][10:43]] in.
 
 #+html: {{< youtube 4236hgpMBLY >}}
 
 ** Thoughts
-Fifteen minutes for ~f2py~ felt short. Try explaining the
-arguments to ~real~ in five. I could go on about these topics all
-day and, thankfully, for the most part I do.
+I could go on about these topics all day, thankfully for the most part, I do.
 * DONE Simple Fortran Derived Types and Python :@notes:@research:python:fortran:numpy:f2py:bindings:cython:ramblings:
 CLOSED: [2021-10-02 Sat 04:19]
 :PROPERTIES:
 :EXPORT_FILE_NAME: cython-derivedtype-f2py
-:EXPORT_DESCRIPTION: A point, three coordinates and a dictionary. What Fortran changes in place when we call it from Cython and the Python C API.
+:EXPORT_DESCRIPTION: Moving simple Fortran derived types to Python and back via C
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -14626,19 +14608,16 @@ CLOSED: [2021-10-02 Sat 04:19]
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Bridging Fortran \& Python")
 :END:
 #+begin_quote
-If I pass a dictionary to Fortran and move the point by one unit
-along each axis, what happens to the dictionary?
+Moving simple Fortran derived types to Python and back via C
 #+end_quote
 ** Background
-The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had an array and a length. I wanted to
-know how much more work ~f2py~ would have to do for a derived
-type. We've had those since Fortran 90 [fn:sowhat].
-
-I'll start with the easy case. Each component has a C counterpart
-and the whole type is interoperable under the rules introduced in
-Fortran 2003 @reidNewFeaturesFortran2003.
+The [[https://rgoswami.me/posts/numpy-meson-f2py/][Fibonacci example]] had one array and a length. For the most part the
+objects I pass around in Fortran are a little more interesting. Derived
+types, for instance, have been around since Fortran 90 [fn:sowhat]. The point of this exploration is to
+design interfaces to ~Python~, mostly for the long term advancement of ~f2py~,
+and just for the heck of it. Simple in the context of the title means that we consider only derived types whose members have direct ~C~ equivalents as defined in the Fortran 2003 @reidNewFeaturesFortran2003 standard.
 ** C Structures and Derived Types - I
-Take a point in $\mathbb{R}^3$.
+Consider, first an example of what shall be a rather simple collection of records, the prototypical darling of most simulations, the point in Euclidean space, $\mathbb{R}^{3}$.
 #+begin_src f90
 type, bind(c) :: cartesian
    real(c_double) :: x,y,z
@@ -14654,8 +14633,17 @@ typedef struct {
 } cartesian;
 #+end_src
 
-Let's add one to each coordinate. I'll call the subroutine
-~unit_move~. Here is the whole module.
+To try this out, we need to have a procedure which operates on the type, due to a chronic lack of imagination, let us simply take a point and add one to each axis.
+#+begin_src f90
+subroutine unit_move(cartpoint) bind(c)
+  type(cartesian), intent(inout) :: cartpoint
+  print*, "Modifying the derived type now!"
+  cartpoint%x=cartpoint%x+1
+  cartpoint%y=cartpoint%y+1
+  cartpoint%z=cartpoint%z+1
+end subroutine unit_move
+#+end_src
+Now we can wrap these into a nice little module:
 #+name: cart-source
 #+attr_html: :title vec.f90
 #+begin_src f90
@@ -14680,7 +14668,7 @@ module vec
 end module vec
 #+end_src
 
-A small Fortran program will give us something to compare against.
+Call it with a simple ~main~.
 #+name: cart-fortran
 #+attr_html: :title main.f90
 #+begin_src f90
@@ -14696,7 +14684,7 @@ program main
 end program main
 #+end_src
 
-For this first build all we need is a Fortran compiler and Meson.
+Finally we need a build system, lets say ~meson~.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('fcbase', 'fortran',
@@ -14709,7 +14697,7 @@ executable('fcbase',
            install : true)
 #+end_src
 
-From the directory containing the three files I get the following.
+Now we can finally try this out.
 #+begin_src bash
 meson setup testfc
 meson compile -C testfc
@@ -14721,15 +14709,11 @@ meson compile -C testfc
  Modifying the derived type now!
    1.2000000029802322        1.5000000000000000        1.3000000119209290
 #+end_example
-That rather long tail on ~0.2~ is worth a second look. The
-literal in ~main.f90~ is a default real. On my machine it gets
-rounded to single precision before it goes into the double
-precision component. Try ~0.2_c_double~ instead. Both have to
-approximate a fifth in binary, but the latter gets to use the
-extra digits. A half is exact in either kind.
+
+This probably surprised no one. So let's get to something more interesting.
 
 *** C and Fortran
-The header gives C both the layout and the prototype.
+We can start with a simple ~C~ header.
 #+name: cart-header
 #+attr_html: :title vecfc.h
 #+begin_src C
@@ -14744,7 +14728,7 @@ void unit_move(cartesian *a);
 
 #endif /* VECFC_H */
 #+end_src
-Here is the caller.
+Along with its associated translation unit.
 #+name: cart-c
 #+attr_html: :title vecfc.c
 #+begin_src C
@@ -14760,13 +14744,13 @@ int main(void) {
 }
 #+end_src
 
-The ~void~ is the return type. The subroutine has no function
-result. Its argument is a ~cartesian *~. Our ~bind(c)~ procedure
-takes an interoperable scalar without ~value~, so the C argument
-is a pointer (F2018, 18.3.6). The changes turn up in ~a~.
+The function declaration is straightforward, but for the fact that since we are
+passing something both in and out of the function, it must be a pointer, and as
+we have no real error propagation or feasible return type, ~void~ makes sense
+too. The calling semantics are equally transparent, creating an instance of the
+~struct~ and then passing it by reference.
 
-Replace ~meson.build~ with the following. The program now starts
-in ~vecfc.c~.
+The meson extension is fairly trivial, we only need to add the right file and declare the project language correctly.
 #+attr_html: :title meson.build
 #+begin_src meson
 project('cderived', 'c', 'fortran',
@@ -14778,6 +14762,7 @@ executable('cderived',
            'vecfc.c',
            install : true)
 #+end_src
+This seems to work.
 #+begin_src bash
 meson setup testc
 meson compile -C testc
@@ -14791,9 +14776,9 @@ meson compile -C testc
 #+end_example
 
 *** Cython and Fortran
-The C driver knew what a ~cartesian~ was. I'd like to write
-~{'x': 3.3, 'y': 5.2, 'z': 2.6}~ in Python. Cython will do the
-conversion for us once we tell it what's in ~vecfc.h~.
+So far so good. Let's get to something slightly more interesting. Although in
+the long run ~cython~ isn't really the approach ~numpy~ is going towards at the
+moment, it still makes sense to give it a shot as a first approximation.
 #+name: cart-cython
 #+attr_html: :title veccyf.pyx
 #+begin_src cython
@@ -14810,13 +14795,15 @@ def unitmv(dpt=None):
     return a
 #+end_src
 
-There are two conversions in those last three lines. The
-initializer copies the values into a C structure. ~unit_move~
-changes the structure in place and ~return a~ makes a new
-dictionary from its fields.
+The most interesting aspect is that, having defined our ~C~ structure and the
+external function, we need something to offer to ~Python~. Since ~cython~
+structures can be mapped from simple ~python~ dictionaries, we take an input of
+one, construct the ~structure~ on the fly in the function and then use our
+Fortran subroutine. Cython converts the resulting structure back to a dictionary. This isn't the most efficient way to
+work with this, but it will do for now.
 
-Here is the third ~meson.build~. We don't use the NumPy C API
-for this one.
+The ~meson~ update follows from the explanation in the previous post, namely,
+that we need to include our ~Python~ sources.
 #+name: cart-meson
 #+attr_html: :title meson.build
 #+begin_src meson
@@ -14829,12 +14816,21 @@ py3.extension_module('veccyf', 'veccyf.pyx', 'vec.f90',
                      dependencies : py3_dep)
 #+end_src
 
+The ~NumPy~ dependency in this situation is optional. Now we're ready to
+try this out in an interactive manner.
 #+begin_src bash
 meson setup testcpyth
 meson compile -C testcpyth
+(cd testcpyth && python -c "import veccyf; A=veccyf.unitmv({'x':3.3,'y':5.2,'z':2.6}); print(A)")
 #+end_src
 
-From a Python session in ~testcpyth~,
+#+begin_example
+ Modifying the derived type now!
+{'x': 4.3, 'y': 6.2, 'z': 3.6}
+#+end_example
+
+Taking this a bit slower, it is still as neat as ever.
+From within ~testcpyth~,
 #+name: cart-test
 #+begin_src python
 import veccyf
@@ -14851,19 +14847,26 @@ print(opoint)
 {'x': 5.3, 'y': 3.6, 'z': 7.4}
 #+end_example
 
-This is a slightly odd use of ~intent(inout)~ if all you see is
-the Python call. The original dictionary hasn't moved at all.
-Ignoring the return value loses the result.
-**** Prognosis for F2PY
-What would we have to generate? For the declaration in the
-header I need the component names, their order and their C
-types. For the call I need the binding label and the way the
-procedure takes each argument.
+Aside from the output string, this works as expected, and is pretty neat, all
+things considered. This might feed into an ~f2py~ workflow, but then, it adds a
+layer of indirection which seems overly circuitous. The design could have also
+been far improved by using a ~bind(c, name="unique_name")~ as well.
 
-In my 2021 output ~crackfortran~ called the type ~unknown_type~
-even though it had found ~x~, ~y~ and ~z~. Here's a shorter way
-of looking at the parser output with NumPy 2.5.5. Run it beside
-~vec.f90~.
+Note that a much more rational approach would have been to generate a class in Python.
+**** Prognosis for F2PY
+The essential information used from the ~fortran~ code for the ~cython~ types (and ~C~ structures) was essentially:
+- The types of each variable for the derived type
+  - ~double~ for every one of them in this case
+- The names of each variable
+  - ~x~, ~y~, and ~z~ here
+
+Apart from this, for functions which operate on aforementioned types, we require:
+- The external declaration (due to the ~iso_c_binding~)
+- A mapping from structure to a python object, typically a dictionary
+
+It so happens that much of the information needed for generation of the relevant
+~C~ code is already present in ~f2py~, and can be inspected via the
+~crackfortran~ module.
 
 #+name: cart-parse
 #+begin_src python
@@ -14884,25 +14887,39 @@ cartesian ['x', 'y', 'z']
 unit_move {'typespec': 'type', 'typename': 'cartesian', 'attrspec': [], 'intent': ['inout']}
 #+end_example
 
-The parser has identified the type and the argument. We still
-have a choice to make about the Python object. For instance,
-nothing in that output says I want to take a dictionary or to
-return a new one.
+The information is clearly present, which brings us to the next phase.
 *** Python-C and Fortran
-Let's write the conversion ourselves with the Python C API.
+The most natural way to feed into ~f2py~ would be to directly write out an
+equivalent ~Python-C~ API which effectively mimics the extension module of the
+last section.
 
 I am rather fond of dictionaries here, but there is a catch. Try passing
 ~{'z': 2.6, 'x': 3.3, 'y': 5.2}~. Taking the first three values in insertion
 order puts ~2.6~ in ~x~. We have to ask for the coordinates by name.
 ~unit_move~ is a subroutine, so its C return type is ~void~.
-~PyMapping_GetItemString~ gives us a new reference. We can let
-it go as soon as we have converted the value. ~PyFloat_AsDouble~
-can give us ~-1.0~ for an ordinary coordinate, so we
-check ~PyErr_Occurred()~ for a conversion error.
+#+begin_src C
+static PyObject* eucli_unitinc(PyObject* self, PyObject* args) {
+    cartesian a;
+    PyObject* dict;
+    if (!PyArg_ParseTuple(args, "O!:unitinc", &PyDict_Type, &dict))
+        return NULL;
+    const char *keys[] = {"x", "y", "z"};
+    double *fields[] = {&a.x, &a.y, &a.z};
+    for (int i = 0; i < 3; ++i) {
+        PyObject *v = PyMapping_GetItemString(dict, keys[i]);
+        if (!v) return NULL;
+        *fields[i] = PyFloat_AsDouble(v);
+        Py_DECREF(v);
+        if (PyErr_Occurred()) return NULL;
+    }
+    unit_move(&a);
+    return Py_BuildValue("{s:d,s:d,s:d}", "x", a.x, "y", a.y, "z", a.z);
+}
+#+end_src
 
+This also works well enough with minor modifications to ~meson~.
 **** Boilerplate
-I kept the header from the C driver. The whole extension fits in
-one file.
+The rest of the hand written wrapper is boilerplate, but the full file is reproduced here:
 #+name: cart-extension
 #+attr_html: :title eucli.c
 #+begin_src C
@@ -14936,7 +14953,7 @@ static PyMethodDef EucliMethods[] = {
 static struct PyModuleDef eucli_module = {
    PyModuleDef_HEAD_INIT,
    "eucli",
-   "Move a Cartesian point.",
+   "blah",
    -1,
    EucliMethods
 };
@@ -14975,16 +14992,15 @@ print(eucli.unitinc(coords))
 #+end_example
 
 ** Conclusions
-I'd keep the point with ~z~ first as a test. Adding one to
-three numbers is hard to get wrong. Returning all three numbers
-under the wrong names is surprisingly easy.
+What if I move ~unit_move~ inside ~cartesian~? The
+[[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] is where the correspondence with a C structure
+breaks down. There are still some rather awkward design decisions in this case;
+including things like considering the mapping and their interoperability with
+~NumPy~ arrays, but by and large this would depend on the functions which use
+these. In terms of derived types of simple structures, without allocatable
+arrays, the extensions appear to be straightforward.
 
-The two modules agree about the coordinates, and both leave the
-dictionary alone. What if I'd like to write ~point%unitmv()~ in
-Fortran? That's where the [[https://rgoswami.me/posts/iso-c-type-bound-fortran/][type-bound procedure]] complicates our
-rather convenient correspondence with a C structure.
-
-[fn:sowhat] This is more surprising with each passing year.
+[fn:sowhat] This is more surprising with each passing year
 * TODO F2PY and the Python Packaging Story :@notes:python:ramblings:fortran:f2py:
 ** Background
 One of the nicer aspects of working on the LFortran project and considering its
@@ -15100,7 +15116,7 @@ an ANSI string.
 CLOSED: [2021-12-19 Sun 16:25]
 :PROPERTIES:
 :EXPORT_FILE_NAME: iso-c-type-bound-fortran
-:EXPORT_DESCRIPTION: One C driver, two Fortran types. We follow the symbol through the linker and pass three coordinates to a type-bound procedure.
+:EXPORT_DESCRIPTION: A closer look at the standard Fortran C compatibility layer by exploring objects and linkers
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/Quansight.bib, biblio/refs.bib
@@ -15109,33 +15125,21 @@ CLOSED: [2021-12-19 Sun 16:25]
 :END:
 
 #+begin_quote
-~nm~ tells me exactly why the C program won't link. What I
-really wanted to know was why it could link and still fall over.
+A closer look at the standard Fortran C compatibility layer by
+exploring objects and linkers
 #+end_quote
 ** Background
-In the [[Simple Fortran Derived Types and Python][last post]] we passed three coordinates from C to
-Fortran. I'd quite like to keep this line of C
-
-#+begin_src c
-unit_move(&a);
-#+end_src
-
-and write the following in Fortran.
-
-#+begin_src fortran
-call a%unitmv()
-#+end_src
-
-Both add one to each coordinate. Where does the ~a~ to the left
-of the percent sign go? Let's start with the version where we
-pass it as an ordinary argument.
-
+[[Simple Fortran Derived Types and Python][Derived types and their interoperability]] have been covered
+previously in the context of usage from Python. However, much of the
+focus of the previous approach revolved around the ~iso_c_binding~
+intrinsic module. A closer inspection of the functionality provided therein is the
+first step towards extending beyond the standards to support calling type
+bound procedures. This is an often overlooked aspect of the derived
+type usage pattern, in terms of interoperability.
 ** Setup
-I've taken ~bind(c)~ off the type and the procedure. I've also
-asked for a real kind with at least 15 decimal digits of precision
-and a decimal exponent range of at least 9. On this machine that
-happens to give me the same kind as ~c_double~. The two requests
-mean different things.
+We would like to understand the effect of the intrinsic ~iso_c_binding~ module.
+So, we will re-use at first, the basic cartesian type of the previous post,
+along with a *non-type-bound* procedure which is to be called from ~C~.
 
 #+attr_html: :title vec.f90
 #+begin_src fortran
@@ -15160,8 +15164,33 @@ contains
 end module vec
 #+end_src
 
-On the C side we need a declaration for the function as well as
-the definition of the structure. Both go in the header.
+There isn't a whole lot going on, except that the ~iso_c_binding~
+labels have been dropped, and correspondingly, instead of ~c_double~
+we now have an approximate ~kind~ mapping.
+
+The associated ~C~ driver is exactly the same.
+
+#+name: bind-example-c
+#+attr_html: :title vecfc.c
+#+begin_src c
+#include<stdlib.h>
+#include<stdio.h>
+#include "vecfc.h"
+
+int main(void) {
+    puts("Initializing the struct");
+    cartesian a={3.0, 2.5, 6.2};
+    printf("%f %f %f",a.x,a.y,a.z);
+    puts("\nFortran function with derived type from C:");
+    unit_move(&a);
+    puts("\nReturned from Fortran");
+    printf("%f %f %f",a.x,a.y,a.z);
+    return EXIT_SUCCESS;
+}
+#+end_src
+
+To complete the translation unit, our header contains the ~struct~
+definition.
 
 #+name: bind-header
 #+attr_html: :title vecfc.h
@@ -15170,102 +15199,147 @@ the definition of the structure. Both go in the header.
 #define VECFC_H
 
 typedef struct {
-    double x, y, z;
+  double x,y,z;
 } cartesian;
 
-void unit_move(cartesian *a);
+void unit_move(cartesian *word);
 
-#endif
+#endif /* VECFC_H */
 #+end_src
 
-I'll use the same driver throughout.
-
-#+name: bind-c
-#+attr_html: :title vecfc.c
-#+begin_src c
-#include <stdio.h>
-#include "vecfc.h"
-
-int main(void) {
-    cartesian a = {3.0, 2.5, 6.2};
-    printf("%f %f %f\n", a.x, a.y, a.z);
-    unit_move(&a);
-    printf("%f %f %f\n", a.x, a.y, a.z);
-    return 0;
-}
-#+end_src
+So as to not detract from the main focus of the post, instead of using
+~meson~ or another build system, we will compile everything by hand.
 
 ** Compilation
-#+begin_src bash
-gfortran -c vec.f90
-gcc -std=c11 -c vecfc.c
-gfortran vec.o vecfc.o -o gf_vec
-#+end_src
+We will attempt to follow along the same logical process as in the
+~bind(c)~ situation:
+1. Compile and assemble the Fortran module
+2. Compile, assemble and link the C driver with the module
 
-The last step fails with an undefined reference to ~unit_move~.
-We can ask the two object files what they think the procedure is
-called [fn:whatnm].
+A very literal attempt at satisfying the two step process above is
+perhaps as simple as:
 
 #+begin_src bash
-nm -u vecfc.o | grep unit_move
-nm -g --defined-only vec.o | grep unit_move
+gfortran -c vec.f90 # generates vec.o
+gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
+/usr/bin/ld: /tmp/ccOOdInK.o: in function `main':
+vecfc.c:(.text+0x9a): undefined reference to `unit_move'
+collect2: error: ld returned 1 exit status
 #+end_src
 
-#+begin_example
-                 U unit_move
+Naturally, the linker will fail at this point. Recall that we can
+check which symbols are actually part of ~vec.o~.
+
+#+begin_src bash
+nm vec.o
+                 U _gfortran_st_write
+                 U _gfortran_st_write_done
+                 U _gfortran_transfer_character_write
+                 U _GLOBAL_OFFSET_TABLE_
+                 U __stack_chk_fail
+0000000000000000 T __vec_MOD___copy_vec_Cartesian
+0000000000000000 B __vec_MOD___def_init_vec_Cartesian
 000000000000002c T __vec_MOD_unit_move
-#+end_example
-
-~U~ is the reference the linker has to resolve. ~T~ is a
-definition in the text section. We have one of each and the names
-don't match. The number on the left will depend on the build.
-
-*** Symbol renaming
-This is where I got a little carried away with ~objcopy~. We can
-change the name on a copy of the object file without touching a
-line of Fortran.
-
-#+begin_src bash
-objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o renamed.o
-gfortran renamed.o vecfc.o -o gf_vec
-./gf_vec
+0000000000000000 D __vec_MOD___vtab_vec_Cartesian
 #+end_src
 
-#+begin_example
+Where the first few undefined functions are to be resolved by ~-lgfortran~ directive to
+the linker [fn:whatnm]. Note that the function we care to call is actually called
+~__vec_MOD_unit_move~. We can also check the symbols required by our
+program.
+
+#+begin_src bash
+gcc -c vecfc.c -I./ -o gf_vec.o
+nm -u gf_vec.o
+                 U _GLOBAL_OFFSET_TABLE_
+                 U printf
+                 U puts
+                 U __stack_chk_fail
+                 U unit_move
+#+end_src
+
+So our problem is essentially one of renaming to the right symbol.
+*** Symbol renaming
+A first approximation towards a solution is then evident, we will
+forcibly rename the symbol in our Fortran code, thus allowing us to
+link and call the function. ~objcopy~ is fantastic for this.
+#+begin_src bash
+gfortran -c vec.f90 # get vec.o
+# Rename symbol
+objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec.o
+# Compile and link in one shot
+gcc vec.o vecfc.c -I./ -lgfortran -o gf_vec
+# Profit
+./gf_vec
+Initializing the struct
 3.000000 2.500000 6.200000
+Fortran function with derived type from C:
  Modifying from Fortran
+
+Returned from Fortran
 4.000000 3.500000 7.200000
-#+end_example
+#+end_src
 
-It worked here. ~objcopy~ never saw ~vecfc.h~, though. What
-would have stopped me from putting three C floats in the header?
-
+Indeed, apart from this very satisfying result, we can verify that our
+symbols are not undefined as well.
+#+begin_src bash
+nm -u gf_vec
+# nothing but library functions
+#+end_src
 *** Switching compilers
-For the same source my 2021 build with ~ifort~ gave me a third
-spelling.
+There are a number of caveats with the approach described so far, but
+perhaps one of the more striking ones has to do with changing the
+compiler. Consider the symbols generated by the Intel compiler.
 
 #+begin_src bash
 ifort -c vec.f90
-nm vec.o | grep unit_move
+nm vec.o
+                 U for_write_seq_lis
+0000000000000000 r __STRLITPACK_0
+0000000000000000 r __STRLITPACK_1.0.2
+0000000000000000 T vec._
+0000000000000010 T vec_mp_unit_move_
 #+end_src
 
-#+begin_example
-0000000000000010 T vec_mp_unit_move_
-#+end_example
+As Fortran remains one of the few languages to have a rich and varied
+set of compilers with varying levels of support and standardisation,
+it would be rather a tall order to keep track of the symbol mangling
+approaches used by every compiler. Indeed, problematically, it is not
+just that the symbols mangled differently, the code generated is
+quantitatively different as well.
 
-Even the ~print~ in that little subroutine matters. With
-~gfortran~ I get references to ~_gfortran_st_write~ and friends.
-With ~ifort~ I got ~for_write_seq_lis~. This is why I'm letting
-the Fortran driver take care of the runtime libraries at link
-time. The [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][argument passing conventions]] are a separate question.
+#+begin_src bash
+gcc -c vecfc.c -I./
+ifort vec.o vecfc.o -lc
+ld: vecfc.o: in function `main':
+vecfc.c:(.text+0x0): multiple definition of `main'; /opt/intel/oneapi/compiler/2021.2.0/linux/bin/intel64/../../compiler/lib/intel64_lin/for_main.o:for_main.c:(.text+0x0): first defined here
+ld: cannot find -lirng
+ifort -c vec.f90 -fPIE
+gcc vec.o vecfc.c -I./ -o gf_vec
+/usr/bin/ld: vec.o: in function `unit_move':
+vec.f90:(.text+0x55): undefined reference to `for_write_seq_lis'
+collect2: error: ld returned 1 exit status
+#+end_src
+
+In any case, we recall from the ~info~ pages of ~gfortran~ that:
+
+#+begin_quote
+Note that just because the names match does _not_ mean that the
+interface implemented by GNU Fortran for an external name matches
+the interface implemented by some other language for that same
+name.  That is, getting code produced by GNU Fortran to link to
+code produced by some other compiler using this or any other method
+can be only a small part of the overall solution--getting the code
+generated by both compilers to agree on issues other than naming
+can require significant effort, and, unlike naming disagreements,
+linkers normally cannot detect disagreements in these other areas.
+#+end_quote
 
 *** Simplifying labels
-Back to the [[Simple Fortran Derived Types and Python][version with ~bind(c)~]]. There are three choices here
-that it's rather easy to roll into one.
-
-- ~iso_c_binding~ supplies ~c_double~, the kind that goes with C's ~double~.
-- ~bind(c)~ on the type lets us pair it with the structure in our header.
-- ~bind(c)~ on the subroutine gives it a C interface. We can also specify the binding label with ~name=~.
+The first functionality of the ~iso_c_binding~ is actually rather easy
+to implement from a vendor perspective, but vastly simplifying for the
+end-user, the ability to provide a single binding label. Recall the
+~bind(c)~ variant of the [[Simple Fortran Derived Types and Python][previous post]].
 
 #+name: bind-fortran
 #+attr_html: :title vec_bind.f90
@@ -15291,58 +15365,189 @@ module vec
 end module vec
 #+end_src
 
+Which generates the following symbols.
+
 #+begin_src bash
-gfortran -c vec_bind.f90
-nm -g --defined-only vec_bind.o | grep unit_move
-gfortran vec_bind.o vecfc.o -o gf_vec
-./gf_vec
+gfortran -o vec.o -c vec_bind.f90
+nm vec.o
+                 U _gfortran_st_write
+                 U _gfortran_st_write_done
+                 U _gfortran_transfer_character_write
+                 U _GLOBAL_OFFSET_TABLE_
+                 U __stack_chk_fail
+000000000000002c T unit_move
+0000000000000000 T __vec_MOD___copy_vec_Cartesian
+0000000000000000 B __vec_MOD___def_init_vec_Cartesian
+0000000000000000 D __vec_MOD___vtab_vec_Cartesian
 #+end_src
 
-Both compilers gave me ~unit_move~. The C prototype takes a
-~cartesian *~ because the scalar dummy argument is interoperable
-and has no ~value~ attribute ([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][Fortran 2018]], 18.3.6). We want
-~intent(inout)~ here. The caller needs the new coordinates.
+This is true across compilers as well, all without any invocations of
+~objcopy~ and other approaches.
 
+#+begin_src bash
+ifort -c vec_bind.f90 -o vec.o
+nm vec.o
+                 U for_write_seq_lis
+0000000000000000 r __STRLITPACK_1
+0000000000000000 r __STRLITPACK_2.0.2
+0000000000000010 T unit_move
+0000000000000000 T vec._
+#+end_src
 ** Type-bound procedures
-My first thought was to put a ~contains~ in the definition of
-~cartesian~. In ~vec_bind.f90~ try adding a binding to the
-~unit_move~ we already have. With ~nopass~ we can leave its
-argument list alone.
+We would like to extend the discussion to beyond where the light of
+the standard reaches, that is to consider calling type-bound
+procedures, which are not supported by the standard. We will begin by
+a suitable modification of our code. In an ideal world, we would
+simply annotate the type-bound procedure.
 
+#+attr_html: :title vec_typeb.f90
 #+begin_src fortran
+module vec
+  use, intrinsic :: iso_c_binding
+  implicit none
+
   type, bind(c) :: cartesian
-    real(c_double) :: x, y, z
-  contains
-    procedure, nopass :: unitmv => unit_move
+     real(c_double) :: x,y,z
+     contains
+       procedure, pass(self) :: unitmv
   end type cartesian
+
+  contains
+
+  subroutine unit_move(self) bind(c)
+    class(cartesian), intent(in) :: self
+    print*, "Modifying the derived type now!"
+    self%x=self%x+1
+    self%y=self%y+1
+    self%z=self%z+1
+  end subroutine unit_move
+
+end module vec
 #+end_src
 
-Fortran 2018, C1804, rules that out. A type with ~bind(c)~
-cannot have a type-bound procedure part. So I took ~bind(c)~ off
-the type, wrote ~unitmv~ with a passed object and tried
-~objcopy~ again.
-That gave me a segmentation fault.
+However, this understandably does not go very well.
 
-Where does the first argument come from?
+#+begin_src bash
+ifort -c vec_typeb.f90
+vec_typeb.f90(7): error #8575: A derived type with the BIND attribute shall not have a type bound procedure part.
+     contains
+-----^
+vec_typeb.f90(14): error #8224: A derived type used with the CLASS keyword shall not have the BIND attribute or SEQUENCE property.   [CARTESIAN]
+    class(cartesian), intent(in) :: self
+gfortran -c vec_typeb.f90
+vec_typeb.f90:7:13:
+
+    7 |      contains
+      |             1
+Error: Derived-type ‘cartesian’ with BIND(C) must not have a CONTAINS section at (1)
+#+end_src
+
+Removing the attribute, from both the type and the subroutine and
+rearranging slightly, we get the following.
 
 #+begin_src fortran
-call a%unitmv()
+module vec
+  use, intrinsic :: iso_c_binding
+  implicit none
+
+  type :: cartesian
+     real(kind=8) :: x,y,z
+     contains
+       procedure, pass(self) :: unitmv
+  end type cartesian
+
+  contains
+
+  subroutine unitmv(self)
+    class(cartesian), intent(inout) :: self
+    print*, "Modifying the derived type now!"
+    self%x=self%x+1.0
+    self%y=self%y+1.0
+    self%z=self%z+1.0
+  end subroutine unitmv
+
+end module vec
 #+end_src
 
-The argument list looks empty. With the default ~pass~ binding,
-~a~ is the first actual argument. Our Fortran type is extensible,
-so the corresponding dummy, ~self~, has to be polymorphic
-(C760). If we extend the type, the same call can pick up a
-different implementation of ~unitmv~.
+The ~class~ attribute is required here instead of ~type~ since,
+#+begin_src bash
+# ifort
+error #8264: The passed-object dummy argument must be a polymorphic dummy data object if the type being defined is extensible.
+#+end_src
 
-What the C driver has is the address of three doubles. It has no
-way of saying which Fortran type the object has at run time.
-Changing the spelling of ~unitmv~ leaves us with exactly the
-same problem.
+In any case, we are now in a position to inspect the generated object.
 
-For three coordinates I'd do the conversion in Fortran. Below
-~cartesian_c~ corresponds to the structure in ~vecfc.h~.
-~cartesian~ gets to keep its method.
+#+begin_src bash
+gfortran -c vec_typeb.f90
+nm vec_typeb.o
+                 U _gfortran_st_write
+                 U _gfortran_st_write_done
+                 U _gfortran_transfer_character_write
+                 U _GLOBAL_OFFSET_TABLE_
+                 U __stack_chk_fail
+0000000000000000 T __vec_MOD___copy_vec_Cartesian
+0000000000000000 B __vec_MOD___def_init_vec_Cartesian
+000000000000002c T __vec_MOD_unitmv
+0000000000000000 D __vec_MOD___vtab_vec_Cartesian
+#+end_src
+
+Which does not seem to be very different at all. We will make an
+attempt to directly modify the symbol-table as before.
+
+#+begin_src bash
+objcopy --redefine-sym=__vec_MOD_unitmv=unit_move vec_typeb.o
+#+end_src
+
+An attempt to call this can result in a segmentation fault. In order to be
+able to call the type bound procedure then, we can begin by writing a
+wrapper subroutine.
+
+#+begin_src fortran
+  subroutine unit_move(cartobj)
+    type(cartesian), intent(inout) :: cartobj
+    call cartobj%unitmv()
+  end subroutine
+#+end_src
+
+This allowed for the existing ~C~ interface to work with the compiler I used.
+
+#+begin_src bash
+gfortran -c vec_typeb.f90
+objcopy --redefine-sym=__vec_MOD_unit_move=unit_move vec_typeb.o
+gcc vec_typeb.o vecfc.c -I./ -o gf_vec -lgfortran
+./gf_vec
+Initializing the struct
+3.000000 2.500000 6.200000
+Fortran function with derived type from C:
+ Modifying the derived type now!
+
+Returned from Fortran
+4.000000 3.500000 7.200000%
+#+end_src
+
+Renaming the symbol gets the linker out of the way. It tells us absolutely
+nothing about how to pass ~cartobj~. In particular, a compiler can make a
+temporary for a Fortran argument. For the interoperable subroutine above,
+~bind(c)~ and the absence of ~value~ on the scalar ~type(cartesian)~
+argument give us a pointer in the C prototype
+([[https://j3-fortran.org/doc/year/18/18-007r1.pdf][F2018]], 18.3.6).
+
+#+begin_quote
+It was correctly pointed out on the [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6?u=rgoswami][Fortran Discourse]] that the pass-by-reference
+calling convention is not mandated by the standards, though [[https://gcc.gnu.org/onlinedocs/gfortran/Argument-passing-conventions.html][in practice]] many
+compilers do pass by reference when the ~VALUE~ attribute is missing.
+#+end_quote
+
+
+On the other hand, it does leave the programmer in a world bereft of
+the ~iso_c_binding~, which means also that the mapping of types and
+precisions become rather fluid.
+
+*** Addendum (December 2026)
+
+For a portable version, ~cartesian_c~ corresponds to the ~struct~ in
+~vecfc.h~. The type-bound procedure belongs to ~cartesian~. We need to
+copy the three coordinates back after calling ~point%unitmv()~.
 
 #+name: bind-method
 #+attr_html: :title vec_typeb.f90
@@ -15381,6 +15586,23 @@ contains
 end module vec
 #+end_src
 
+With the same header and a shorter ~vecfc.c~,
+
+#+name: bind-c
+#+attr_html: :title vecfc.c
+#+begin_src c
+#include <stdio.h>
+#include "vecfc.h"
+
+int main(void) {
+    cartesian a = {3.0, 2.5, 6.2};
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    unit_move(&a);
+    printf("%f %f %f\n", a.x, a.y, a.z);
+    return 0;
+}
+#+end_src
+
 #+begin_src bash
 gfortran -c vec_typeb.f90
 gcc -std=c11 -c vecfc.c
@@ -15393,38 +15615,33 @@ gfortran vec_typeb.o vecfc.o -o gf_vec
 4.000000 3.500000 7.200000
 #+end_example
 
-Try leaving out the last assignment in ~unit_move~. The method
-still runs and ~point%x~ still becomes four. The second ~printf~
-will give you three again. We have two objects here.
-
-As [[https://fortran-lang.discourse.group/t/exploring-iso-c-binding-and-type-bound-procedures/2447/6][pointed out on Fortran Discourse]], the compiler can introduce
-temporaries of its own as well. The pointer in our C prototype
-says how to call ~unit_move~. It tells us very little about the
-calling convention for ~unitmv~.
-
 ** Conclusions
-For ~f2py~ @petersonF2PYToolConnecting2009 it matters which
-operations we want to expose. A type-bound procedure, available
-since Fortran 2003 @reidNewFeaturesFortran2003, can stay in
-Fortran. We still have to decide what crosses the interface.
+This brief interlude on derived types and functions is more relevant
+in the context of automated binding generators like ~f2py~
+@petersonF2PYToolConnecting2009.
 
-Gray et al. @grayShadowobjectInterfaceFortran1999 distinguish the
-logical interface from the physical one. Here I want to move a
-point. I happen to send three numbers each way to do it.
+Perhaps a more formal approach to wrapper generation is the one elaborated upon in great
+detail in the literature
+@grayShadowobjectInterfaceFortran1999 which details the
+concept of a logical interface and a physical interface.
 
-Suppose the point owns an array of all the places it has been.
-Constructing a new point each time I call ~unit_move~ would lose
-its history. That is where I'd leave the object in Fortran and
-[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] @pletzerExposingFortranDerived2008, as in
-~f90wrap~ @kermodeF90wrapAutomatedTool2020. For the point we
-actually have, we can make ~unit_step~ a [[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]] and keep our three doubles.
+A similar but more pragmatic approach is the opaque pointer method used for derived
+types with pointers in @pletzerExposingFortranDerived2008 and forms the basis
+for the implementation in ~f90wrap~ @kermodeF90wrapAutomatedTool2020.
+
+Type-bound procedures arrived with Fortran 2003
+@reidNewFeaturesFortran2003. A ~bind(c)~ type cannot have a type-bound
+procedure part (F2018, C1804). I can still make ~unit_step~ a
+[[https://rgoswami.me/posts/fortran-oop-python/][method of the Python class]], or leave the binding in Fortran and
+[[https://rgoswami.me/posts/types-fortran-python-opaque/][pass a handle]] to the object.
 
 ** Reading list
-I've put the five papers in [[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][one collection]]. The ~cartesian~
-example in [[https://github.com/HaoZeke/haozeke.github.io/tree/src/repro/f2py-series][the listings]] builds the same C driver with both
-versions of ~unit_move~.
+The five interoperability references cited here (Peterson on ~f2py~ 2009, Gray
+et al. 1999 on the shadow-object pattern, Pletzer et al. 2008 on opaque handles,
+Kermode on ~f90wrap~ 2020, and Reid on Fortran 2003) are collected in
+[[https://ookcite.turtletech.us/shared/vUG2LJmWQ8HU][this shared bibliography]].
 
-[fn:whatnm] ~info nm~ has the other letters. Here ~-u~ selects undefined symbols and ~-g~ selects external ones.
+[fn:whatnm] As in all things, ~info nm~ provides the details on interpreting the remaining symbols
 * TODO Testing F2PY Derived Type Representations
 #+begin_quote
 
