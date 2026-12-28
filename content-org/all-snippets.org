@@ -92,7 +92,7 @@ CLOSED: [2021-09-19 Sun 17:39]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: prog-lang-man
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 ~nix~ aside[fn:whynot], I shifted to [[https://asdf-vm.com/guide/getting-started.html][asdf]] to manage different language versions.
@@ -129,10 +129,11 @@ also ~$HOME/.tool-versions~ for trickle-down language versions; that is
 language-version pairs defined in such files are activated for the directory and
 lower sub-directories. The rest of a reasonable configuration ([[https://asdf-vm.com/manage/configuration.html][described here]])
 might look like:
-#+begin_src bash
+#+attr_html: :title ~/.config/asdf/asdfrc
+#+begin_example
 legacy_version_file = yes
 always_keep_download = no
-#+end_src
+#+end_example
 *** Ruby
 This [[https://github.com/asdf-vm/asdf-ruby][plugin]] leverages [[https://github.com/rbenv/ruby-build#custom-build-configuration][ruby-build]] and so can take a pick up an extended set of
 environment variables; it supports ~.ruby-version~ files as well.
@@ -146,8 +147,9 @@ asdf set -u ruby 3.0.2 # pre-0.16: asdf global ruby 3.0.2
 This [[https://github.com/asdf-vm/asdf-nodejs][plugin]] respects ~.nvmrc~ and ~.node-version~ files.
 #+begin_src bash
 asdf plugin add nodejs
-asdf install nodejs latest
-asdf set -u nodejs latest # pre-0.16: asdf global nodejs latest
+node_version=$(asdf latest nodejs)
+asdf install nodejs "$node_version"
+asdf set -u nodejs "$node_version"
 #+end_src
 *** Python
 Builds with [[https://github.com/pyenv/pyenv/tree/master/plugins/python-build][python-build]].
@@ -158,10 +160,13 @@ asdf set -u python 3.9.7 # pre-0.16: asdf global python 3.9.7
 #+end_src
 *** Direnv
 I'm a huge fan of ~direnv~; a [[https://github.com/asdf-community/asdf-direnv][neat plugin]] (with ~hyperfine~ benchmarks) for ~asdf~ removes a layer of shim indirection while playing nicely with ~direnv~.
+
+The following is for ~asdf~ 0.8.1. ~asdf-direnv~ has since been archived
+and the [[https://github.com/asdf-community/asdf-direnv/issues/194][hook breaks with ~asdf~ 0.16]].
 #+begin_src bash
 asdf plugin add direnv
 asdf install direnv latest
-asdf set -u direnv latest # pre-0.16: asdf global direnv latest
+asdf global direnv latest
 #+end_src
 This comes with an associated set of shell profile instructions:
 #+begin_src bash
@@ -187,17 +192,17 @@ CLOSED: [2021-09-19 Sun 17:39]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: watch-files
 :EXPORT_FILE_NAME: index
-:EXPORT_HUGO_LASTMOD: 2026-12-20
+:EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-My old favorite for watching files and running context-sensitive commands was the [[https://github.com/filewatcher/filewatcher][filewatcher CLI utility]] written in Ruby.
+My old favorite for watching files and running context-sensitive commands was the [[https://github.com/filewatcher/filewatcher-cli][filewatcher CLI utility]] written in Ruby.
 #+begin_src bash
 gem install filewatcher
 gem install filewatcher-cli
 #+end_src
 This could then be used with:
 #+begin_src bash
-filewatcher '**/*.js' 'node $FILENAME'
+filewatcher '**/*.js' 'node "$FILENAME"'
 #+end_src
 That broke on newer versions of Ruby, so I switched to [[https://github.com/watchexec/watchexec/blob/main/crates/cli/README.md#installation][watchexec]].
 #+begin_src bash
