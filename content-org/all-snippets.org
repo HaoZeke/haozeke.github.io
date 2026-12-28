@@ -824,19 +824,19 @@ CLOSED: [2024-06-15 Sat 20:55]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: rm2-ss
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: My 2024 reMarkable 2 setup used reStream to mirror the tablet on Linux. The tablet ran the ARM binary and the desktop ran the shell script.
+:EXPORT_DESCRIPTION: Screen sharing with reStream on my reMarkable 2.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :images '("/snippets/rm2-ss/images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png")
 :END:
-I used [[https://github.com/rien/reStream][reStream]] to show my reMarkable 2 screen on Linux in June 2024.[fn:notoltec] These notes describe the software on my tablet at the time. Check the project's supported devices and firmware before using them.
-- Got the SSH root password and IP from ~Settings > Help > Copyrights and licenses > General information (scroll to the bottom)~
+Basically followed along the directions for [[https://github.com/rien/reStream][reStream]] [fn:notoltec].
+- Enabled SSH on the tablet and noted its address.
 - Added the IP to the pass store via ~pass insert REMARKABLE_IP~
   + Queried via ~pass REMARKABLE_IP~
 - Added an ~ecdsa~ key, ~ssh-keygen -t ecdsa -C "MYMAIL" -f ~/.ssh/remarkable~
   + ~ssh-copy-id -i ~/.ssh/remarkable.pub root@"$(pass REMARKABLE_IP)"~
 
-I kept the desktop script in my ~chezmoi~ setup.[fn:alldots]
+The only slight point of deviation was using ~chezmoi~ to grab the local script [fn:alldots]:
 #+begin_src sh
 {{ if ne .chezmoi.os "windows" -}}
 zinit ice from"gh-r" as"program" bpick"*.sh" mv"restream.sh -> reStream"
@@ -844,38 +844,38 @@ zinit light rien/reStream
 {{ end -}}
 #+end_src
 
-The ARM binary went on the tablet. I followed the project's instructions for that part.
+Setting the actual binary on the reMarkable was also by the book (very thorough
+instructions):
 #+begin_src sh
 scp restream.arm.static root@"$(pass REMARKABLE_IP)":/home/root/restream
 ssh root@"$(pass REMARKABLE_IP)" 'chmod +x /home/root/restream'
 #+end_src
 
-This is the command I ran on the desktop to get the window in Figure [[fig:remarkSSHView]].
+With this, finally getting the shared window is a snap, as seen in Figure [[fig:remarkSSHView]]:
 #+begin_src sh
 REMARKABLE_IP=$(pass REMARKABLE_IP) reStream -p
 #+end_src
 
 #+DOWNLOADED: screenshot @ 2024-06-15 21:00:21
 #+NAME: fig:remarkSSHView
-#+CAPTION: The tablet mirrored on my desktop. I have no idea what I was scribbling.
+#+CAPTION: Success!!! No clue what I was scribbling though..
 #+ATTR_HTML: :alt Screenshot of a reMarkable tablet screen mirrored live on a Linux desktop via reStream over SSH.
 [[file:images/reMarkable_Screen_Sharing/2024-06-15_21-00-21_screenshot.png]]
 
 
 [fn:alldots] All my dotfiles [[https://github.com/HaoZeke/Dotfiles/tree/chezmoi][are here]]
-[fn:notoltec] I was using the 3.x firmware. At the time [[https://github.com/toltec-dev/toltec/discussions/673][support in Toltec was still under discussion]].
-** DONE Dual-boot BitLocker drives :config:archlinux:encryption:dualboot:windows:
+[fn:notoltec] Unfortunately, ~toltec~ didn't support the 3.x firmware I had on the tablet [[https://github.com/toltec-dev/toltec/discussions/673][at the time]].
+** DONE Dual-boot Bitlocker Drives :config:archlinux:encryption:dualboot:windows:
 CLOSED: [2024-07-28 Sun 14:33]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: db-btl-drives
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: cryptsetup 2.7.3 reported a partially decrypted BitLocker volume on my dual-boot machine. These are my notes on mounting the Windows filesystem read-only.
+:EXPORT_DESCRIPTION: My notes on a partially decrypted BitLocker volume on a dual-boot machine.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I needed a file on the Windows partition of my dual-boot machine. The
-useful bit of the error from ~cryptsetup~ was /partially decrypted/. This
-was the version and the partition I had at the time.
+~cryptsetup~ has partial support for ~bitlocker~ encrypted drives. In my case
+~cryptsetup~ 2.7.3 reported a partially decrypted volume.
 
 #+begin_src bash
 cryptsetup --version
@@ -899,24 +899,23 @@ sudo dislocker -r -V "$BTLDRIVE" -p -- /media/bitlocker
 sudo mount -t ntfs-3g -o loop,ro /media/bitlocker/dislocker-file /media/Windows/
 #+end_src
 
-I unmount them in reverse order so NTFS is finished with ~dislocker-file~ first.
+Cleanup is equally straightforward: unmount the inner filesystem before the outer FUSE mount.
 
 #+begin_src bash
 sudo umount /media/Windows && sudo umount /media/bitlocker
 #+end_src
 
 [fn:1] From this [[https://www.baeldung.com/linux/bitlocker-encrypted-device][reference article]] and the Kali Linux [[https://www.kali.org/tools/dislocker/][page]].
-** DONE Pairing a Bluetooth mouse on a dual-boot machine :dualboot:config:windows:
+** DONE Sharing Bluetooth Keys :dualboot:config:windows:
 CLOSED: [2024-07-28 Sun 14:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: share-db-bluetooth-keys
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A Bluetooth mouse paired in Windows can stop reconnecting in Linux. On a mouse with several slots we can keep one pairing for each system.
+:EXPORT_DESCRIPTION: Re-pairing bluetooth devices in Windows and Linux is annoying.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-What I found tedious about dual booting was having to pair my
-Bluetooth devices again.
+:END:
 
 On a mouse with a selector for several computers, we can give Windows one
 slot and Linux another. Pick the slot before pairing in
@@ -927,18 +926,19 @@ switch after a reboot.
 For a single-slot device the pairing may need to be repeated. I have
 withdrawn the registry export from this note. It copied pairing secrets
 and could overwrite the settings for every other device on the machine.
+
+[fn:1] Often pairing devices is easier in Windows anyway
 ** DONE Extending ~sway~ monitors :sway:config:wayland:archlinux:
 CLOSED: [2024-08-13 Tue 07:25]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: sway-mon-ext
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: To place a screen on the left in Sway I need its own logical width. To place it on the right I need the width of the laptop panel.
+:EXPORT_DESCRIPTION: Placing a second monitor to the left or right of the laptop panel in sway.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I take the top left corner of the laptop panel as the origin.
-The panel on this machine is ~eDP-1~ and the external monitor
-is ~DP-1~. To get the names and set the origin I use
+For a laptop, assuming the primary screen is always the one it comes with, an
+easy approach to position screens left or right of the built-in panel is:
 #+begin_src bash
 # Get display names, -p for plain text
 swaymsg -t get_outputs -p | grep Output
@@ -947,9 +947,7 @@ swaymsg -t get_outputs -p | grep Output
 # Anchor the primary display at the origin
 swaymsg 'output eDP-1 position 0 0'
 #+end_src
-Suppose the external display has 3840 pixels across and a scale
-of two. Its left edge belongs at ~-1920~ in logical coordinates.
-The [[https://man.archlinux.org/man/sway-ipc.7.en][IPC reply]] already gives us that width in ~rect.width~.
+Query logical layout widths via ~.rect.width~ (not ~.current_mode.width~, which ignores HiDPI scaling and would create gaps or overlaps), and use the external monitor's own width when placing it to the left:
 #+begin_src bash
 outputs=$(swaymsg -t get_outputs -r)
 panel=$(jq -er '.[] | select(.active and .name == "eDP-1") | .rect.width' <<< "$outputs")
@@ -965,6 +963,7 @@ swaymsg "output DP-1 position -${external:?} 0"
 # On the right, it starts where the laptop panel ends
 swaymsg "output DP-1 position ${panel:?} 0"
 #+end_src
+This can be wrapped into a small helper script; for interactive layout or automatic per-profile switching, ~wdisplays~ and ~kanshi~ handle the same job cleanly.
 ** TODO Using ~pixi~ with ~R~ packages
 The ~conda~ compilers cause some oddities during ~check~ even if ~.pixi~ is
 ignored via ~use_build_ignore~. However it is sufficient to simply ~touch~ the
@@ -1205,13 +1204,17 @@ CLOSED: [2024-07-26 Fri 19:56]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mamba-colab-usage
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I wanted LFortran in a Colab notebook. Running it with micromamba in a Bash cell lets me keep the notebook's Python kernel as it is.
+:EXPORT_DESCRIPTION: I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I wanted to try ~lfortran~ on Colab. I had a snippet for
-Miniconda which assumed that activating an environment in one cell
-would carry over to the next one. This is rather easy to check.
+I am not particularly fond of web-based programming workflows.
+They feel ephemeral to my dated sensibilities.
+However, Google Colaboratory is often the only source I have access to in order to use GPU resources at a reasonable cost without long wait times on an HPC cluster.
+Many packages in computational physics and chemistry rely on ~conda-forge~, which Colab does not ship out of the box.
+
+I had a snippet for working with Miniconda a while ago, but that assumed shell variables persisted across cells.
+For manual setups I prefer ~micromamba~.
 
 #+begin_src bash
 %%bash
@@ -1230,6 +1233,7 @@ We get ~unset~. Each [[https://ipython.readthedocs.io/en/stable/interactive/magi
 Files, on the other hand, are still there. That is enough if what
 I need is a compiler.
 
+For my example, I wanted to try out ~lfortran~:
 I use the [[https://mamba.readthedocs.io/en/latest/installation/micromamba-installation.html][standalone micromamba binary]] in ~bin/~ under the notebook's
 working directory. Here is the setup cell for a Linux x86-64 runtime.
 
@@ -1303,26 +1307,22 @@ For getting started with Zotero (including WebDAV sync and migrating from Mendel
 - zotext
 - Zotero LibreOffice Integration
 - [[https://github.com/northword/zotero-format-metadata][Zotero Linter]] for adding italics and other HTML tags to titles and more easily
-** DONE HyRead Color E-Ink ~adb~ rules :adb:ereaders:
+** DONE Hyread Color E-Ink ~adb~ rules :adb:ereaders:
 CLOSED: [2024-08-26 Mon 19:45]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: hyread-adb-rules
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: I compare lsusb before and after plugging in my HyRead reader, then use the two IDs in a udev rule for the logged-in user.
+:EXPORT_DESCRIPTION: Getting adb to pick up my HyRead reader on Linux.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I run ~lsusb~ twice, once with the HyRead unplugged and once with
-it connected. The line I want is the one that appears the second
-time. The bus and device numbers can change when I reconnect it.
+Plug in the reader with USB debugging enabled and run ~lsusb~ to find its ~<vendor_id>:<product_id>~ pair (e.g. comparing ~lsusb~ output before and after connecting so you do not match another USB device such as a built-in webcam):
 #+begin_src bash
 lsusb
 # Bus 003 Device 005: ID <vendor_id>:<product_id> ...
 #+end_src
 
-The two hexadecimal numbers on either side of the colon go into
-the rule below, without the angle brackets. On a desktop using
-~systemd-logind~, ~uaccess~ gives the active local user access.
+Place a local udev rule using those IDs (with ~TAG+="uaccess"~ so the active console user gets access):
 #+attr_html: :title /etc/udev/rules.d/52-hyread-adb.rules
 #+begin_src bash
 SUBSYSTEM=="usb", ATTR{idVendor}=="<vendor_id>", ATTR{idProduct}=="<product_id>", TAG+="uaccess"
@@ -1550,14 +1550,12 @@ CLOSED: [2025-07-19 Sat 19:54]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: gui-tmux-desktop
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: OVITO ran from a login shell but failed from the launcher. My desktop entry gives Bash one command and lets tmux own the session until OVITO exits.
+:EXPORT_DESCRIPTION: I was having trouble launching OVITO from a desktop file without a login shell environment.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-OVITO ran from a terminal but failed when I clicked its icon. I
-wanted my login shell to set up the environment in both cases.
-The desktop launcher parses the
-[[https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html][Exec line]] before Bash sees any of it.
+I was having trouble launching ~ovito~ from a desktop file without a login shell environment.
+Running it inside a detached ~tmux~ session (which exits automatically once ~ovito~ closes) does the trick cleanly:
 #+begin_src desktop
 [Desktop Entry]
 Name=OVITO
@@ -1569,12 +1567,9 @@ StartupNotify=false
 Categories=Science;
 Comment=Open Visualization Tool
 #+end_src
-The double quotes keep the last argument together. [[https://man.openbsd.org/tmux.1][tmux]] passes
-that argument to ~bash -lc~, which expands the tilde. I use ~exec~
-so that closing OVITO also closes the only pane in the session.
+Because ~tmux~ tears down the session as soon as the command exits, there is no need for process substitution or an explicit ~tmux kill-session~.
 
-I've named the session ~ovito~. To allow a second instance, drop
-~-s ovito~ and let ~tmux~ choose a name.
+One caveat is that the fixed session name (~-s ovito~) only allows a single instance at a time.
 ** TODO ~noweb~ idiosyncrasies :@programming:tools:emacs:workflow:orgmode:
 
 ~noweb~ allows for the expansion of snippets in place, so something like this
@@ -1640,24 +1635,18 @@ CLOSED: [2025-01-26 Thu 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: mesa-sway-bugs
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: After a Mesa upgrade Sway stopped at EGL initialization on my Intel laptop. Trying pixman helped separate the renderer problem from access to the render node.
+:EXPORT_DESCRIPTION: Recently upgraded my system only to have sway crash with an EGL error, which was odd, given that I'm on an Intel GPU.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments false
 :END:
-I upgraded the laptop and ~sway~ stopped with an EGL
-error. Going through the Sway issue tracker I first suspected
-~glvnd~. The problem on this Intel machine turned out to be in
-Mesa.
+Recently upgraded my system only to have ~sway~ crash with an ~egl~ error, which
+was odd, given that I'm on an Intel GPU. At first it seemed to be a ~glvnd~ bug,
+as noted from the ~sway~ issue tracker, but it turned out to be a ~mesa~ bug.
+Can be worked around with ~WLR_RENDERER=pixman sway~ which uses software only
+rendering.
 
-#+begin_src bash
-WLR_RENDERER=pixman sway
-#+end_src
-
-That gave me a desktop with software rendering while I looked
-into it. There was a second complication on this machine.
-~ls -l /dev/dri/renderD128~ showed ~vglusers~ as the group.
-I'd installed VirtualGL. That explains the rather odd group name
-for anyone comparing notes with a stock installation.
+Another issue was group permissions on ~/dev/dri/renderD128~. On this machine
+VirtualGL had switched the render node's group to ~vglusers~.
 ** DONE Replacing ~git-subrepo~ with ~josh-filter~ :workflow:tools:git:
 CLOSED: [2025-08-12 Tue 03:28]
 :PROPERTIES:
@@ -1778,14 +1767,12 @@ CLOSED: [2025-07-19 Sat 19:52]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: environments-cibuildwheel
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A before-build hook can tell me which Python will build a wheel. To set an environment variable for the build itself, I put it in pyproject.toml.
+:EXPORT_DESCRIPTION: A note on before-build and the environment in cibuildwheel.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I came across this while reading [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy's wheel build script]]. At that
-revision they needed to distinguish free-threaded builds. Here's the
-bit I tend to reuse, cut down to printing what we found.
-
+As kanged from [[https://github.com/numpy/numpy/blob/7089b642e60d7e6aa5293b70ebea464772182645/tools/wheels/cibw_before_build.sh][NumPy]] (pinned to the commit where this helper lived).
+Here I have only kept the check for a free-threaded build.
 #+attr_html: :title tools/wheels/cibw_before_build.sh
 #+begin_src bash
 set -eu
@@ -1795,22 +1782,18 @@ import sysconfig
 print("Free-threaded build", bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
 PY
 #+end_src
-
-I run this once per wheel with [[https://cibuildwheel.pypa.io/en/stable/options/#before-build][before-build]].
-
+Which works quite nicely, just from within ~pyproject.toml~:
 #+attr_html: :title pyproject.toml
 #+begin_src toml
 [tool.cibuildwheel]
 before-build = "bash {project}/tools/wheels/cibw_before_build.sh"
 
+# Note: exports inside before-build run in a subshell and do not persist to the wheel build;
+# declare OS-specific environment variables in pyproject.toml instead:
 [tool.cibuildwheel.linux]
 environment = { OPENBLAS_VERBOSE = "0" }
 #+end_src
-
-There's a small trap here. If I ~export OPENBLAS_VERBOSE=0~ in the
-script, the setting disappears along with the shell that ran it.
-Putting it under ~tool.cibuildwheel.linux~ makes it available to the
-wheel build as well.
+Because ~before-build~ executes in its own shell process, use it for filesystem prep or pre-installing build dependencies, and use per-OS ~[tool.cibuildwheel.<os>]~ ~environment = { ... }~ tables when you need environment variables propagated into the build step.
 ** DRAFT Handling ~gh~ auth
 #+begin_src bash
 BROWSER=false gh auth login
@@ -1820,12 +1803,11 @@ CLOSED: [2025-07-26 Sat 19:50]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: terminal-slack-pidgin
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A correction to my note on Pidgin and Finch, and how to sign out of a Slack session you no longer control.
+:EXPORT_DESCRIPTION: Slack is unusable. Pidgin and Finch are marginally better.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I wanted Slack in a terminal.
-Pidgin and Finch were the clients I tried.
+Slack is unusable. Pidgin and Finch are marginally better.
 
 I've withdrawn the recipe I had here.
 It depended on handing a second program access to a signed-in browser
@@ -1845,21 +1827,18 @@ mp3splt -S 49 output.mp3
 # or, native but might cut frames
 split -b 49M output.mp3 49mb_part_ --additional-suffix=.mp3
 #+end_src
-** DONE Debugging from a remote shell on macOS :debugging:macos:
+** DONE Remote ~lldb~ on MacOS :debugging:macos:
 CLOSED: [2025-07-25 Fri 19:51]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: lldb-macos-remote
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: Launching a program under LLDB and attaching to one already running are separate checks. I had conflated the two in my notes on macOS.
+:EXPORT_DESCRIPTION: A note on running lldb over SSH on macOS.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
-I had bundled two quite different problems together here.
-One was running ~lldb~ on a Mac over SSH.
-The other was whether the debugger could attach to my program.
+Didn't look into why too much, but:
 
-I would first check that I can launch my own debug build from a
-terminal on the Mac.
+For a local debug build, from the remote shell,
 
 #+begin_src bash
 lldb ./my_program

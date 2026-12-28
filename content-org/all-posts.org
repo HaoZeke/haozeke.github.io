@@ -21170,26 +21170,26 @@ with a background I can read.
 CLOSED:         [2024-07-21 Sun 23:57]
 :PROPERTIES:
 :EXPORT_FILE_NAME: scicomprs-2024-meta
-:EXPORT_DESCRIPTION: My Scientific Computing in Rust 2024 talk on bless, with the slides and recording. How do we keep the inputs and output together when an MPI program runs?
+:EXPORT_DESCRIPTION: A meta-post on a presentation at the Scientific Computing in Rust 2024 annual workshop
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
 :END:
 #+BEGIN_QUOTE
-For an MPI calculation, what do we have to save along with the
-output to make sense of the run a month later?
+A meta-post on a presentation at the Scientific Computing in Rust 2024 annual workshop
 #+END_QUOTE
 
-** The talk
-I spoke about [[https://github.com/HaoZeke/bless][bless]] at [[https://scientificcomputing.rs/2024/talks/goswami.html][Scientific Computing in Rust 2024]].
-The title was /bless: transparently logging program outputs/.
-Here is the workshop abstract.
-
+** Background
+*** Details
+- Title :: ~bless~ : transparently logging program outputs
+- ~bless~ :: [[https://github.com/HaoZeke/bless][repo]] (Github)
+- Workshop listing :: [[https://scientificcomputing.rs/2024/talks/goswami.html][conference site]]
+Blurb:
 #+begin_quote
 We introduce bless, a tool geared towards multiple runs of codes in flux. The idea is to use Rust's logging libraries to transparently annotate outputs and additionally use a MongoDB database to store the output and metadata. We find this raises interesting problems while handling the outputs of MPI commands asynchronously. Additionally we provide alternatives to (PROG 2>&1) | tee blah.out, with the ability to use a configuration file and prepare a tar.gz of outputs and inputs. This is invaluable when working with minor changes to multiple codebases, as is typical in the early stages of a scientific project.
 #+end_quote
 
 ** Slides
-The slides are embedded below.
+- A ~pdf~ copy of the slides are embedded below
 #+BEGIN_EXPORT html
 <script defer class="speakerdeck-embed" data-id="ea09a267822146a6af7cb9989fdac577" data-ratio="1.7772511848341233" src="//speakerdeck.com/assets/embed.js"></script>
 #+END_EXPORT
@@ -21683,38 +21683,36 @@ e.g. Mendeley profiles? XD Academia.edu? Kudos? whatever..?
 CLOSED: [2024-07-22 Mon 00:09]
 :PROPERTIES:
 :EXPORT_FILE_NAME: xonsh-excursion
-:EXPORT_DESCRIPTION: How do I pass a Python string to a shell command? A two-file rename with sd in Bash, xonsh and Python, including a filename with a space.
+:EXPORT_DESCRIPTION: Recently I found myself writing a bunch of search and replace one-liners.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :END:
 ** Background
-I had several substitutions to make in some C++ code. Here
-is a small one. I want to change ~Matrix3d~ to ~Matrix3S~ in two files.
-One filename has a space in it and I would like to leave
-~MyMatrix3d~ alone.
-
+Recently I found myself writing a bunch of search and replace one-liners.
 #+begin_src bash
 sd '\bMatrix3d\b' Matrix3S src/init.cpp 'src/fit data.cpp'
 #+end_src
-
-For one substitution I would leave it at that. Once I had a list of
-filenames and a little logic to decide which substitutions applied to
-each, I found myself wanting Python halfway through a shell script.
-That seemed like a good excuse to try a different shell[fn:1].
-
+Which works, especially since ~sd~ is rather good, but it is still:
+- Slightly non-ergonomic to type
+- Difficult to keep track of
+  + Modulo dumping everything in a ~.sh~ file
+These reminded me of the rich set of alternate shells[fn:1].
 ** Reaching for ~xonsh~
-I installed [[https://xon.sh/][xonsh]] with ~pipx~.
+Although ~nushell~, ~elvish~ and even ~oil~ seemed promising, I settled on the
+[[https://xon.sh/][Python based xonsh]].
 #+begin_src bash
 pipx install 'xonsh[full]'
 pipx inject xonsh xontrib-sh
 echo 'xontrib load sh' >> ~/.xonshrc
 #+end_src
-The second command [[https://pipx.pypa.io/stable/how-to/inject-packages.html][adds]] [[https://github.com/anki-code/xontrib-sh][xontrib-sh]] to the same environment. The last
-line loads it on startup. I wanted it for shell commands I hadn't
-[[https://xon.sh/bash_to_xsh.html][translated]]. The example below works with plain ~xonsh~ and ~sd~.
+Where we use the [[https://pipx.pypa.io/stable/how-to/inject-packages.html][injection mechanism]] to add the [[https://github.com/anki-code/xontrib-sh][xontrib-sh]] plugin for running
+shell commands without using ~xonsh~, since we might not want to [[https://xon.sh/bash_to_xsh.html][translate]] every
+command to be compliant with ~xonsh~.
+*** Additions
+- ~xonsh-mode~ works well with ~emacs~ and is on MELPA
+- [[https://github.com/xxh/xxh][xxh]] makes it pretty trivial to take into foreign SSH machines
 ** Scripting substitutions
-Here is the same operation in a ~.xsh~ file. Start with a clean copy
-of the two files for each example. ~sd~ edits them in place.
+Directly using ~xonsh~ we can rewrite the earlier ~bash~ script into:
 
 #+begin_src python
 names = ["src/init.cpp", "src/fit data.cpp"]
@@ -21731,7 +21729,7 @@ the regular expression. A comment containing the word ~Matrix3d~ will
 change too, so I still check the diff.
 
 *** Using Python
-Writing out the argument list makes the comparison a little easier.
+It is instructive to recall how this would work in pure ~python~.
 
 #+begin_src python
 import subprocess
@@ -21743,18 +21741,23 @@ for name in names:
     subprocess.run(["sd", pattern, "Matrix3S", name], check=True)
 #+end_src
 
-~subprocess.run~ takes the list directly. I don't need to put quotes
-around the filename inside the string. With ~check=True~, a nonzero
-exit status raises an exception.
+With [[https://sh.readthedocs.io/en/latest/index.html][sh]], shell calls become more ergonomic, however, it is still easier to
+interoperate between the shell outputs and Python code (e.g. using ~echo~) using
+~xonsh~.
 
-** Which did I keep?
-For the short scripts I liked being able to go from a Python loop to
-a command without much ceremony. I did have to keep track of which
-Python installation had the modules the script needed[fn:2].
+** Conclusions
+Personally, ~xonsh~ hits the sweet-spot of being slightly less finicky than
+POSIX shells while being less verbose than the pure ~python~ variant. It isn't
+perfect though:
 
-As it happens, my interactive shell went [[Back to ~bash~][back to Bash]]. I still
-find the boundary between the two languages the interesting part of
-this example.
+- The ~python~ dependence, even with ~pipx~ can be an issue [fn:2]
+  + Packages which are needed have to be injected into the same environment..
+    - ~nix~ maybe...
+- I had not come across a testing framework for my scripts
+  + Ugly ~subprocess~ based ~pytest~ tests could be written
+
+For now, though, this is sufficiently advantageous (for where my interactive
+shell setup ended up later, see [[Back to ~bash~]]).
 
 [fn:1] Like those mentioned in [[https://itsfoss.com/shells-linux/][this list]]
 [fn:2] True of all [[https://chriswarrick.com/blog/2023/01/15/how-to-improve-python-packaging/][python packages]]
@@ -21989,23 +21992,29 @@ The easiest
 CLOSED: [2025-05-11 Sun 17:44]
 :PROPERTIES:
 :EXPORT_FILE_NAME: remote-access-cvpn
-:EXPORT_DESCRIPTION: A Podman setup for connecting to a cluster over SSH and editing files through an SFTP mount with rclone.
+:EXPORT_DESCRIPTION: Using containers to SSH into intranet machines without routing all traffic through a VPN
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Remote usage")
 :END:
 #+begin_quote
-Two networks, two VPNs and one laptop.
+Using containers to SSH into intranet machines without routing all traffic through a VPN
 #+end_quote
 ** Background
-Suppose I want an SSH connection to a cluster and a few files open in
-Emacs. With a full-tunnel VPN, even my browser takes the university
-route. That comes in handy for journal access. What happens when the
-other cluster I need belongs to a different university?
+Most academic or corporate networks gate access to internal resources (like
+clusters or services) via their local intranet, requiring a VPN connection
+(e.g., using Cisco AnyConnect, FortiGate). Connecting to such a VPN on a
+personal machine typically routes all your internet traffic through that VPN.
+This is useful for certain tasks like accessing paywalled journal articles via
+university subscriptions, but it becomes problematic when:
+- You only want some of your traffic to go through the VPN.
+- You need to connect to multiple distinct services, each behind its own
+  separate VPN. Managing these simultaneously or switching between them on a
+  host system is often cumbersome or impossible.
 
-These are my notes on that particular setup. The routes a VPN supplies
-and the clients we can use depend on the institution. Check with the
-network administrators before trying this on a managed network.
+These considerations affect interactive SSH sessions and complicate using tools
+for remote file management or other services that need to operate through these
+VPNs.
 *** Tools
 We'll be using [[https://podman.io/][Podman]] (with ~docker~ as a drop-in equivalent) alongside [[https://www.infradead.org/openconnect/][OpenConnect]] and [[https://www.openssh.com/][OpenSSH]] to build a VPN jumphost for
 simplified ~ProxyJump~ configurations and [[https://rclone.org/][rclone]] for SFTP mounting.
@@ -22235,13 +22244,17 @@ Final usage proceeds in the usual fashion:
 #+begin_src bash
 rclone mount "$RCLONE_REMOTE:/home/$USER" ~/mnt/somevpn --vfs-cache-mode full
 #+end_src
-With ~--vfs-cache-mode full~, files I read can end up in the local
-cache. I take that into account when deciding which directories to mount.
+Where ~--vfs-cache-mode full~ improves performance by caching files.
+The files we read may consequently end up on local storage.
+** Conclusions
+This containerized approach provides an isolated VPN connection and a convenient
+~ProxyJump~ setup. This allows direct, targeted access to remote
+networks without impacting your entire host's networking. Remote file access via
+~rclone~ also works well, which means integration with ~emacs~ and other IDEs is
+a snap.
 
-** What I kept
-For a shell on the cluster, ~ssh~ was enough. I wanted the mount so I
-could edit the files in Emacs with the same setup I use for local files.
-I put the pieces I kept in [[https://github.com/HaoZeke/vpn-proxyjump][vpn-proxyjump]].
+A more solid variant of this basic concept developed into the [[https://github.com/HaoZeke/vpn-proxyjump][vpn-proxyjump]]
+project.
 * DONE Parameter passing in NWChem and the Runtime Database :@notes:@research:hpc:science:components:parameters:nwchem:
 CLOSED: [2025-08-16 Sat 19:06]
 :PROPERTIES:
