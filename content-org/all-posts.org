@@ -18847,29 +18847,31 @@ to cobble together the rest of the system using the pointers there.
 CLOSED: [2023-04-27 Thu 16:09]
 :PROPERTIES:
 :EXPORT_FILE_NAME: handling-legacy-fortran-code
-:EXPORT_DESCRIPTION: I wrapped a copper and hydrogen potential with f2py and checked all twelve forces. A difference in the energy led back to the Fortran literals.
+:EXPORT_DESCRIPTION: A short pseudo-tutorial post on working with inherited Fortran.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_PANDOC_CITATIONS: t
 :EXPORT_BIBLIOGRAPHY: biblio/myWork.bib
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments true :link-citations true
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER+: :series '("Fortran Frontiers: Bridging Legacy to Modernity")
 :END:
-#+begin_quote
-The Fortran ran. I wanted to call it a few thousand times without
-writing a few thousand files.
-#+end_quote
-
+#+BEGIN_QUOTE
+A short pseudo-tutorial post on working with inherited Fortran.
+#+END_QUOTE
 ** Background
-There is a [[https://fortran-lang.discourse.group/t/an-evaluation-of-risks-associated-with-relying-on-fortran-for-mission-critical-codes-for-the-next-15-years/5644][long discussion]] about the prospects for Fortran
-[@kedwardStateFortran2022]. My rather narrower concern here is what
-to do when somebody hands me a working program and I want one
-subroutine out of it.
-
-Our example is an embedded atom potential for copper and hydrogen
-from the Jonsson group. I've kept the [[https://github.com/TheochemUI/fortran_cuh2_src/tree/1461cdf927f69f2da75a5da75e566faa66b88267][2023 sources]] for this post.
-The [[https://github.com/TheochemUI/fortran_cuh2_src][current project]] has its own neighbour list and build instructions.
-
+In spite of the many claims by upper management (e.g. [[https://fortran-lang.discourse.group/t/an-evaluation-of-risks-associated-with-relying-on-fortran-for-mission-critical-codes-for-the-next-15-years/5644?u=rgoswami][at LANL]]) regarding the death
+of Fortran, most people with even a passing interest in academic research within
+STEM fields will interact with Fortran code, and the community has only been
+improving with time [@kedwardStateFortran2022]. Rewriting *is not* typically an
+option, or a good use of time. This set of posts should be applicable to any
+blackbox legacy Fortran code, though the specific example here is one from my
+own field (computational chemistry).
 ** The Code
+As an example, we will consider a Fortran program
+for generating the potential energy surface (and forces) of a system containing
+Copper and Hydrogen atoms. The group I'm associated with has a rather nice
+Embedded Atom Model parameterized for this particular system [fn:whygood]. The
+source can be obtained from here:
+
 #+begin_src bash
 git clone https://github.com/TheochemUI/fortran_cuh2_src
 cd fortran_cuh2_src
@@ -18883,19 +18885,35 @@ gfortran main.f90 eamroutines.f90 -o cuh2f
 cat energy.out forces.out
 #+end_src
 
-~main.f90~ reads an eOn configuration from ~tmp.con~. It writes the
-energy to ~energy.out~, a row per atom to ~forces.out~ and a 1 to
-~eam.tmp~. In between reading and writing there is a single call.
+Since it was initially meant to work with ~con~ files, the salient points of the
+implementation are:
+- ~main.f90~ uses file I/O to read ~tmp.con~ and write to ~energy.out~ and ~forces.out~, and signals that it is ready by writing $1$ to ~eam.tmp~
+- The [[https://github.com/TheochemUI/fortran_cuh2_src/blob/a700fa54a6640ed3a8e99d295f7baeb766dd3531/pot.par][original version]] of ~eamroutines.f90~ read in ~pot.par~, which has parameters used in a space separated file.
+
+#+attr_html: :title pot.par
+#+begin_example
+   6.10000   6.30000
+    .000000E+00  .000000E+00  .000000E+00
+   2862.30      79.5013      86.1495
+   3.51236      2.47961      4.21154
+  -109.107     -107.555      15355.5
+  ....
+#+end_example
+
+The call of interest in ~main.f90~ is
 
 #+begin_src fortran
 call force_eam(natms, ndim, box, R, F, U)
 #+end_src
 
-That line is where I'd start. The subroutine already uses
-~implicit none~. It does share state through ~common~ blocks, so I
-would take some care before attempting concurrent calls.
+~force_eam~ uses ~implicit none~. The ~common~ blocks are shared state,
+so take some care with concurrent calls.
 
-*** Initial cleanup
+*** Initial Cleanup
+Rather than hard-coding a path (~pot.par~) it is best to store these values in
+the source code itself.
+
+*** A correction to the parameters (December 2026)
 There is a small numerical trap in the history of this example.
 The [[https://github.com/TheochemUI/fortran_cuh2_src/blob/a700fa54a6640ed3a8e99d295f7baeb766dd3531/pot.par][original parameter file]] starts with two radii and has 18 rows
 of three coefficients each. I got tired of carrying the file around
@@ -18924,7 +18942,14 @@ revision.
 All twelve force components agreed between the first and last runs
 as well. This is why I want the file driver around while I work on
 the bindings. We'll use the middle row for the rest of the post.
-** Python usage
+
+There are many more possible optimizations which can be done on the Fortran
+side, but this is the bare minimum we need to move on. The state of the project
+can be seen in [[https://github.com/TheochemUI/fortran_cuh2_src/commit/1461cdf927f69f2da75a5da75e566faa66b88267][1461cdf]]. The ~main.f90~ issues regarding the file I/O can be
+handled from different languages.
+** Python Usage
+When confronted by a Fortran 77 code, or any Fortran code in general, it is never a bad idea to start out with ~f2py~. In this instance, we would like to call the ~force_eam~ subroutine without all the file I/O:
+
 The old wrapper described the two output arrays as inputs. It happened
 to work if the caller supplied arrays that ~f2py~ could pass straight
 through. If it made a copy, the answer could stay in the copy.
@@ -18960,6 +18985,7 @@ subroutine to wrap. I used NumPy 2.5.5, Meson, Ninja and gfortran.
 gfortran -fPIC -c eamroutines.f90
 python -m numpy.f2py -c --backend meson -m cuh2 four.f90 eamroutines.o
 #+end_src
+Now we can use this from Python:
 
 For the coordinates I used [[https://scimap.rgoswami.me/#repo=readcon-core][readcon]] 0.27.3 and ASE. This file predates
 the spelling of the component headings that ~readcon~ expects.
@@ -19030,7 +19056,9 @@ equal energies and dividing the rounding error by a very small
 number. This checks the derivative at one geometry. Both calls still
 use the same table of coefficients.
 
+The resulting compiled extensions can also be published to PyPI as SciPy does.
 ** ~ISO_C_BINDING~ wrappers for ~C++~ and ~C~
+An ~iso_c_binding~ is essential for rational interfacing to C++ or other languages with a well-defined C-API. Since here there is only one function which needs to be called it can be as simple as:
 The C interface can keep the flat arrays. Save this as ~eam_isoc.f90~.
 
 #+name: cu-cbind
@@ -19070,19 +19098,20 @@ This Linux build assumes the original routine's default integer and
 ~real*8~ match ~c_int~ and ~c_double~. The caller supplies storage
 for all $3N$ force components and one energy.
 
-*** MATLAB interfaces
+*** MATLAB Interfaces
 One correction to my original post. [[https://www.mathworks.com/help/coder/ug/what-are-column-major-and-row-major-representation-1.html][MATLAB and Fortran both use
 column-major order]] by default. A $3 \times N$ MATLAB array with one
 atom per column already has the layout we need. The transpose in the
 Python example comes from ASE giving us one atom per /row/.
 
-** Where I stop
-For this calculation the useful test is small enough to keep beside
-the code. Run the four atoms through the original driver, call the
-subroutine, compare the energy and every row of forces. Now we can
-change the interface and the potential in separate steps. Otherwise
-we might spend an afternoon looking for a rounding error in ~f2py~
-that was already there before Python got involved.
+** Conclusions
+This was a first pass at what to do when confronted with Fortran code, short of
+running away, or rewriting entirely. Follow up posts handle integrating into
+larger C++ codes, or distributing said libraries with ~pip~ [fn:whynothere].
+
+
+[fn:whygood] For a copper slab and hydrogen molecule, the potential is qualitatively correct. For a fixed slab, a specified site and a fixed molecular orientation we can vary the distance between the hydrogen atoms and the distance to the slab.
+[fn:whynothere] Most of the issues which crop up in embedding and distribution are largely build system related, and require no changes to the Fortran code other than a compatible ~iso_c_binding~ wrapper so they are extracted away.
 * TODO MATLAB bindings for Fortran Libraries through ~C~
 :PROPERTIES:
 :EXPORT_FILE_NAME: matlab-fortran-c

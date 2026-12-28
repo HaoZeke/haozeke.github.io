@@ -325,24 +325,36 @@ that ~gmi~ use that interpreter.
 This particular example is a little unfair to [[/posts/mach-nix-niv-python/][mach-nix]]. When I
 wrote the snippet I was using ~mkPython~ from 3.0.2 to obtain all
 three from a requirements string. The [[https://github.com/DavHau/mach-nix][project]] is no longer maintained.
-** DONE Registering test programs with Meson :meson:cpp:build:testing:
+** DONE Auto-discovering ~meson~ tests :meson:cpp:build:testing:
 CLOSED: [2023-03-22 Wed 13:59]
 :PROPERTIES:
 :EXPORT_HUGO_BUNDLE: auto-disc-meson-tests
 :EXPORT_FILE_NAME: index
-:EXPORT_DESCRIPTION: A table of test executables and working directories, plus a way to feed a BLAS test from a file without building a shell command.
+:EXPORT_DESCRIPTION: One of the things I missed when I migrated from CMake to Meson was the ease at which CMake discovers tests.
 :EXPORT_HUGO_LASTMOD: 2026-12-27
 :EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc false :comments true
 :END:
 
-When I moved a project from CMake to Meson I missed
-[[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]]. I also gave the first version of this note a
-rather misleading title. There are two different things we might
-want to list.
+One of the things I missed when I migrated from ~cmake~ to ~meson~ was the ease
+at which ~cmake~ discovers tests.
 
-- CMake can ask a GoogleTest binary for the names of the cases inside it.
-- In my ~meson.build~ I wanted a list of the binaries and a directory
-  in which to run each one.
+#+begin_src cmake
+# Tests
+option(PACKAGE_TESTS "Build the tests" OFF)
+if(PACKAGE_TESTS)
+  find_package(GTest REQUIRED)
+  enable_testing()
+  include(GoogleTest)
+  add_subdirectory(gtests)
+endif()
+#+end_src
+
+Thankfully, ~meson~ can kind of emulate this behavior, even in its restricted
+syntax. The key concept is *arrays* and their iterators.
+
+An important distinction. In the ~CMakeLists.txt~ under ~gtests~ we can
+use [[https://cmake.org/cmake/help/latest/module/GoogleTest.html#gtest-discover-tests][gtest_discover_tests]] to list individual test cases. Below we register
+one program per entry in the array.
 
 Suppose ~ImpDimerTest.cpp~ defines eight cases. With the following
 arrangement ~meson test --list~ still gives me one entry for the
@@ -371,15 +383,20 @@ and its dependencies here. The last field is the useful bit. A dimer
 test that opens a file by name can keep doing so if we give
 [[https://mesonbuild.com/Reference-manual_functions.html#test][test]] the absolute path of the directory holding that file.
 
+This is rather satisfying. Combined with some ~wraps~, it is also pretty
+portable.
+
 *** Addendum: Tests with arguments
 
-Some work on OpenBLAS turned up a different problem. Here is the
-line I wanted to translate from a Makefile.
-
+Recently, some ~openblas~ work made me rethink how ~meson~ handles tests and arguments. It turns out something relatively simple in ~make~:
 #+begin_src makefile
+xblat2s: sblat2.o $(BLASLIB)
+	$(FC) $(FFLAGS) $(LDFLAGS) -o $@ $^
 run: xblat2s
 	./xblat2s < sblat2.in
 #+end_src
+
+is rather complicated to emulate directly within ~meson~.
 
 The executable receives *no* arguments. The shell opens the input
 file and connects it to standard input before starting ~xblat2s~.
