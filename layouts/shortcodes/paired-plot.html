@@ -45,7 +45,10 @@
   {{- $record := index hugo.Data.neb_figures (path.Base $src) -}}
   {{- with .Get "caption" }}
   <figcaption>
-    <p>{{ $.Page.RenderString (dict "display" "inline") . }}</p>
+    {{- /* RenderString cannot see the definitions at the end of the article. */ -}}
+    {{- $ref := `<sup><a href="#fn:${1}" class="footnote-ref" role="doc-noteref">${1}</a></sup>` -}}
+    {{- $caption := replaceRE `\[\^fn:([0-9]+)\]` $ref . -}}
+    <p>{{ $.Page.RenderString (dict "display" "inline") $caption }}</p>
     {{- with $record }}
       {{- $code := index hugo.Data.post_code "neb-rmsd-projection" -}}
       {{- $url := printf "https://github.com/%s/blob/%s/%s/" $code.repository $code.commit $code.path -}}

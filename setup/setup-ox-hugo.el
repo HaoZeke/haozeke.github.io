@@ -838,6 +838,23 @@ The headings above the script and the title in INFO name the frame."
   tree)
 (add-to-list 'org-export-filter-parse-tree-functions #'rg-speakerdeck-frames)
 
+;; Org parses captions as keywords. Only the text of a figure caption
+;; needs to admit the footnote references we use in the surrounding prose.
+(defun rg-caption-notes (tree _backend _info)
+  "Parse named footnote references in the figure captions of TREE."
+  (org-element-map tree 'paragraph
+    (lambda (paragraph)
+      (dolist (line (org-element-property :caption paragraph))
+        (setcar line
+                (cl-mapcan
+                 (lambda (part)
+                   (if (and (stringp part) (string-match-p "\\[fn:[[:alnum:]_-]+\\]" part))
+                       (org-element-parse-secondary-string part '(footnote-reference) paragraph)
+                     (list part)))
+                 (car line))))))
+  tree)
+(add-to-list 'org-export-filter-parse-tree-functions #'rg-caption-notes)
+
 (unless (fboundp 'org-hugo-auto-export-mode)
   (defun org-hugo-auto-export-mode () nil))
 (provide 'setup-ox-hugo)

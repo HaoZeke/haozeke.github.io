@@ -65,6 +65,25 @@ class TestMarkdown < Minitest::Test
     assert_includes html, "<strong>bold</strong>"
   end
 
+  def test_figure_and_text_link_to_one_note
+    FileUtils.cp(@img, File.join(@img_dir, "sample-dark.png"))
+    md = <<~'MD'
+      See the Hessian[^fn:1].
+
+      {{< paired-plot src="/ox-hugo/sample.png" class="paired-plot" alt="Energy" caption="Energy by image.[^fn:1]" >}}
+
+      [^fn:1]: Check the gradient and count the negative eigenvalues.
+    MD
+    html = PostPdf::Markdown.to_html(md, root: @root)
+    refute_includes html, "[^fn:"
+    assert_equal 1, html.scan("Check the gradient").size
+    links = html.scan(/href="#(fn:[^"]+)"/).flatten
+    assert_equal 2, links.size
+    assert_equal 1, links.uniq.size
+    assert_includes html, %(id="#{links.first}")
+    assert_match(%r{<figcaption>Energy by image\..*?href="##{Regexp.escape(links.first)}".*?</figcaption>}m, html)
+  end
+
   def test_exported_footnotes_preserve_prose_and_links
     md = <<~'MD'
       A dimension[^fn:1] and a standard[^fn:spec]. Again[^fn:1].
