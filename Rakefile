@@ -83,7 +83,11 @@ def post_pdf_branch
   ENV.fetch("POST_PDF_BRANCH", PostPdf::OrphanBranch::DEFAULT_BRANCH)
 end
 
-desc "Restore PDFs from orphan branch for incremental rebuild"
+def epub_out_dir
+  File.expand_path(ENV.fetch("EPUB_OUT", "public/epub"), Dir.pwd)
+end
+
+desc "Restore PDFs from snapshot store or orphan branch for incremental rebuild"
 task :postPdfRestore do
   require "post_pdf"
   skip = ENV["POST_PDF_SKIP"] == "1"
@@ -92,19 +96,29 @@ task :postPdfRestore do
     next
   end
 
-  branch = post_pdf_branch
   out = post_pdf_out_dir
-  orphan = PostPdf::OrphanBranch.new(
-    source_dir: out,
-    branch: branch,
-    remote_url: ENV["POST_PDF_REMOTE_URL"],
-    repo_dir: Dir.pwd
-  )
-  result = orphan.restore!
-  if result[:skipped]
-    puts "postPdfRestore: no #{branch} yet (#{result[:reason]})"
+  if PostPdf::SnapshotStore.backend_from_env == :snapshot
+    store = PostPdf::SnapshotStore.from_env(source_dir: out, kind: :pdf)
+    result = store.restore!
+    if result[:skipped]
+      puts "postPdfRestore: no snapshot at #{store.prefix} yet (#{result[:reason]})"
+    else
+      puts "postPdfRestore: restored #{result[:restored]} files from snapshot #{store.prefix}"
+    end
   else
-    puts "postPdfRestore: restored #{result[:restored]} files from #{branch}"
+    branch = post_pdf_branch
+    orphan = PostPdf::OrphanBranch.new(
+      source_dir: out,
+      branch: branch,
+      remote_url: ENV["POST_PDF_REMOTE_URL"],
+      repo_dir: Dir.pwd
+    )
+    result = orphan.restore!
+    if result[:skipped]
+      puts "postPdfRestore: no #{branch} yet (#{result[:reason]})"
+    else
+      puts "postPdfRestore: restored #{result[:restored]} files from #{branch}"
+    end
   end
 end
 
@@ -202,7 +216,7 @@ task :postPdfMintLinks do
   end
 end
 
-desc "Force-push static/pdf to orphan branch (single commit; CV pdfs pattern)"
+desc "Publish static/pdf to snapshot store or orphan branch"
 task :postPdfPublish do
   require "post_pdf"
   skip = ENV["POST_PDF_SKIP"] == "1"
@@ -214,19 +228,66 @@ task :postPdfPublish do
   out = post_pdf_out_dir
   pdf_count = Dir.glob(File.join(out, "*.pdf")).count { |p| !File.symlink?(p) && File.file?(p) }
   if pdf_count.zero?
-    warn "postPdfPublish: no PDFs in #{out} — nothing to publish"
+    warn "postPdfPublish: no PDFs in #{out} -- nothing to publish"
     next
   end
 
-  branch = post_pdf_branch
-  orphan = PostPdf::OrphanBranch.new(
-    source_dir: out,
-    branch: branch,
-    remote_url: ENV["POST_PDF_REMOTE_URL"],
-    repo_dir: Dir.pwd
-  )
-  result = orphan.publish!
-  puts "postPdfPublish: force-pushed #{result[:pdfs]} PDFs → #{result[:branch]} (#{result[:message]})"
+  if PostPdf::SnapshotStore.backend_from_env == :snapshot
+    store = PostPdf::SnapshotStore.from_env(source_dir: out, kind: :pdf)
+    result = store.publish!
+    puts "postPdfPublish: pushed #{result[:pdfs]} PDFs -> #{result[:prefix]} (#{result[:snapshot]})"
+  else
+    branch = post_pdf_branch
+    orphan = PostPdf::OrphanBranch.new(
+      source_dir: out,
+      branch: branch,
+      remote_url: ENV["POST_PDF_REMOTE_URL"],
+      repo_dir: Dir.pwd
+    )
+    result = orphan.publish!
+    puts "postPdfPublish: force-pushed #{result[:pdfs]} PDFs -> #{result[:branch]} (#{result[:message]})"
+  end
+end
+
+desc "Archive generated EPUB books to snapshot store when configured"
+task :epubPublish do
+  require "post_pdf"
+  cmd = ENV["EPUB_SYNC_CMD"].to_s.strip
+  cmd = ENV["SNAPSHOT_SYNC_CMD"].to_s.strip if cmd.empty?
+  if cmd.empty?
+    puts "epubPublish: skipped (EPUB_SYNC_CMD / SNAPSHOT_SYNC_CMD unset)"
+    next
+  end
+
+  out = epub_out_dir
+  epub_count = Dir.glob(File.join(out, "*.epub")).count { |p| !File.symlink?(p) && File.file?(p) }
+  if epub_count.zero?
+    warn "epubPublish: no EPUBs in #{out} -- nothing to publish"
+    next
+  end
+
+  store = PostPdf::SnapshotStore.from_env(source_dir: out, kind: :epub)
+  result = store.publish!
+  puts "epubPublish: pushed #{result[:epubs]} EPUBs -> #{result[:prefix]} (#{result[:snapshot]})"
+end
+
+desc "Restore archived EPUB books from snapshot store when configured"
+task :epubRestore do
+  require "post_pdf"
+  cmd = ENV["EPUB_SYNC_CMD"].to_s.strip
+  cmd = ENV["SNAPSHOT_SYNC_CMD"].to_s.strip if cmd.empty?
+  if cmd.empty?
+    puts "epubRestore: skipped (EPUB_SYNC_CMD / SNAPSHOT_SYNC_CMD unset)"
+    next
+  end
+
+  store = PostPdf::SnapshotStore.from_env(source_dir: epub_out_dir, kind: :epub)
+  result = store.restore!
+  if result[:skipped]
+    puts "epubRestore: no snapshot at #{store.prefix} yet (#{result[:reason]})"
+  else
+    puts "epubRestore: restored #{result[:restored]} files from snapshot #{store.prefix}"
+  end
 end
 
 # From https://avdi.codes/rake-part-3-rules/

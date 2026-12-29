@@ -47,6 +47,19 @@ Env knobs:
 | `POST_PDF_SKIP` | unset | No-op all PDF tasks |
 | `ANTICS_API_KEY` | unset | With a key, request a short link for each PDF. Without one, reuse the links in the index. |
 | `POST_PDF_LINKS` | `data/pdf_links.json` | Written table of `slug -> {light,dark}` short URLs. |
+| `POST_PDF_STORE_BACKEND` | auto (`orphan` unless sync cmd set) | Storage backend: `orphan` (Git orphan branch) or `sync-cli` (S3/CAS snapshot sync CLI). |
+| `SNAPSHOT_SYNC_CMD` / `POST_PDF_SYNC_CMD` / `EPUB_SYNC_CMD` | unset | Path or name of a snapshot sync binary supporting `--config <toml> push` and `pull --latest`. |
+| `SNAPSHOT_SYNC_CONFIG` / `POST_PDF_SYNC_CONFIG` / `EPUB_SYNC_CONFIG` | unset | Explicit TOML config file for the snapshot sync binary. |
+| `SNAPSHOT_S3_ENDPOINT` / `SNAPSHOT_S3_BUCKET` / `SNAPSHOT_S3_REGION` | unset | S3-compatible endpoint, bucket, and region used to generate a temporary `0600` config when no config file is passed. |
+| `POST_PDF_SYNC_PREFIX` / `EPUB_SYNC_PREFIX` | `post-pdfs` / `epubs` | Snapshot prefix inside the bucket. |
+
+### Optional S3/CAS snapshot store
+
+When `POST_PDF_STORE_BACKEND=sync-cli` (or `POST_PDF_SYNC_CMD` / `SNAPSHOT_SYNC_CMD` is set),
+`rake postPdfRestore` and `rake postPdfPublish` delegate to `PostPdf::SnapshotStore`, keeping
+manifest-tracked incremental builds and `.manifest.json` / `index.json` short-link replay state
+without force-pushing binary artifacts to a Git branch. `rake epubPublish` and `rake epubRestore`
+archive generated series EPUBs and covers (`public/epub`) using the same content-addressed store.
 
 Each page has separate light and dark links. A build without a key reads
 `short_link.urls` from the restored PDF index. It checks the file name,
