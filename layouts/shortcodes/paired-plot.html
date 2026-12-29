@@ -45,9 +45,15 @@
   {{- $record := index hugo.Data.neb_figures (path.Base $src) -}}
   {{- with .Get "caption" }}
   <figcaption>
-    {{- /* RenderString cannot see the definitions at the end of the article. */ -}}
-    {{- $ref := `<sup><a href="#fn:${1}" class="footnote-ref" role="doc-noteref">${1}</a></sup>` -}}
-    {{- $caption := replaceRE `\[\^fn:([0-9]+)\]` $ref . -}}
+    {{- /* RenderString cannot see the notes below the article. The footnote-numbers
+          partial uses each reference ID to keep the number with the preceding word. */ -}}
+    {{- $caption := . -}}
+    {{- range $i, $match := findRESubmatch `\[\^fn:([0-9]+)\]` . -}}
+      {{- $number := index $match 1 -}}
+      {{- $id := printf "fnref-plot-%d-%d" $.Ordinal $i -}}
+      {{- $ref := printf `<sup id="%s"><a href="#fn:%s" class="footnote-ref" role="doc-noteref">%s</a></sup>` $id $number $number -}}
+      {{- $caption = replace $caption (index $match 0) $ref 1 -}}
+    {{- end -}}
     <p>{{ $.Page.RenderString (dict "display" "inline") $caption }}</p>
     {{- with $record }}
       {{- $code := index hugo.Data.post_code "neb-rmsd-projection" -}}
