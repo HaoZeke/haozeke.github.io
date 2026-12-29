@@ -3,12 +3,13 @@
 (() => {
   const root = document.documentElement;
   const system = matchMedia("(prefers-color-scheme: dark)");
-  const links = document.querySelectorAll("[data-plot-pair] > a");
+  const links = document.querySelectorAll("[data-plot-pair] a[data-light][data-dark]");
   function updatePlots() {
     const theme = root.dataset.theme;
     const dark = theme === "dark" || (theme !== "light" && system.matches);
     for (const link of links) {
-      link.querySelector("source").media = dark ? "all" : "not all";
+      const source = link.querySelector("source");
+      if (source) source.media = dark ? "all" : "not all";
       link.href = dark ? link.dataset.dark : link.dataset.light;
     }
   }

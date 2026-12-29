@@ -3,11 +3,14 @@
 {{- $asset := resources.Get (strings.TrimPrefix "/" $src) -}}
 {{- $night := resources.Get (strings.TrimPrefix "/" $dark) -}}
 {{- if not (and $asset $night) }}{{ errorf "Missing plot pair for %s" $src }}{{ end -}}
-{{- /* The book exporter looks for a PNG beside the light plot. */ -}}
+{{- /* The book exporter looks for a PNG beside each drawing. */ -}}
 {{- $png := $src -}}
+{{- $nightPNG := $dark -}}
 {{- if eq (path.Ext $src) ".webp" -}}
   {{- $target := replaceRE "[.]webp$" ".png" (strings.TrimPrefix "/" $src) -}}
+  {{- $nightTarget := replaceRE "[.]webp$" ".png" (strings.TrimPrefix "/" $dark) -}}
   {{- $png = (resources.Copy $target ($asset.Process "png")).RelPermalink -}}
+  {{- $nightPNG = (resources.Copy $nightTarget ($night.Process "png")).RelPermalink -}}
 {{- end -}}
 {{- $sizes := "(max-width: 820px) 96vw, 760px" -}}
 {{- $sets := slice -}}
@@ -59,7 +62,8 @@
       {{- end }}
       <a href="{{ $script }}">{{ path.Base .script }}</a>.
       </span>
-      <a href="{{ $png }}" download aria-label="PNG of {{ .observation }}">PNG</a>
+      <a href="{{ $png }}" data-light="{{ $png }}" data-dark="{{ $nightPNG }}"
+         download aria-label="PNG of {{ .observation }}">PNG</a>
     </small>
     {{- end }}
   </figcaption>
