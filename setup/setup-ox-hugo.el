@@ -460,10 +460,11 @@ citeproc uses lang when lang is present, and otherwise uses locale."
                            new (rg-csl--locale-file-tag style doc))))))
           (setq rg-csl--pandoc-original-fm fm
                 rg-csl--pandoc-fm-fence fence)
-          (unless (equal fm new)
-            (write-region (concat fence "\n" new fence "\n"
-                                  (substring text body-start))
-                          nil file nil 'silent)))))
+          (let* ((body (substring text body-start))
+                 (held (rg-hold-caption-notes body)))
+            (unless (and (equal fm new) (equal body held))
+              (write-region (concat fence "\n" new fence "\n" held)
+                            nil file nil 'silent))))))
     nil))
 
 (defun rg-csl-keep-note-pandoc-output (pandoc-outfile)
@@ -507,7 +508,7 @@ The rewrite is only for Pandoc. The published page keeps the style id."
           (let ((restored (concat rg-csl--pandoc-fm-fence "\n"
                                   rg-csl--pandoc-original-fm
                                   rg-csl--pandoc-fm-fence "\n"
-                                  (substring text (match-end 0)))))
+                                  (rg-show-square-brackets (substring text (match-end 0))))))
             (unless (equal restored text)
               (write-region restored nil file nil 'silent))))))))
 
@@ -543,6 +544,31 @@ A private-use character that no post text holds.")
 
 (defconst rg-bracket-mark-close (string #xE001)
   "Stands for the closing bracket of an escaped pair while ox-hugo runs.")
+
+(defun rg-hold-caption-notes (body)
+  "Keep a repeated note in a caption from becoming a new note in Pandoc.
+Use the same brackets as for escaped text. Pandoc numbers footnotes
+by occurrence, so refer to the number of the first occurrence."
+  (if (not (string-match-p "^{{< figure .*\\[\\^fn:" body)) body
+    (with-temp-buffer
+      (insert body)
+      (goto-char (point-min))
+      (let ((n 0) seen)
+        (while (re-search-forward "\\[\\^fn:\\([0-9]+\\)\\]" nil t)
+          (let* ((label (match-string 1))
+                 (first (cdr (assoc label seen))))
+            (cond
+             ((and (= (match-beginning 0) (line-beginning-position)) (looking-at-p ":")))
+             ((and first (save-excursion
+                           (beginning-of-line)
+                           (looking-at-p "{{< figure ")))
+              (replace-match (concat rg-bracket-mark-open "^fn:"
+                                     (number-to-string first) rg-bracket-mark-close)
+                             t t))
+             (t
+              (cl-incf n)
+              (unless first (push (cons label n) seen)))))))
+      (buffer-string))))
 
 (defun rg-escaped-bracket-p (text index)
   "Non-nil when the bracket in TEXT at INDEX has a backslash before it."
@@ -837,6 +863,23 @@ The headings above the script and the title in INFO name the frame."
                      ratio)))))))
   tree)
 (add-to-list 'org-export-filter-parse-tree-functions #'rg-speakerdeck-frames)
+
+;; Org parses captions as keywords. Only the text of a figure caption
+;; needs to admit the footnote references we use in the surrounding prose.
+(defun rg-caption-notes (tree _backend _info)
+  "Parse named footnote references in the figure captions of TREE."
+  (org-element-map tree 'paragraph
+    (lambda (paragraph)
+      (dolist (line (org-element-property :caption paragraph))
+        (setcar line
+                (cl-mapcan
+                 (lambda (part)
+                   (if (and (stringp part) (string-match-p "\\[fn:[[:alnum:]_-]+\\]" part))
+                       (org-element-parse-secondary-string part '(footnote-reference) paragraph)
+                     (list part)))
+                 (car line))))))
+  tree)
+(add-to-list 'org-export-filter-parse-tree-functions #'rg-caption-notes)
 
 (unless (fboundp 'org-hugo-auto-export-mode)
   (defun org-hugo-auto-export-mode () nil))
