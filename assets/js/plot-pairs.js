@@ -9,7 +9,7 @@
     const dark = theme === "dark" || (theme !== "light" && system.matches);
     for (const link of links) {
       const source = link.querySelector("source");
-      if (source) source.media = dark ? "all" : "not all";
+      if (source) source.media = dark ? "screen" : "not all";
       link.href = dark ? link.dataset.dark : link.dataset.light;
     }
   }
