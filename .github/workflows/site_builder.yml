@@ -103,6 +103,17 @@ jobs:
         # Pinned source release, sha256 checked. Nothing is committed.
         run: bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm
 
+      - name: Keep the reader sync adapter from one build to the next
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: static/reader-sync-wasm
+          key: reader-sync-adapter-${{ hashFiles('reader-sync-adapter.lock.json') }}
+          restore-keys: reader-sync-adapter-
+
+      - name: Fetch the pinned reader sync WebAssembly adapter
+        # reader-sync-adapter.lock.json names the exact size and SHA-256 of each file.
+        run: pixi run fetch-reader-sync-adapter
+
       - name: Keep R for the browser from one build to the next
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
