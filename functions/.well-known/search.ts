@@ -1,122 +1,55 @@
 // Search for Agents endpoint: GET /.well-known/search?q={query}
-// Returns Markdown search results backed by the static Hugo /index.json index.
+// BM25 ranking over compact /search-index.json (with /index.json fallback)
+// supporting section, tag, category, series, year, limit, and format parameters.
+
+import {
+  type AssetsBinding,
+  DEFAULT_LIMIT,
+  MAX_LIMIT,
+  formatSearchMarkdown,
+  loadSearchCorpus,
+  resetSearchCache,
+  searchCorpus,
+} from "../../scripts/agent-search.ts";
 
 interface PagesContext {
   request: Request;
-  env: { ASSETS?: { fetch(request: Request): Promise<Response> } };
+  env: { ASSETS?: AssetsBinding };
 }
 
-interface IndexEntry {
-  title?: string;
-  permalink?: string;
-  link?: string;
-  url?: string;
-  section?: string;
-  date?: string;
-  isoDate?: string;
-  tags?: string[];
-  categories?: string[];
-  snippet?: string;
-  summary?: string;
-  contents?: string;
-}
-
-const SITE_ORIGIN = "https://rgoswami.me";
 const CONTENT_SIGNAL = "search=yes, ai-input=yes, ai-train=yes";
-const DEFAULT_LIMIT = 10;
-const MAX_LIMIT = 25;
+const NO_VARY_SEARCH = 'params, except=("q", "section", "tag", "category", "series", "year", "limit", "format")';
 
-let cachedEntries: IndexEntry[] | null = null;
+export { resetSearchCache };
 
-export function resetSearchCache(): void {
-  cachedEntries = null;
-}
-
-function normalize(value: string): string {
-  return value.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function tokenize(query: string): string[] {
-  return normalize(query)
-    .split(/[^a-z0-9_+.#-]+/i)
-    .filter((token) => token.length > 0);
-}
-
-function entryUrl(entry: IndexEntry): string {
-  const raw = entry.permalink || entry.link || entry.url || "/";
-  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-  return new URL(raw.startsWith("/") ? raw : `/${raw}`, SITE_ORIGIN).href;
-}
-
-function markdownUrlFor(canonical: string): string {
-  const url = new URL(canonical);
-  if (url.pathname === "/" || url.pathname === "") return `${url.origin}/llms.txt`;
-  if (url.pathname.endsWith(".md")) return url.href;
-  return `${url.origin}${url.pathname.replace(/\/+$/, "")}/index.md`;
-}
-
-function scoreEntry(entry: IndexEntry, phrase: string, tokens: string[]): number {
-  const title = normalize(entry.title || "");
-  const topics = normalize([...(entry.tags || []), ...(entry.categories || [])].join(" "));
-  const snippet = normalize(entry.snippet || entry.summary || "");
-  const contents = normalize(entry.contents || "");
-  let score = 0;
-
-  if (phrase.length >= 2) {
-    if (title.includes(phrase)) score += 12;
-    if (topics.includes(phrase)) score += 6;
-    if (snippet.includes(phrase)) score += 4;
-    if (contents.includes(phrase)) score += 2;
+function wantsJson(request: Request, url: URL): boolean {
+  const format = (url.searchParams.get("format") || "").trim().toLowerCase();
+  if (format === "json") return true;
+  if (format === "markdown" || format === "md") return false;
+  const accept = (request.headers.get("Accept") || "").toLowerCase();
+  if (!accept.includes("application/json")) return false;
+  if (accept.includes("text/markdown")) {
+    return accept.indexOf("application/json") < accept.indexOf("text/markdown");
   }
-
-  for (const token of tokens) {
-    let matched = false;
-    if (title.includes(token)) {
-      score += 6;
-      matched = true;
-    }
-    if (topics.includes(token)) {
-      score += 3;
-      matched = true;
-    }
-    if (snippet.includes(token)) {
-      score += 2;
-      matched = true;
-    }
-    if (contents.includes(token)) {
-      score += 1;
-      matched = true;
-    }
-    if (!matched && tokens.length > 1) {
-      score -= 1;
-    }
-  }
-  return score;
+  return true;
 }
 
-function markdownHeaders(body: string, cacheControl: string): Headers {
-  return new Headers({
-    "Content-Type": "text/markdown; charset=utf-8",
+function responseHeaders(contentType: string, body: string, cacheControl: string): Headers {
+  const headers = new Headers({
+    "Content-Type": contentType,
     "Accept-Query": "q",
     "Access-Control-Allow-Origin": "*",
     "Cross-Origin-Resource-Policy": "cross-origin",
-    "No-Vary-Search": 'params, except=("q", "section", "limit")',
+    "No-Vary-Search": NO_VARY_SEARCH,
     "Cache-Control": cacheControl,
     "Content-Signal": CONTENT_SIGNAL,
     "X-Content-Type-Options": "nosniff",
-    "x-markdown-tokens": String(Math.max(1, Math.ceil(body.length / 4))),
+    Vary: "Accept",
   });
-}
-
-async function loadEntries(origin: string, env: PagesContext["env"]): Promise<IndexEntry[]> {
-  if (cachedEntries) return cachedEntries;
-  if (!env?.ASSETS) return [];
-  const res = await env.ASSETS.fetch(new Request(new URL("/index.json", origin).toString()));
-  if (!res.ok) return [];
-  const data: unknown = await res.json();
-  const entries = Array.isArray(data) ? (data as IndexEntry[]) : [];
-  cachedEntries = entries;
-  return entries;
+  if (contentType.startsWith("text/markdown")) {
+    headers.set("x-markdown-tokens", String(Math.max(1, Math.ceil(body.length / 4))));
+  }
+  return headers;
 }
 
 export async function onRequest({ request, env }: PagesContext): Promise<Response> {
@@ -129,75 +62,99 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
 
   const url = new URL(request.url);
   const query = (url.searchParams.get("q") || "").trim();
+  const section = (url.searchParams.get("section") || "").trim();
+  const tag = (url.searchParams.get("tag") || "").trim();
+  const category = (url.searchParams.get("category") || "").trim();
+  const series = (url.searchParams.get("series") || "").trim();
+  const year = (url.searchParams.get("year") || "").trim();
+  const jsonOutput = wantsJson(request, url);
+
   if (!query) {
-    const body = [
-      "# Search results",
-      "",
-      "Pass a non-empty `q` query parameter to search rgoswami.me.",
-      "",
-      "Example: `GET /.well-known/search?q=fortran+f2py&limit=10`",
-      "",
-    ].join("\n");
+    const body = jsonOutput
+      ? `${JSON.stringify(
+          {
+            error: "Missing required query parameter 'q'.",
+            example: "/.well-known/search?q=fortran+f2py&tag=fortran&limit=10",
+            parameters: ["q", "section", "tag", "category", "series", "year", "limit", "format"],
+          },
+          null,
+          2,
+        )}\n`
+      : [
+          "# Search results",
+          "",
+          "Pass a non-empty `q` query parameter to search rgoswami.me.",
+          "",
+          "Supported filters: `section`, `tag`, `category`, `series`, `year`, `limit` (1-25, default 10), `format` (`markdown` or `json`).",
+          "",
+          "Example: `GET /.well-known/search?q=fortran+f2py&section=posts&limit=10`",
+          "",
+        ].join("\n");
     return new Response(request.method === "HEAD" ? null : body, {
       status: 400,
-      headers: markdownHeaders(body, "public, max-age=60"),
+      headers: responseHeaders(
+        jsonOutput ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+        body,
+        "public, max-age=60",
+      ),
     });
   }
 
-  const section = (url.searchParams.get("section") || "").trim().toLowerCase();
   const limitParam = (url.searchParams.get("limit") || "").trim();
   const rawLimit = limitParam ? Number(limitParam) : Number.NaN;
   const limit = Number.isFinite(rawLimit)
     ? Math.max(1, Math.min(MAX_LIMIT, Math.trunc(rawLimit)))
     : DEFAULT_LIMIT;
 
-  const entries = await loadEntries(url.origin, env);
-  const phrase = normalize(query);
-  const tokens = tokenize(query);
-  const ranked = entries
-    .filter((entry) => !section || normalize(entry.section || "") === section)
-    .map((entry) => ({ entry, score: scoreEntry(entry, phrase, tokens) }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || (b.entry.isoDate || "").localeCompare(a.entry.isoDate || ""));
+  const corpus = await loadSearchCorpus(url.origin, env?.ASSETS);
+  const options = {
+    query,
+    ...(section ? { section } : {}),
+    ...(tag ? { tag } : {}),
+    ...(category ? { category } : {}),
+    ...(series ? { series } : {}),
+    ...(year ? { year } : {}),
+    limit,
+  };
+  const outcome = searchCorpus(corpus, options);
 
-  const shown = ranked.slice(0, limit);
-  const lines: string[] = [
-    `# Search results for "${query.replace(/"/g, "'")}"`,
-    "",
-    `Found ${ranked.length} matching ${ranked.length === 1 ? "page" : "pages"} on rgoswami.me${section ? ` in section \`${section}\`` : ""} (showing ${shown.length}).`,
-    "",
-  ];
-
-  if (shown.length === 0) {
-    lines.push("No matching articles found. Try broader keywords or consult `/llms.txt` for the full site map.", "");
-  } else {
-    for (let i = 0; i < shown.length; i += 1) {
-      const { entry } = shown[i]!;
-      const canonical = entryUrl(entry);
-      const mdUrl = markdownUrlFor(canonical);
-      const title = (entry.title || canonical).trim();
-      const date = (entry.isoDate || entry.date || "").trim();
-      const tags = (entry.tags || []).filter(Boolean);
-      const excerpt = (entry.snippet || entry.summary || entry.contents || "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .slice(0, 260);
-      lines.push(`## ${i + 1}. [${title}](${canonical})`);
-      const meta = [
-        date ? `Date: ${date}` : "",
-        entry.section ? `Section: ${entry.section}` : "",
-        tags.length ? `Tags: ${tags.join(", ")}` : "",
-        `Markdown: <${mdUrl}>`,
-      ].filter(Boolean);
-      lines.push(`- ${meta.join(" | ")}`);
-      if (excerpt) lines.push("", excerpt);
-      lines.push("");
-    }
+  if (jsonOutput) {
+    const payload = {
+      query,
+      filters: {
+        ...(section ? { section } : {}),
+        ...(tag ? { tag } : {}),
+        ...(category ? { category } : {}),
+        ...(series ? { series } : {}),
+        ...(year ? { year } : {}),
+      },
+      total: outcome.total,
+      shown: outcome.results.length,
+      results: outcome.results.map(({ entry, score, canonicalUrl, markdownUrl }) => ({
+        title: (entry.title || canonicalUrl).trim(),
+        url: canonicalUrl,
+        markdownUrl,
+        section: entry.section || "",
+        date: entry.isoDate || entry.date || "",
+        tags: entry.tags || [],
+        categories: entry.categories || [],
+        series: entry.series || [],
+        ...(entry.doi ? { doi: `https://doi.org/${entry.doi}` } : {}),
+        ...(entry.pdf ? { pdf: entry.pdf } : {}),
+        snippet: (entry.snippet || entry.summary || "").trim(),
+        score,
+      })),
+    };
+    const body = `${JSON.stringify(payload, null, 2)}\n`;
+    return new Response(request.method === "HEAD" ? null : body, {
+      status: 200,
+      headers: responseHeaders("application/json; charset=utf-8", body, "public, max-age=300, must-revalidate"),
+    });
   }
 
-  const body = lines.join("\n");
+  const body = formatSearchMarkdown(options, outcome);
   return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
-    headers: markdownHeaders(body, "public, max-age=300, must-revalidate"),
+    headers: responseHeaders("text/markdown; charset=utf-8", body, "public, max-age=300, must-revalidate"),
   });
 }

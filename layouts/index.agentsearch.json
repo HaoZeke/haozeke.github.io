@@ -1,0 +1,49 @@
+{{- $items := slice -}}
+{{- $search := cond (reflect.IsMap site.Params.search) site.Params.search dict -}}
+{{- $sections := index $search "searchablesections" | default (index $search "searchableSections") | default (partial "content-sections.html" .) -}}
+{{- range where site.RegularPages "Section" "in" $sections -}}
+  {{- $page := . -}}
+  {{- $snippet := partial "plain-text.html" (dict "html" (or .Description .Summary) "length" 240) -}}
+  {{- $headings := partial "plain-text.html" (dict "html" .TableOfContents "length" 400) -}}
+  {{- $excerpt := partial "search-text.html" .Content | truncate 1000 -}}
+  {{- $displayDate := "" -}}
+  {{- $isoDate := "" -}}
+  {{- $year := "" -}}
+  {{- if not .Date.IsZero -}}
+    {{- $displayDate = .Date.Format "Jan 2, 2006" -}}
+    {{- $isoDate = .Date.Format "2006-01-02" -}}
+    {{- $year = .Date.Format "2006" -}}
+  {{- end -}}
+  {{- $series := slice -}}
+  {{- range .GetTerms "series" -}}
+    {{- $sTitle := partial "topic-title.html" . | markdownify | plainify | htmlUnescape | strings.TrimSpace -}}
+    {{- if not $sTitle -}}{{- $sTitle = .Title | markdownify | plainify | htmlUnescape | strings.TrimSpace -}}{{- end -}}
+    {{- if and $sTitle (not (in $series $sTitle)) -}}{{- $series = $series | append $sTitle -}}{{- end -}}
+  {{- end -}}
+  {{- $doi := partial "doi.html" . -}}
+  {{- $pdf := "" -}}
+  {{- if .File -}}
+    {{- $slug := strings.TrimSpace (printf "%v" .File.ContentBaseName) -}}
+    {{- if and $slug (fileExists (printf "static/pdf/%s-light.pdf" $slug)) -}}
+      {{- $pdf = printf "/pdf/%s-light.pdf" $slug -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $item := dict
+    "title" (.Title | plainify | htmlUnescape | strings.TrimSpace)
+    "link" .RelPermalink
+    "section" .Section
+    "date" $displayDate
+    "isoDate" $isoDate
+    "year" $year
+    "tags" (.Params.tags | default (slice))
+    "categories" (.Params.categories | default (slice))
+    "series" $series
+    "readingTime" .ReadingTime
+    "snippet" $snippet
+    "headings" $headings
+    "excerpt" $excerpt -}}
+  {{- with $doi -}}{{- $item = merge $item (dict "doi" .) -}}{{- end -}}
+  {{- with $pdf -}}{{- $item = merge $item (dict "pdf" .) -}}{{- end -}}
+  {{- $items = $items | append $item -}}
+{{- end -}}
+{{- $items | jsonify -}}
