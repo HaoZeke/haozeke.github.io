@@ -125,6 +125,17 @@ jobs:
         # webr.lock.json names the version and the checksum of each file.
         run: pixi run fetch-webr
 
+      - name: Keep Python for the browser from one build to the next
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: static/pyodide
+          key: pyodide-${{ hashFiles('pyodide.lock.json') }}
+          restore-keys: pyodide-
+
+      - name: Fetch Python for the browser, for the articles with code that readers can run
+        # pyodide.lock.json names the version and the checksum of each file.
+        run: pixi run fetch-pyodide
+
       - name: Fetch Bot Metrics
         run: |
           set -euo pipefail

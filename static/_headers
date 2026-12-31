@@ -7,7 +7,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.algolia.net https://*.algolianet.com https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us https://reader-sync.turtletech.us https://webmention.io; frame-src 'self' https://www.youtube.com https://speakerdeck.com https://comments.turtletech.us https://ookcite.turtletech.us https://ookcite-api.turtletech.us https://antics-api.turtletech.us; base-uri 'self'; form-action 'self' https://webmention.io; frame-ancestors 'self'; object-src 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.algolia.net https://*.algolianet.com https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us https://reader-sync.turtletech.us https://webmention.io; frame-src 'self' https://www.youtube.com https://speakerdeck.com https://comments.turtletech.us https://ookcite.turtletech.us https://ookcite-api.turtletech.us https://antics-api.turtletech.us; base-uri 'self'; form-action 'self' https://webmention.io; frame-ancestors 'self'; object-src 'none'; upgrade-insecure-requests
   Content-Security-Policy-Report-Only: require-trusted-types-for 'script'
   Speculation-Rules: "/speculation-rules.json"
   Cache-Control: public, max-age=0, must-revalidate
@@ -356,6 +356,16 @@
   Cache-Control: public, max-age=31536000, immutable
 
 /webr/packages/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/pyodide/py/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self'
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/pyodide/packages/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
