@@ -1,0 +1,42 @@
+name: Commit Lint
+
+on:
+  pull_request:
+    branches: [src, develop, main]
+  push:
+    branches: [src, develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cog-check:
+    name: Cocogitto Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the commits to check
+        id: cog
+        shell: bash
+        run: |
+          args=(--ignore-merge-commits)
+          if [ -n "$(git tag --merged HEAD -l 'v[0-9]*.[0-9]*.[0-9]*')" ]; then
+            args+=(--from-latest-tag)
+          fi
+          echo "args=${args[*]}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Conventional Commits
+        uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
+        with:
+          command: check
+          args: ${{ steps.cog.outputs.args }}
