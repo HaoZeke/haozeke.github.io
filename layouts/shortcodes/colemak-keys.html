@@ -1,6 +1,8 @@
-{{- $js := resources.Get "js/colemak-keys.js" | minify | fingerprint "sha384" -}}
-{{- $css := resources.Get "css/colemak-keys.css" | minify | fingerprint "sha384" -}}
+{{- if not (.Page.Store.Get "css-colemak-keys") -}}
+  {{- .Page.Store.Set "css-colemak-keys" true -}}
+  {{- $css := resources.Get "css/colemak-keys.css" | minify | fingerprint "sha384" -}}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{- end -}}
 <div class="keymap no-sembr" hidden data-keymap data-pagefind-ignore>
   <div class="keymap-switch" role="group" aria-label="Choose a layer">
     <button type="button" aria-pressed="false">Colemak</button>
@@ -13,4 +15,8 @@
   <div class="keymap-row" data-brackets></div>
   <p class="keymap-action" aria-live="polite" aria-atomic="true"></p>
 </div>
+{{- if not (.Page.Store.Get "js-colemak-keys") -}}
+  {{- .Page.Store.Set "js-colemak-keys" true -}}
+  {{- $js := resources.Get "js/colemak-keys.js" | minify | fingerprint "sha384" -}}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}

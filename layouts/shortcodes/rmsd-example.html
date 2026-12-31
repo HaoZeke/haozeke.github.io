@@ -1,6 +1,8 @@
-{{- $js := resources.Get "js/rmsd-example.js" | minify | fingerprint "sha384" -}}
-{{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
+{{- if not (.Page.Store.Get "css-rmsd-example") -}}
+  {{- .Page.Store.Set "css-rmsd-example" true -}}
+  {{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{- end -}}
 <div class="rmsd-model no-sembr" hidden data-rmsd-model data-pagefind-ignore>
   <fieldset>
     <legend>Stretch the two bonds</legend>
@@ -48,4 +50,8 @@
       The vertical scale is enlarged.</small>
   </fieldset>
 </div>
+{{- if not (.Page.Store.Get "js-rmsd-example") -}}
+  {{- .Page.Store.Set "js-rmsd-example" true -}}
+  {{- $js := resources.Get "js/rmsd-example.js" | minify | fingerprint "sha384" -}}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}
