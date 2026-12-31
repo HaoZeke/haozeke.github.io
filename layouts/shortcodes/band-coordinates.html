@@ -1,5 +1,3 @@
-{{- $js := resources.Get "js/band-coordinates.js" | minify | fingerprint "sha384" -}}
-{{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
 {{- $data := os.ReadFile "static/data/neb-rmsd/distances.csv" | transform.Unmarshal -}}
 {{- $images := slice -}}
 {{- range $row := $data -}}
@@ -8,7 +6,11 @@
   {{- end -}}
 {{- end -}}
 {{- if ne (len $images) 40 -}}{{ errorf "Expected two cycloaddition bands of twenty images" }}{{- end -}}
+{{- if not (.Page.Store.Get "css-rmsd-example") -}}
+  {{- .Page.Store.Set "css-rmsd-example" true -}}
+  {{- $css := resources.Get "css/rmsd-example.css" | minify | fingerprint "sha384" -}}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{- end -}}
 <div class="rmsd-model band-coordinates no-sembr" hidden data-band-images="{{ $images | jsonify }}" data-pagefind-ignore>
   <fieldset>
     <legend>One image in two coordinate systems</legend>
@@ -71,4 +73,8 @@
     </div>
   </fieldset>
 </div>
+{{- if not (.Page.Store.Get "js-band-coordinates") -}}
+  {{- .Page.Store.Set "js-band-coordinates" true -}}
+  {{- $js := resources.Get "js/band-coordinates.js" | minify | fingerprint "sha384" -}}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}
