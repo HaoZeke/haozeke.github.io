@@ -25,6 +25,26 @@ const FIXTURE = [
     snippet: "Reproducible dev shells.",
     contents: "Use nix develop with flakes.",
   },
+  {
+    title: "Fortran Array Layouts in NumPy",
+    link: "/posts/fortran-array-layouts/",
+    section: "posts",
+    isoDate: "2026-10-15",
+    tags: ["fortran", "python"],
+    categories: ["programming"],
+    snippet: "Column-major vs row-major array strides in Fortran and Python.",
+    contents: "Fortran arrays and f2py memory ordering.",
+  },
+  {
+    title: "Compiling Fortran Extensions on Linux",
+    link: "/posts/compiling-fortran-extensions/",
+    section: "posts",
+    isoDate: "2026-09-20",
+    tags: ["fortran", "compilers"],
+    categories: ["programming"],
+    snippet: "Meson builds for modern Fortran extensions.",
+    contents: "Building Fortran shared objects with Meson and gfortran.",
+  },
 ];
 
 const env = {
@@ -64,6 +84,31 @@ test("ranks matching articles and returns Markdown with Search for Agents header
   assert.ok(body.includes("[Bridging Fortran and Python with f2py](https://rgoswami.me/posts/bridging-fortran-python/)"));
   assert.ok(body.includes("<https://rgoswami.me/posts/bridging-fortran-python/index.md>"));
   assert.ok(!body.includes("Quick Nix Shell Snippet"));
+});
+
+test("defaults limit to 10 when limit query parameter is omitted or empty", async () => {
+  const res = await onRequest({
+    request: new Request("https://rgoswami.me/.well-known/search?q=fortran"),
+    env,
+  });
+  assert.equal(res.status, 200);
+  const body = await res.text();
+  assert.match(body, /Found 3 matching pages on rgoswami\.me \(showing 3\)\./);
+  assert.ok(body.includes("Bridging Fortran and Python with f2py"));
+  assert.ok(body.includes("Fortran Array Layouts in NumPy"));
+  assert.ok(body.includes("Compiling Fortran Extensions on Linux"));
+
+  const emptyLimit = await onRequest({
+    request: new Request("https://rgoswami.me/.well-known/search?q=fortran&limit="),
+    env,
+  });
+  assert.match(await emptyLimit.text(), /showing 3/);
+
+  const explicitTwo = await onRequest({
+    request: new Request("https://rgoswami.me/.well-known/search?q=fortran&limit=2"),
+    env,
+  });
+  assert.match(await explicitTwo.text(), /showing 2/);
 });
 
 test("rejects non-GET/HEAD methods with 405", async () => {

@@ -1,7 +1,9 @@
-{{- $js := resources.Get "js/pentamer.js" | minify | fingerprint "sha384" -}}
-{{- $css := resources.Get "css/pentamer.css" | minify | fingerprint "sha384" -}}
 {{- if ne (len hugo.Data.pentamer) 9 -}}{{ errorf "Expected nine pentamer frames" }}{{- end -}}
+{{- if not (.Page.Store.Get "css-pentamer") -}}
+  {{- .Page.Store.Set "css-pentamer" true -}}
+  {{- $css := resources.Get "css/pentamer.css" | minify | fingerprint "sha384" -}}
 <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+{{- end -}}
 <div class="exchange-model no-sembr" hidden data-pentamer
      data-frames="{{ hugo.Data.pentamer | jsonify }}" data-pagefind-ignore>
   <fieldset>
@@ -57,4 +59,8 @@
       Each energy is relative to the reactant.</small>
   </fieldset>
 </div>
+{{- if not (.Page.Store.Get "js-pentamer") -}}
+  {{- .Page.Store.Set "js-pentamer" true -}}
+  {{- $js := resources.Get "js/pentamer.js" | minify | fingerprint "sha384" -}}
 <script defer src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
+{{- end -}}

@@ -145,7 +145,8 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
   }
 
   const section = (url.searchParams.get("section") || "").trim().toLowerCase();
-  const rawLimit = Number(url.searchParams.get("limit"));
+  const limitParam = (url.searchParams.get("limit") || "").trim();
+  const rawLimit = limitParam ? Number(limitParam) : Number.NaN;
   const limit = Number.isFinite(rawLimit)
     ? Math.max(1, Math.min(MAX_LIMIT, Math.trunc(rawLimit)))
     : DEFAULT_LIMIT;
