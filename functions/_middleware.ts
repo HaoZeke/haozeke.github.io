@@ -1,5 +1,15 @@
-// Content negotiation (RFC 9110 Accept: text/markdown), Content-Signal, x-markdown-tokens,
-// and FAIR Signposting HTTP Link headers for rgoswami.me.
+// RFC 9110 Content Negotiation (text/markdown, application/ld+json, application/x-bibtex,
+// application/vnd.citationstyles.csl+json), Content-Signal, x-markdown-tokens,
+// and complete FAIR Signposting Level 1 HTTP Link headers for rgoswami.me.
+
+import {
+  type ArticleMetadata,
+  SITE_ORIGIN,
+  buildSignpostingLinks,
+  formatBibTeX,
+  formatCslJson,
+  parseArticleMetadata,
+} from "../scripts/scholarly-bib.ts";
 
 interface PagesContext {
   request: Request;
@@ -7,8 +17,6 @@ interface PagesContext {
   next: () => Promise<Response>;
 }
 
-const SITE_ORIGIN = "https://rgoswami.me";
-const AUTHOR_ORCID = "https://orcid.org/0000-0002-2393-8056";
 const CONTENT_SIGNAL = "search=yes, ai-input=yes, ai-train=yes";
 const HOME_MARKDOWN = "/llms.txt";
 const AGENT_SEARCH_ENDPOINT = `${SITE_ORIGIN}/.well-known/search?q={query}`;
@@ -21,10 +29,34 @@ const STATIC_EXT_RE =
 
 const ARTICLE_PATH_RE = /^\/(?:posts|snippets)\/([^/]+)\/?$/;
 
+export type NegotiatedType =
+  | "text/html"
+  | "text/markdown"
+  | "application/ld+json"
+  | "application/x-bibtex"
+  | "application/vnd.citationstyles.csl+json";
+
+const NEGOTIABLE_ALT_TYPES: readonly Exclude<NegotiatedType, "text/html">[] = [
+  "text/markdown",
+  "application/ld+json",
+  "application/x-bibtex",
+  "application/vnd.citationstyles.csl+json",
+];
+
 interface MediaRange {
   type: string;
   q: number;
   index: number;
+}
+
+interface PdfIndexFile {
+  entries?: Record<string, { files?: { light?: string } }>;
+}
+
+let cachedPdfMap: Map<string, string> | null = null;
+
+export function resetMiddlewareCache(): void {
+  cachedPdfMap = null;
 }
 
 function parseAccept(header: string): MediaRange[] {
@@ -51,48 +83,73 @@ function parseAccept(header: string): MediaRange[] {
 }
 
 /**
+ * Negotiates among text/html and explicit non-HTML scholarly/agent representations
+ * following RFC 9110 q-values and order tie-breaking. Wildcards never override HTML.
+ */
+export function negotiateMediaType(acceptHeader: string | null): NegotiatedType {
+  if (!acceptHeader) return "text/html";
+  const ranges = parseAccept(acceptHeader);
+  if (ranges.length === 0) return "text/html";
+
+  let htmlExact: MediaRange | undefined;
+  let htmlWildcardQ = 0;
+  const bestAlt = new Map<Exclude<NegotiatedType, "text/html">, MediaRange>();
+
+  for (const range of ranges) {
+    if (range.type === "text/html") {
+      if (!htmlExact || range.q > htmlExact.q) htmlExact = range;
+    } else if (range.type === "text/*" || range.type === "*/*") {
+      if (range.q > htmlWildcardQ) htmlWildcardQ = range.q;
+    } else if ((NEGOTIABLE_ALT_TYPES as readonly string[]).includes(range.type)) {
+      const key = range.type as Exclude<NegotiatedType, "text/html">;
+      const prev = bestAlt.get(key);
+      if (!prev || range.q > prev.q || (range.q === prev.q && range.index < prev.index)) {
+        bestAlt.set(key, range);
+      }
+    }
+  }
+
+  let winner: { type: Exclude<NegotiatedType, "text/html">; q: number; index: number } | undefined;
+  for (const [type, range] of bestAlt.entries()) {
+    if (range.q <= 0) continue;
+    if (!winner || range.q > winner.q || (range.q === winner.q && range.index < winner.index)) {
+      winner = { type, q: range.q, index: range.index };
+    }
+  }
+
+  if (!winner) return "text/html";
+  if (htmlExact) {
+    if (winner.q > htmlExact.q) return winner.type;
+    if (winner.q < htmlExact.q) return "text/html";
+    return winner.index < htmlExact.index ? winner.type : "text/html";
+  }
+  return winner.q >= htmlWildcardQ ? winner.type : "text/html";
+}
+
+/**
  * Returns true when an RFC 9110 Accept header explicitly requests text/markdown
  * with non-zero quality at least as high as text/html (breaking ties by order).
  */
 export function prefersMarkdown(acceptHeader: string | null): boolean {
-  if (!acceptHeader) return false;
-  const ranges = parseAccept(acceptHeader);
-  let mdQ = 0;
-  let mdIndex = Number.POSITIVE_INFINITY;
-  let htmlExact: MediaRange | undefined;
-  let htmlWildcardQ = 0;
-
-  for (const range of ranges) {
-    if (range.type === "text/markdown") {
-      if (range.q > mdQ || (range.q === mdQ && range.index < mdIndex)) {
-        mdQ = range.q;
-        mdIndex = range.index;
-      }
-    } else if (range.type === "text/html") {
-      if (!htmlExact || range.q > htmlExact.q) htmlExact = range;
-    } else if (range.type === "text/*" || range.type === "*/*") {
-      if (range.q > htmlWildcardQ) htmlWildcardQ = range.q;
-    }
-  }
-
-  if (mdQ <= 0) return false;
-  if (htmlExact) {
-    if (mdQ > htmlExact.q) return true;
-    if (mdQ < htmlExact.q) return false;
-    return mdIndex < htmlExact.index;
-  }
-  return mdQ >= htmlWildcardQ;
+  return negotiateMediaType(acceptHeader) === "text/markdown";
 }
 
 export function markdownCandidateFor(pathname: string): string | null {
   if (pathname === "/" || pathname === "/index.html") return HOME_MARKDOWN;
-  if (pathname.startsWith("/.well-known/")) return null;
+  if (pathname.startsWith("/.well-known/") || pathname === "/mcp") return null;
   if (pathname.endsWith("/index.html")) return `${pathname.slice(0, -10)}index.md`;
   if (pathname.endsWith(".html")) return `${pathname.slice(0, -5)}.md`;
   if (STATIC_EXT_RE.test(pathname)) return null;
   const normalized = pathname.replace(/\/+$/, "");
   if (!normalized) return HOME_MARKDOWN;
   return `${normalized}/index.md`;
+}
+
+function articleMatch(pathname: string): { slug: string; basePath: string } | null {
+  const match = ARTICLE_PATH_RE.exec(pathname);
+  if (!match?.[1]) return null;
+  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
+  return { slug: match[1], basePath };
 }
 
 function appendVary(headers: Headers, token: string): void {
@@ -110,15 +167,44 @@ function appendVary(headers: Headers, token: string): void {
   }
 }
 
-function signpostingLinksFor(pathname: string): string[] {
-  const match = ARTICLE_PATH_RE.exec(pathname);
-  if (!match) return [];
-  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
-  return [
-    `<${SITE_ORIGIN}${basePath}metadata.json>; rel="describedby"; type="application/ld+json"; profile="https://schema.org/"`,
-    `<${AUTHOR_ORCID}>; rel="author"`,
-    `<https://schema.org/BlogPosting>; rel="type"`,
-  ];
+async function loadPdfMap(origin: string, assets?: PagesContext["env"]["ASSETS"]): Promise<Map<string, string>> {
+  if (cachedPdfMap) return cachedPdfMap;
+  const map = new Map<string, string>();
+  if (!assets) return map;
+  try {
+    const res = await assets.fetch(new Request(new URL("/pdf/index.json", origin).toString()));
+    if (res.ok) {
+      const data = (await res.json()) as PdfIndexFile;
+      const entries = data?.entries || {};
+      for (const [slug, info] of Object.entries(entries)) {
+        const light = info?.files?.light;
+        if (typeof light === "string" && light.trim()) {
+          map.set(slug, light.trim());
+        }
+      }
+      cachedPdfMap = map;
+    }
+  } catch {
+    // Graceful fallback when /pdf/index.json is unavailable.
+  }
+  return map;
+}
+
+async function fetchArticleMetadata(
+  origin: string,
+  basePath: string,
+  assets?: PagesContext["env"]["ASSETS"],
+): Promise<{ rawText: string; parsed: ArticleMetadata | null } | null> {
+  if (!assets) return null;
+  try {
+    const res = await assets.fetch(new Request(new URL(`${basePath}metadata.json`, origin).toString()));
+    if (!res.ok) return null;
+    const rawText = await res.text();
+    const json: unknown = JSON.parse(rawText);
+    return { rawText, parsed: parseArticleMetadata(json, `${SITE_ORIGIN}${basePath}`) };
+  } catch {
+    return null;
+  }
 }
 
 function injectAgentFrontmatter(markdown: string): string {
@@ -143,6 +229,16 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+function sharedDiscoveryLinks(canonicalUrl: string, signposting: string[]): string {
+  return [
+    `<${canonicalUrl}>; rel="canonical"`,
+    `</.well-known/search?q={query}>; rel="search"; type="text/markdown"`,
+    `</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"`,
+    `</.well-known/agent-skills/index.json>; rel="service-doc"; type="application/json"`,
+    ...signposting,
+  ].join(", ");
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env, next } = context;
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -150,7 +246,74 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const url = new URL(request.url);
-  if (prefersMarkdown(request.headers.get("Accept")) && env?.ASSETS) {
+  if (url.pathname.startsWith("/.well-known/") || url.pathname === "/mcp") {
+    return next();
+  }
+
+  const article = articleMatch(url.pathname);
+  const negotiated = negotiateMediaType(request.headers.get("Accept"));
+  const canonicalUrl = `${SITE_ORIGIN}${url.pathname === "/index.html" ? "/" : url.pathname}`;
+
+  let metaResult: { rawText: string; parsed: ArticleMetadata | null } | null = null;
+  let pdfFile: string | undefined;
+
+  const ensureArticleContext = async (): Promise<void> => {
+    if (!article) return;
+    if (!metaResult) {
+      metaResult = await fetchArticleMetadata(url.origin, article.basePath, env?.ASSETS);
+    }
+    if (pdfFile === undefined && env?.ASSETS) {
+      const pdfMap = await loadPdfMap(url.origin, env.ASSETS);
+      pdfFile = pdfMap.get(article.slug) || "";
+    }
+  };
+
+  // Bibliographic content negotiation for articles (JSON-LD, BibTeX, CSL-JSON)
+  if (
+    article &&
+    env?.ASSETS &&
+    (negotiated === "application/ld+json" ||
+      negotiated === "application/x-bibtex" ||
+      negotiated === "application/vnd.citationstyles.csl+json")
+  ) {
+    await ensureArticleContext();
+    if (metaResult) {
+      const signposting = buildSignpostingLinks(url.pathname, metaResult.parsed, pdfFile || undefined);
+      let body: string | null = null;
+      let contentType = "application/ld+json; charset=utf-8";
+
+      if (negotiated === "application/ld+json") {
+        body = metaResult.rawText;
+        contentType = "application/ld+json; charset=utf-8";
+      } else if (negotiated === "application/x-bibtex" && metaResult.parsed) {
+        body = formatBibTeX(metaResult.parsed, article.slug);
+        contentType = "application/x-bibtex; charset=utf-8";
+      } else if (negotiated === "application/vnd.citationstyles.csl+json" && metaResult.parsed) {
+        body = `${JSON.stringify(formatCslJson(metaResult.parsed, article.slug), null, 2)}\n`;
+        contentType = "application/vnd.citationstyles.csl+json; charset=utf-8";
+      }
+
+      if (body !== null) {
+        const headers = new Headers({
+          "Content-Type": contentType,
+          "Content-Signal": CONTENT_SIGNAL,
+          "X-Content-Type-Options": "nosniff",
+          "Access-Control-Allow-Origin": "*",
+          "Cross-Origin-Resource-Policy": "cross-origin",
+          "Cache-Control": "public, max-age=3600",
+          Vary: "Accept",
+          Link: sharedDiscoveryLinks(canonicalUrl, signposting),
+        });
+        return new Response(request.method === "HEAD" ? null : body, {
+          status: 200,
+          headers,
+        });
+      }
+    }
+  }
+
+  // Markdown content negotiation
+  if (negotiated === "text/markdown" && env?.ASSETS) {
     const mdPath = markdownCandidateFor(url.pathname);
     if (mdPath) {
       const assetUrl = new URL(mdPath, url.origin);
@@ -161,6 +324,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         }),
       );
       if (mdRes.ok) {
+        await ensureArticleContext();
         const rawText = await mdRes.text();
         const body = mdPath === HOME_MARKDOWN ? rawText : injectAgentFrontmatter(rawText);
         const headers = new Headers(mdRes.headers);
@@ -174,15 +338,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         headers.delete("ETag");
         appendVary(headers, "Accept");
 
-        const canonicalUrl = `${SITE_ORIGIN}${url.pathname === "/index.html" ? "/" : url.pathname}`;
-        const links = [
-          `<${canonicalUrl}>; rel="canonical"`,
-          `</.well-known/search?q={query}>; rel="search"; type="text/markdown"`,
-          `</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"`,
-          `</.well-known/agent-skills/index.json>; rel="service-doc"; type="application/json"`,
-          ...signpostingLinksFor(url.pathname),
-        ];
-        headers.set("Link", links.join(", "));
+        const signposting = article
+          ? buildSignpostingLinks(url.pathname, metaResult?.parsed ?? null, pdfFile || undefined)
+          : [];
+        headers.set("Link", sharedDiscoveryLinks(canonicalUrl, signposting));
 
         return new Response(request.method === "HEAD" ? null : body, {
           status: mdRes.status,
@@ -193,6 +352,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
+  // Default HTML pass-through with Vary: Accept and complete FAIR Signposting Link headers
   const response = await next();
   const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
   if (!contentType.includes("text/html")) {
@@ -201,8 +361,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   const headers = new Headers(response.headers);
   appendVary(headers, "Accept");
-  if (response.status === 200) {
-    const signposting = signpostingLinksFor(url.pathname);
+  if (response.status === 200 && article) {
+    await ensureArticleContext();
+    const signposting = buildSignpostingLinks(url.pathname, metaResult?.parsed ?? null, pdfFile || undefined);
     for (const link of signposting) {
       headers.append("Link", link);
     }
