@@ -2,10 +2,13 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Cross-Origin-Resource-Policy: same-origin
+  No-Vary-Search: params
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.algolia.net https://*.algolianet.com https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us https://reader-sync.turtletech.us https://webmention.io; frame-src 'self' https://www.youtube.com https://speakerdeck.com https://comments.turtletech.us https://ookcite.turtletech.us https://ookcite-api.turtletech.us https://antics-api.turtletech.us; base-uri 'self'; form-action 'self' https://webmention.io; frame-ancestors 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://*.algolia.net https://*.algolianet.com https://antics-api.turtletech.us https://comments.turtletech.us https://ookcite-api.turtletech.us https://reader-sync.turtletech.us https://webmention.io; frame-src 'self' https://www.youtube.com https://speakerdeck.com https://comments.turtletech.us https://ookcite.turtletech.us https://ookcite-api.turtletech.us https://antics-api.turtletech.us; base-uri 'self'; form-action 'self' https://webmention.io; frame-ancestors 'self'; object-src 'none'; upgrade-insecure-requests
+  Content-Security-Policy-Report-Only: require-trusted-types-for 'script'
   Speculation-Rules: "/speculation-rules.json"
   Cache-Control: public, max-age=0, must-revalidate
 
@@ -24,6 +27,8 @@
 /read/opds.json
   Content-Type: application/opds+json; charset=utf-8
   Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   ! Speculation-Rules
   ! Cache-Control
   Cache-Control: public, max-age=3600
@@ -36,6 +41,10 @@
 /.well-known/webfinger
   Content-Type: application/jrd+json; charset=utf-8
   Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  ! No-Vary-Search
+  No-Vary-Search: params, except=("resource")
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
@@ -44,9 +53,19 @@
   ! Cache-Control
   Cache-Control: public, max-age=86400
 
+/.well-known/api-catalog
+  Content-Type: application/linkset+json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+
 /blogroll.opml
   Content-Type: text/x-opml; charset=utf-8
   Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
@@ -56,27 +75,71 @@
   Cache-Control: public, max-age=86400
 
 /
-  Link: </llms.txt>; rel="alternate"; type="text/markdown", </llms-full.txt>; rel="alternate"; type="text/markdown", </.well-known/agent-skills/index.json>; rel="service-doc"; type="application/json", </sitemap.xml>; rel="sitemap"; type="application/xml"
+  Link: </llms.txt>; rel="alternate"; type="text/markdown", </llms-full.txt>; rel="alternate"; type="text/markdown", </.well-known/agent-skills/index.json>; rel="service-doc"; type="application/json", </.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json", </sitemap.xml>; rel="sitemap"; type="application/xml"
+  Link: </fonts/Bookerly/Bookerly-Bold.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+  Link: </fonts/Geomanist/Geomanist-Regular.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+
+/posts/*
+  Link: </fonts/atkinson/AtkinsonHyperlegible-Regular.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+  Link: </fonts/Bookerly/Bookerly-Bold.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+  Link: </fonts/Geomanist/Geomanist-Regular.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+
+/snippets/*
+  Link: </fonts/atkinson/AtkinsonHyperlegible-Regular.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+  Link: </fonts/Bookerly/Bookerly-Bold.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
+  Link: </fonts/Geomanist/Geomanist-Regular.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin
 
 /llms.txt
   Content-Type: text/markdown; charset=utf-8
+  Content-Signal: search=yes, ai-input=yes, ai-train=yes
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
 /llms-full.txt
   Content-Type: text/markdown; charset=utf-8
+  Content-Signal: search=yes, ai-input=yes, ai-train=yes
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
 /.well-known/agent-skills/index.json
   Content-Type: application/json; charset=utf-8
   Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+
+/.well-known/agent-skills/*/SKILL.md
+  Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
 /*/index.md
+  ! Link
   Content-Type: text/markdown; charset=utf-8
+  Content-Signal: search=yes, ai-input=yes, ai-train=yes
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
   Link: <https://rgoswami.me/:splat/>; rel="canonical"
+
+/*/metadata.json
+  ! Link
+  Content-Type: application/ld+json; charset=utf-8
+  Access-Control-Allow-Origin: *
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
 
 /epub/*.epub
   Content-Type: application/epub+zip
