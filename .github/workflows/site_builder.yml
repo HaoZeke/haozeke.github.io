@@ -103,6 +103,17 @@ jobs:
         # Pinned source release, sha256 checked. Nothing is committed.
         run: bash themes/hello-friend-ng-hz/scripts/fetch-snapper-wasm.sh static/snapper-wasm
 
+      - name: Keep the reader sync adapter from one build to the next
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: static/reader-sync-wasm
+          key: reader-sync-adapter-${{ hashFiles('reader-sync-adapter.lock.json') }}
+          restore-keys: reader-sync-adapter-
+
+      - name: Fetch the pinned reader sync WebAssembly adapter
+        # reader-sync-adapter.lock.json names the exact size and SHA-256 of each file.
+        run: pixi run fetch-reader-sync-adapter
+
       - name: Keep R for the browser from one build to the next
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -232,9 +243,18 @@ jobs:
           restore-keys: link-previews-${{ hashFiles('data/link_previews.json') }}-
 
       - name: Build site with Hugo
-        # rake hugoBuild → md + postPdf + Antics PDF short links + hugo
+        # rake hugoBuild -> md + postPdf + Antics PDF short links + hugo
         env:
           ANTICS_API_KEY: ${{ github.event_name != 'pull_request' && secrets.ANTICS_API_KEY || '' }}
+          POST_PDF_STORE_BACKEND: ${{ github.event_name != 'pull_request' && vars.POST_PDF_STORE_BACKEND || '' }}
+          POST_PDF_SYNC_CMD: ${{ github.event_name != 'pull_request' && vars.POST_PDF_SYNC_CMD || '' }}
+          POST_PDF_SYNC_PREFIX: ${{ vars.POST_PDF_SYNC_PREFIX }}
+          SNAPSHOT_SYNC_CMD: ${{ github.event_name != 'pull_request' && vars.SNAPSHOT_SYNC_CMD || '' }}
+          SNAPSHOT_S3_ENDPOINT: ${{ vars.SNAPSHOT_S3_ENDPOINT }}
+          SNAPSHOT_S3_BUCKET: ${{ vars.SNAPSHOT_S3_BUCKET }}
+          SNAPSHOT_S3_REGION: ${{ vars.SNAPSHOT_S3_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.SNAPSHOT_S3_ACCESS_KEY_ID || '' }}
+          AWS_SECRET_ACCESS_KEY: ${{ github.event_name != 'pull_request' && secrets.SNAPSHOT_S3_SECRET_ACCESS_KEY || '' }}
         run: pixi run bundle exec rake hugoBuild
 
       - name: Test the site checker and the answers for WebFinger
@@ -281,11 +301,33 @@ jobs:
           fi
           echo "$NEW_COUNT" > .page_count
 
-      - name: Publish PDFs to orphan post-pdfs branch
+      - name: Publish PDFs to snapshot store or orphan post-pdfs branch
         if: github.event_name == 'push' && github.ref == 'refs/heads/src'
         env:
           POST_PDF_REMOTE_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          POST_PDF_STORE_BACKEND: ${{ vars.POST_PDF_STORE_BACKEND }}
+          POST_PDF_SYNC_CMD: ${{ vars.POST_PDF_SYNC_CMD }}
+          POST_PDF_SYNC_PREFIX: ${{ vars.POST_PDF_SYNC_PREFIX }}
+          SNAPSHOT_SYNC_CMD: ${{ vars.SNAPSHOT_SYNC_CMD }}
+          SNAPSHOT_S3_ENDPOINT: ${{ vars.SNAPSHOT_S3_ENDPOINT }}
+          SNAPSHOT_S3_BUCKET: ${{ vars.SNAPSHOT_S3_BUCKET }}
+          SNAPSHOT_S3_REGION: ${{ vars.SNAPSHOT_S3_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SNAPSHOT_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SNAPSHOT_S3_SECRET_ACCESS_KEY }}
         run: pixi run bundle exec rake postPdfPublish
+
+      - name: Archive EPUB snapshots when snapshot store is configured
+        if: github.event_name == 'push' && github.ref == 'refs/heads/src' && (vars.EPUB_SYNC_CMD != '' || vars.SNAPSHOT_SYNC_CMD != '')
+        env:
+          EPUB_SYNC_CMD: ${{ vars.EPUB_SYNC_CMD }}
+          EPUB_SYNC_PREFIX: ${{ vars.EPUB_SYNC_PREFIX }}
+          SNAPSHOT_SYNC_CMD: ${{ vars.SNAPSHOT_SYNC_CMD }}
+          SNAPSHOT_S3_ENDPOINT: ${{ vars.SNAPSHOT_S3_ENDPOINT }}
+          SNAPSHOT_S3_BUCKET: ${{ vars.SNAPSHOT_S3_BUCKET }}
+          SNAPSHOT_S3_REGION: ${{ vars.SNAPSHOT_S3_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SNAPSHOT_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SNAPSHOT_S3_SECRET_ACCESS_KEY }}
+        run: pixi run bundle exec rake epubPublish
 
       # The nightly build refreshes the stats it fetches, so it deploys too;
       # without this they only reached the live site on the next push.

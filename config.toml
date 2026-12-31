@@ -129,12 +129,18 @@ notAlternative = true
 [[cascade]]
   [cascade.params.fonts]
     preload = [
+      "/fonts/atkinson/AtkinsonHyperlegible-Regular.woff2",
       "/fonts/Bookerly/Bookerly-Bold.woff2",
       "/fonts/Geomanist/Geomanist-Regular.woff2",
-      "/fonts/atkinson/AtkinsonHyperlegible-Regular.woff2",
     ]
   [cascade.target]
     path = "{/about,/colophon,/stats,/tools,/selected,/posts/**,/snippets/**}"
+
+# Publish the OPDS 2.0 book catalog at /read/opds.json alongside the browser reader.
+[[cascade]]
+  outputs = ["HTML", "OPDS"]
+  [cascade.target]
+    path = "/read"
 
 [related]
   includeNewer = true
@@ -260,6 +266,7 @@ notAlternative = true
   markdownCopy = true
   relatedPosts = true
   backlinks = true
+  bibliography = true
 
   # Set disableReadOtherPosts to true in order to hide the links to other posts.
   disableReadOtherPosts = false
@@ -279,10 +286,11 @@ notAlternative = true
   # Default theme "light" or "dark"
   defaultTheme = "dark"
 
-  # Page-specific reading typography (Atkinson Hyperlegible on single pages)
+  # Page-specific reading typography (Atkinson Hyperlegible on single pages), bundled into the main stylesheet
   [[params.customCSS]]
     path = "/css/reading.css"
     scope = "single"
+    bundle = true
 
 [params.footnotes]
   mode = "popover"
@@ -427,6 +435,7 @@ site_url = "rgoswami.me" # Based on baseurl
   rss = true
   exports = true
   counts = true
+  selectionQuotes = true
 
 # [params.umami]
 #   dataDomain = "rgoswami.me"
@@ -450,9 +459,19 @@ site_url = "rgoswami.me" # Based on baseurl
   chart = "/img/adoption_rollup.svg"
   statsPage = "/stats/"
 
+# Per-article reading-comfort toolbar (font, size, spacing, measure, paper surfaces) and standalone Read Aloud
+[params.articleReading]
+  enabled = true
+
 [params.epub]
   enabled = true
   dir = "/epub"
+
+# End-to-end encrypted cross-device reader sync (opt-in, no account required).
+[params.readerSync]
+  enabled = true
+  endpoint = "https://reader-sync.turtletech.us/v1/rgoswami-me"
+  adapter = "/reader-sync-wasm/adapter.js"
 
 # What the cover of each book shows. The theme draws it from the posts, and "pixi run draw-covers" writes it.
 [params.epub.covers]
