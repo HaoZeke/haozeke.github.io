@@ -18684,9 +18684,185 @@ In the end I decided to stick to ~hugo~, with a suitable doc theme; though
 ~amythest~ with backlinks seemed very interesting as well. The reason was
 simple; because ~ox-hugo~ provides the best ~orgmode~ integration (beyond
 publishing directly with ~orgmode~).
-* TODO Talk Supplements for the 2022 PyData Global Impact Program
-* TODO Electronic Structure Library and CECAM
-* TODO Talk Supplements for the 6th IHPC Workshop
+* DONE Talk Supplements for the 2022 PyData Global Impact Program :@conferences:@research:presentations:chemistry:python:
+CLOSED: [2022-11-19 Sat 18:00]
+:PROPERTIES:
+:EXPORT_FILE_NAME: pydata-global-impact-2022-meta
+:EXPORT_DESCRIPTION: Slides, Colab notebook, and notes for my 2022 PyData Global Impact Program talk on reproducible research and machine learning for chemistry.
+:EXPORT_HUGO_LASTMOD: 2026-12-31
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
+:END:
+#+BEGIN_QUOTE
+A meta-post on my presentation at the 2022 PyData Global Impact Program.
+#+END_QUOTE
+
+** Background
+*** Details
+- Title :: Reproducible Research and Machine Learning for Chemistry
+- Event :: PyData Global Impact Program 2022 (November 2022)
+- Notebook :: [[https://colab.research.google.com/drive/1wFmOyTqcVlv-JVLoX0VutM-iGPi5f_dy?usp=sharing][Google Colab companion notebook]]
+- Source :: [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/PyDataGlobalImpact2022/chemHPCrepro.org][Orgmode slide source on GitHub]]
+
+** Summary
+The talk begins with potential energy surfaces on the water dimer.
+It scans the oxygen-oxygen separation and the H-O-H dihedral angle using
+~aug-cc-pVDZ~ self-consistent field calculations in PSI4.
+Once a molecule moves past one or two coordinates, locating every saddle point
+and minimum energy path between reactants and products grows intractable.
+That bottleneck motivates surrogate models built with neural networks and
+Gaussian processes.
+
+The second half covers reproducible workflows and scaling past single-machine
+notebooks.
+Drawing on The Turing Way, the slides pair version control and workflow
+provenance with pinned environments across Conda and Nix.
+For heavier compute, three patterns show up in practice: Lua scripting over C++
+in ~d-SEAMS~, server-client dispatch in ~eOn~, and embedded Python plotting
+inside C++ through ~pybind11~ on a proton-stepper example.
+The final section compares cloud machines with academic high-performance
+computing (HPC) clusters, where Slurm queues, shared filesystems, ~lmod~, and
+the lack of Docker or ~proot~ shape every deployment choice.
+
+** Slides
+- The ~orgmode~ source [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/PyDataGlobalImpact2022/chemHPCrepro.org][is here on the site's GH repo]]
+- The water-dimer scans live in [[https://colab.research.google.com/drive/1wFmOyTqcVlv-JVLoX0VutM-iGPi5f_dy?usp=sharing][this Colab notebook]]
+
+* DONE Electronic Structure Library and CECAM :@conferences:@research:presentations:fortran:python:hpc:
+CLOSED: [2024-02-21 Wed 18:00]
+:PROPERTIES:
+:EXPORT_FILE_NAME: cecam-esl-meta
+:EXPORT_DESCRIPTION: Slides and notes from the Electronic Structure Library meetings in Lausanne (October 2022 panel and February 2024 talk on builds, benchmarks, and workflows).
+:EXPORT_HUGO_LASTMOD: 2026-12-31
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
+:END:
+#+BEGIN_QUOTE
+A meta-post covering two Electronic Structure Library meetings in Lausanne,
+including my February 2024 talk on software lifecycles.
+#+END_QUOTE
+
+** Background
+This note gathers material from two Centre Europeen de Calcul Atomique et
+Moleculaire (CECAM) Electronic Structure Library (ESL) meetings at Ecole
+Polytechnique Federale de Lausanne (EPFL).
+In October 2022, I joined the Electronic Structure Software Development meeting
+as an invited NumPy representative to discuss scientific packaging and
+Fortran-Python tooling.
+In February 2024, I returned for the modular electronic-structure meeting with
+an invited talk on project lifecycles.
+
+*** Details (2024 talk)
+- Title :: Development, Benchmarks and Workflows: A random walk through project lifecycles
+- Venue :: Electronic Structure Library meeting, Lausanne (February 2024)
+- Source :: [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/cecamESL2024/misbuildsbench.org][Orgmode Beamer source on GitHub]]
+
+** Summary
+The 2024 slides split scientific software maintenance across design, bindings,
+benchmarks, and run logging.
+For routine upkeep, ~towncrier~ avoids changelog merge conflicts, ~tbump~ keeps
+version strings aligned, and ~pre-commit~ handles formatting.
+The slides also flag brittle library boundaries, including incompatible Eigen
+headers and LAPACK or BLAS calls that block automatic differentiation in
+PyTorch.
+
+The build section layers Meson across four languages around a Fortran CuH2
+potential ([[https://github.com/TheochemUI/fortran_cuh2_src][fortran_cuh2_src]]).
+A C++ wrapper ([[https://github.com/TheochemUI/potlib][potlib]]) pulls the Fortran code as a subproject, feeds Python
+and ASE bindings ([[https://github.com/TheochemUI/pypotlib][pypotlib]]), and configures R bindings through ~cpp11~ and
+~pkg-config~.
+The same section covers NumPy's ~f2py --backend meson~ path added from NumPy
+1.24 onward.
+
+For performance tracking, Airspeed Velocity (~asv~) runs parameterized suites
+across commit history to monitor CPU time alongside memory profilers such as
+~Pympler~ and ~Memray~.
+The closing slides separate production HPC workflow managers (AiiDA, Jobflow,
+and FireWorks) from quick per-run capture during early development, introducing
+[[https://github.com/HaoZeke/bless][bless]] in Rust to compress outputs with ~zstd~ beside git hashes and metadata.
+
+** Slides
+- The ~orgmode~ Beamer source [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/cecamESL2024/misbuildsbench.org][is here on the site's GH repo]]
+
+* DONE Talk Supplements for the 6th IHPC Workshop :@conferences:@research:presentations:nix:hpc:
+CLOSED: [2022-08-31 Wed 18:00]
+:PROPERTIES:
+:EXPORT_FILE_NAME: ihpc-2022-meta
+:EXPORT_DESCRIPTION: Slides and notes for my 6th Icelandic HPC Community Workshop talk on reproducible software environments on Elja with Nix and Spack.
+:EXPORT_HUGO_LASTMOD: 2026-12-31
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
+:END:
+#+BEGIN_QUOTE
+A meta-post on my presentation at the 6th Icelandic HPC Community Workshop.
+#+END_QUOTE
+
+** Background
+*** Details
+- Title :: Reproducible Environments on ~elja~ with ~nix~ and ~spack~
+- Event :: 6th Icelandic HPC Community Workshop, Reykjavik (August 2022)
+- Source :: [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/IHPCWorkshop2022/ihpcNix.org][Orgmode slide source on GitHub]]
+
+*** Linked posts
+- [[A Tutorial Introduction to Nix][A Tutorial Introduction to Nix]]
+- [[Talk Supplements for NixCon 2020][Talk Supplements for NixCon 2020]]
+
+** Summary
+This talk looks at moving interactive analysis scripts onto shared clusters
+such as ~elja~ without losing repeatability or flooding system administrators
+with install tickets.
+Python lockfiles (~pip~, Poetry, Pipenv) miss compiled system libraries, while
+Docker rarely runs on Slurm nodes without root or ~proot~.
+
+The slides compare two user-space package managers on that constraint.
+Spack drives builds from Python and YAML recipes without root privileges, so
+new users compile dependencies quickly, though custom forks such as patched
+PyTorch trees add maintenance friction.
+Nix isolates every package by store hash.
+The examples progress from ~nix-shell --pure~ and ~shell.nix~ to custom
+~buildPythonPackage~ recipes (~f90wrap~) and pinned ~nixpkgs~ revisions with
+~niv~.
+The two tools fit different stages: ~spack~ eases day-to-day user builds on
+~elja~, while ~nix~ locks down full dependency trees when exact rebuilds matter.
+
+** Slides
+- The ~orgmode~ source [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/IHPCWorkshop2022/ihpcNix.org][is here on the site's GH repo]]
+
+* DONE Talk Supplements for APS March Meeting 2023 :@conferences:@research:presentations:cpp:teaching:
+CLOSED: [2023-03-22 Wed 18:00]
+:PROPERTIES:
+:EXPORT_FILE_NAME: aps-march-2023-meta
+:EXPORT_DESCRIPTION: RevealJS slides and notes for my American Physical Society March Meeting 2023 talk on commit-linked slideware for computational physics teaching.
+:EXPORT_HUGO_LASTMOD: 2026-12-31
+:EXPORT_HUGO_CUSTOM_FRONT_MATTER: :toc true :comments false
+:END:
+#+BEGIN_QUOTE
+A meta-post on my American Physical Society (APS) March Meeting 2023 talk on
+commit-linked slideware for computational physics teaching.
+#+END_QUOTE
+
+** Background
+*** Details
+- Title :: Enhancing slideware for computational physics education
+- Event :: American Physical Society March Meeting 2023 (March 2023)
+- Companion repository :: [[https://github.com/HaoZeke/2021_April_IOP_IntroductionToCpp_Part2][Institute of Physics C++ Part 2 workshop repository]]
+- Related post :: [[Talk Supplements for IOP's C++ Workshop][Talk Supplements for IOP's C++ Workshop]]
+
+** Summary
+Computational physics workshops run short on time, and even small research
+repositories swell into thousands of lines.
+A finished repository omits the scaffolding students need most, so this talk
+ties each slide directly to a short Git commit hash in the companion project.
+
+Using a C++ Penning-trap proton-stepper example, each commit adds one practice.
+Early commits set up ~gibo~, ~LICENSE~, ~README~, and standard ~src/~ and
+~include/~ layouts.
+Later commits add out-of-source CMake guards, header-only math types, locked
+dependencies through ~CPM.cmake~, ~Catch2~ unit tests, and embedded Python
+plotting via ~pybind11~.
+Students can read each commit as a small diff at their own pace and trace how a
+script turns into a tested package.
+
+** Slides
+- [[file:/revealjs/apsMarch23/enhSlidewareEdu.html][Best viewed here]] using a browser (in a new tab)
+- The ~orgmode~ source [[https://github.com/HaoZeke/haozeke.github.io/blob/src/presentations/APSMarch2023/EnhancingSlideware/apsEdMarch23.org][is here on the site's GH repo]]
 * TODO LaTeX and Snakemake for reactive programming workflows
 * TODO Stan Math and Meson
 * TODO Analytics again
@@ -28166,13 +28342,16 @@ These are tech talks, for academic presentations, [[https://github.com/haozeke/c
 - Green's Function School at [[https://web.archive.org/web/20210830234024/https://www.ebert.cup.uni-muenchen.de/kkr/summer_school_2020_des_houches/home][Les Houches 2021]]
 - FortranCon'21 at [[https://archive.fortrancon.org/event/14/index.html][FortranCon 2021]]
 - SciPy 2022
+- Reproducible Environments on Elja with Nix and Spack at 6th Icelandic HPC Community Workshop ([[Talk Supplements for the 6th IHPC Workshop][materials]])
+- Reproducible Research and Machine Learning for Chemistry at PyData Global Impact Program 2022 ([[Talk Supplements for the 2022 PyData Global Impact Program][materials]])
 - Reproducible HPC without Redundancy with Nix and Reproducible Literate Programming Workflows at [[https://www.juit.ac.in/pdgc-2022/index1.php][IEEE PDGC 2022]]
 - NumPy Sprint at [[https://anitab-org.github.io/open-source-day/][Grace Hopper Open Source Day 2022]]
 - NumPy Sprint at [[https://pydata.org/global2021/][PyData Global 2021]]
 - NumPy Sprint at [[https://pydata.org/global2022/][PyData Global 2022]]
-- Multiple presentations at [[https://meetings.aps.org/Meeting/MAR23][APS March Meeting 2023]] and [[https://meetings.aps.org/Meeting/APR23][APS April Meeting 2023]]
+- Multiple presentations at [[https://meetings.aps.org/Meeting/MAR23][APS March Meeting 2023]] ([[Talk Supplements for APS March Meeting 2023][slideware materials]], [[file:/revealjs/apsMarch23/enhSlidewareEdu.html][RevealJS deck]]) and [[https://meetings.aps.org/Meeting/APR23][APS April Meeting 2023]]
 - Tensor applications at [[https://www.ipam.ucla.edu/programs/long-programs/tensor-methods-and-emerging-applications-to-the-physical-and-data-sciences/][IPAM TMRC2 2023]]
 - Scaling workflows at [[https://www.ihpc.is/events/14th-icelandic-hpc-community-workshop][14th Icelandic HPC Community Workshop 2024]]
+- Development, Benchmarks and Workflows at CECAM-ESL 2024 ([[Electronic Structure Library and CECAM][materials]])
 - Saddle searches at [[https://www.cecam.org/workshop-details/long-time-multi-scale-simulations-of-activated-events-from-theory-to-practice-1317][CECAM-LTS-MAP 2024]] and [[https://mlcm-25.github.io/mlcm-24/speakers/][MLCM 2024]]
 - Multiple presentations at [[https://meetings.aps.org/Meeting/MAR24][APS March 2024]] and [[https://meetings.aps.org/Meeting/APR24][APS April 2024]]
 - Thermal beam profiles at [[https://www.acs.org/meetings/acs-meetings/fall.html][ACS Fall 2024]]
