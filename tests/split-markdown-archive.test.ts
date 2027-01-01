@@ -126,6 +126,23 @@ test("processBuiltSite writes context-budgeted archives and FAIR Signposting art
   }
 });
 
+test("catalogue and article downloads revalidate before serving cached bytes", () => {
+  const rules = readFileSync(new URL("../static/_headers", import.meta.url), "utf8").split(/\r?\n\r?\n/);
+  const paths = ["/llms.txt", "/llms-full.txt", "/corpus-index.json", "/corpus-part-*.txt", "/corpus-recent.txt"];
+  for (const path of paths) {
+    const matches = rules.filter((rule) => rule.startsWith(path + "\n"));
+    assert.equal(matches.length, 1, path);
+    const fields = matches[0]!.split(/\r?\n/).map((line) => line.trim().toLowerCase());
+    const cache = fields.filter((line) => line.startsWith("cache-control:"));
+    assert.equal(cache.length, 1, path);
+    assert.ok(fields.indexOf("! cache-control") > 0, path);
+    assert.ok(fields.indexOf("! cache-control") < fields.indexOf(cache[0]!), path);
+    const directives = cache[0]!.slice("cache-control:".length).split(",").map((value) => value.trim());
+    assert.ok(directives.includes("max-age=0") && directives.includes("must-revalidate"), path);
+    assert.ok(!directives.some((value) => value === "immutable" || value.startsWith("stale-")), path);
+  }
+});
+
 test("section downloads use the published categories and keep each article intact", () => {
   const dir = mkdtempSync(join(tmpdir(), "rgoswami-sections-"));
   try {
