@@ -307,9 +307,14 @@ export function updateArchiveIndex(indexText: string, manifest: ArchiveManifest)
   }
 
   const block = `${sectionLines.join("\n")}\n`;
-  const headingRe = /^## Context-Budgeted Archives\n[\s\S]*?(?=\n## |\n?$)/m;
-  if (headingRe.test(indexText)) {
-    return `${indexText.replace(headingRe, block.trimEnd()).trimEnd()}\n`;
+  const idx = indexText.search(/^## Context-Budgeted Archives$/m);
+  if (idx >= 0) {
+    const afterHeading = indexText.slice(idx + SECTION_HEADING.length);
+    const nextHeadingOffset = afterHeading.search(/\r?\n## /);
+    const before = indexText.slice(0, idx).trimEnd();
+    const after = nextHeadingOffset >= 0 ? afterHeading.slice(nextHeadingOffset).trimStart() : "";
+    const parts = [before, block.trimEnd(), after].filter(Boolean);
+    return `${parts.join("\n\n")}\n`;
   }
   return `${indexText.trimEnd()}\n\n${block}`;
 }
