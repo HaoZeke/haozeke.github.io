@@ -157,6 +157,30 @@ test("serves Markdown with x-markdown-tokens, Content-Signal, agent frontmatter,
   assert.equal(await homeRes.text(), "# Rohit Goswami\n\n> Notes.\n");
 });
 
+test("both BibTeX media types return one citation and keep the preferred response type", async () => {
+  const env = makeAssetsEnv();
+  const request = (accept: string, method = "GET") => onRequest({
+    request: new Request(SAMPLE_METADATA["@graph"][0].url, { method, headers: { Accept: accept } }),
+    env,
+    next: async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } }),
+  });
+
+  const text = await request("text/html;q=0.6, text/x-bibtex");
+  const application = await request("text/x-bibtex;q=0.8, application/x-bibtex;q=0.9");
+  assert.equal(text.headers.get("Content-Type"), "text/x-bibtex; charset=utf-8");
+  assert.equal(text.headers.get("Vary"), "Accept");
+  assert.equal(application.headers.get("Content-Type"), "application/x-bibtex; charset=utf-8");
+  const citation = await text.text();
+  assert.match(citation, /^@article\{/);
+  assert.equal(citation, await application.text());
+
+  const head = await request("text/x-bibtex", "HEAD");
+  assert.equal(head.headers.get("Content-Type"), text.headers.get("Content-Type"));
+  assert.equal(head.body, null);
+  const html = await request("text/x-bibtex;q=0, text/html");
+  assert.equal(html.headers.get("Content-Type"), "text/html");
+});
+
 test("negotiates application/ld+json, application/x-bibtex, and CSL-JSON on article routes", async () => {
   const env = makeAssetsEnv();
   const nextHtml = async () => new Response("<html></html>", { headers: { "Content-Type": "text/html" } });

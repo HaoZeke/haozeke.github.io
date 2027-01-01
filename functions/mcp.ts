@@ -12,6 +12,7 @@ import {
   searchCorpus,
 } from "../scripts/agent-search.ts";
 import {
+  ARTICLE_MEDIA_TYPES,
   AUTHOR_ORCID,
   formatBibTeX,
   formatCslJson,
@@ -137,7 +138,7 @@ const TOOLS = [
   },
   {
     name: "site_info",
-    description: "Return author identity, ORCID, institutional affiliation, feeds, and discovery endpoints for rgoswami.me.",
+    description: "Return author identity, ORCID, CV, feeds, and discovery endpoints for rgoswami.me.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -235,7 +236,7 @@ async function handleToolCall(
         alternateName: "HaoZeke",
         orcid: AUTHOR_ORCID,
         researchProfile: "https://research.rgoswami.me/#person",
-        currentAffiliation: { name: "SURF", ror: "https://ror.org/009vhk114" },
+        cv: "https://research.rgoswami.me/cv/",
       },
       endpoints: {
         search: `${SITE_ORIGIN}/.well-known/search?q={query}`,
@@ -249,12 +250,7 @@ async function handleToolCall(
         rss: `${SITE_ORIGIN}/index.xml`,
         atom: `${SITE_ORIGIN}/atom.xml`,
       },
-      contentNegotiation: [
-        "text/markdown",
-        "application/ld+json",
-        "application/x-bibtex",
-        "application/vnd.citationstyles.csl+json",
-      ],
+      contentNegotiation: ARTICLE_MEDIA_TYPES,
     };
     return {
       content: [{ type: "text", text: JSON.stringify(info, null, 2) }],

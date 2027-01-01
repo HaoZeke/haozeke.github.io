@@ -6,6 +6,16 @@ export const AUTHOR_ORCID = "https://orcid.org/0000-0002-2393-8056";
 export const DEFAULT_LICENSE = "https://creativecommons.org/licenses/by-nc-sa/4.0/";
 export const SITE_TITLE = "Rohit Goswami";
 
+export const ARTICLE_MEDIA_TYPES = [
+  "text/markdown",
+  "application/ld+json",
+  "application/x-bibtex",
+  "text/x-bibtex",
+  "application/vnd.citationstyles.csl+json",
+  "application/x-research-info-systems",
+  "application/linkset+json",
+] as const;
+
 export interface AuthorMetadata {
   name: string;
   orcid?: string;
