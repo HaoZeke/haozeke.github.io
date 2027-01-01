@@ -13,7 +13,7 @@ This file records all notable changes to this repository. Commit messages follow
 - The site information response links to the CV.
 - Four talks retain both PDF links when the short link service is offline.
 - Articles accept `text/x-bibtex` as well as `application/x-bibtex`.
-- Hugo can write its editor configuration without changing the source tree.
+- Git ignores Hugo's editor configuration and the image cache that Rake creates.
 
 - - -
 ## [v1.3.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.2.1..v1.3.0) - 2026-12-31
