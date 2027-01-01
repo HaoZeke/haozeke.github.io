@@ -4,6 +4,7 @@
 
 import {
   type ArticleMetadata,
+  ARTICLE_MEDIA_TYPES,
   SITE_ORIGIN,
   buildSignpostingLinks,
   formatBibTeX,
@@ -31,23 +32,7 @@ const STATIC_EXT_RE =
 
 const ARTICLE_PATH_RE = /^\/(?:posts|snippets)\/([^/]+)\/?$/;
 
-export type NegotiatedType =
-  | "text/html"
-  | "text/markdown"
-  | "application/ld+json"
-  | "application/x-bibtex"
-  | "application/vnd.citationstyles.csl+json"
-  | "application/x-research-info-systems"
-  | "application/linkset+json";
-
-const NEGOTIABLE_ALT_TYPES: readonly Exclude<NegotiatedType, "text/html">[] = [
-  "text/markdown",
-  "application/ld+json",
-  "application/x-bibtex",
-  "application/vnd.citationstyles.csl+json",
-  "application/x-research-info-systems",
-  "application/linkset+json",
-];
+export type NegotiatedType = "text/html" | (typeof ARTICLE_MEDIA_TYPES)[number];
 
 interface MediaRange {
   type: string;
@@ -106,7 +91,7 @@ export function negotiateMediaType(acceptHeader: string | null): NegotiatedType 
       if (!htmlExact || range.q > htmlExact.q) htmlExact = range;
     } else if (range.type === "text/*" || range.type === "*/*") {
       if (range.q > htmlWildcardQ) htmlWildcardQ = range.q;
-    } else if ((NEGOTIABLE_ALT_TYPES as readonly string[]).includes(range.type)) {
+    } else if ((ARTICLE_MEDIA_TYPES as readonly string[]).includes(range.type)) {
       const key = range.type as Exclude<NegotiatedType, "text/html">;
       const prev = bestAlt.get(key);
       if (!prev || range.q > prev.q || (range.q === prev.q && range.index < prev.index)) {
@@ -290,15 +275,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   };
 
   // Bibliographic content negotiation for articles (JSON-LD, BibTeX, CSL-JSON, RIS, Linkset)
-  if (
-    article &&
-    env?.ASSETS &&
-    (negotiated === "application/ld+json" ||
-      negotiated === "application/x-bibtex" ||
-      negotiated === "application/vnd.citationstyles.csl+json" ||
-      negotiated === "application/x-research-info-systems" ||
-      negotiated === "application/linkset+json")
-  ) {
+  if (article && env?.ASSETS && negotiated !== "text/html" && negotiated !== "text/markdown") {
     await ensureArticleContext();
     if (metaResult) {
       const signposting = buildSignpostingLinks(url.pathname, metaResult.parsed, pdfFile || undefined);
@@ -308,9 +285,9 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (negotiated === "application/ld+json") {
         body = metaResult.rawText;
         contentType = "application/ld+json; charset=utf-8";
-      } else if (negotiated === "application/x-bibtex" && metaResult.parsed) {
+      } else if ((negotiated === "application/x-bibtex" || negotiated === "text/x-bibtex") && metaResult.parsed) {
         body = formatBibTeX(metaResult.parsed, article.slug);
-        contentType = "application/x-bibtex; charset=utf-8";
+        contentType = `${negotiated}; charset=utf-8`;
       } else if (negotiated === "application/vnd.citationstyles.csl+json" && metaResult.parsed) {
         body = `${JSON.stringify(formatCslJson(metaResult.parsed, article.slug), null, 2)}\n`;
         contentType = "application/vnd.citationstyles.csl+json; charset=utf-8";

@@ -3,6 +3,28 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.3.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.3.0..v1.3.1) - 2026-12-31
+#### Bug Fixes
+- The site information response links to the CV.
+- Four talks retain both PDF links when the short link service is offline.
+- Articles accept `text/x-bibtex` as well as `application/x-bibtex`.
+- Git ignores Hugo's editor configuration and the image cache that Rake creates.
+
+- - -
+## [v1.3.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.2.1..v1.3.0) - 2026-12-31
+#### Features
+- Readers can run the Python examples in their browser.
+- The search and citation interfaces have a catalogue and an OpenAPI description. Each article links to its data and citation formats.
+- Long Markdown archives have smaller sections for individual downloads.
+- The site includes slides and supplementary material for talks from 2022 to 2024.
+- The theme bundles scripts, preloads fonts and restricts which scripts can write HTML.
+
+- - -
+## [v1.2.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.2.0..v1.2.1) - 2026-12-31
+#### Bug Fixes
+- The home page identifies `llms.txt` as plain text. The Markdown export leaves that file intact.
+
+- - -
 ## [v1.2.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.1.0..v1.2.0) - 2026-12-31
 #### Features
 - (**agent-webmcp**) add Accept: text/markdown middleware, Search for Agents, api-catalog, favicon.svg, and header hardening - ([b09cffd](https://github.com/HaoZeke/haozeke.github.io/commit/b09cffd31)) - [@HaoZeke](https://github.com/HaoZeke)
