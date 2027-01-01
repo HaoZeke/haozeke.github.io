@@ -99,6 +99,14 @@ test("prefersMarkdown and negotiateMediaType honor RFC 9110 q-weights and explic
   );
   assert.equal(negotiateMediaType("text/html;q=0.9, application/x-bibtex;q=0.8"), "text/html");
   assert.equal(negotiateMediaType("application/x-bibtex;q=0.9, text/markdown;q=0.5"), "application/x-bibtex");
+  assert.equal(
+    negotiateMediaType("application/x-research-info-systems, text/html;q=0.5"),
+    "application/x-research-info-systems",
+  );
+  assert.equal(
+    negotiateMediaType("application/linkset+json, text/html;q=0.5"),
+    "application/linkset+json",
+  );
 });
 
 test("markdownCandidateFor resolves home, article paths, and skips static and API paths", () => {
@@ -202,6 +210,48 @@ test("negotiates application/ld+json, application/x-bibtex, and CSL-JSON on arti
   assert.equal(csl.DOI, "10.59350/neb-example-1");
   assert.deepEqual(csl.author[0], { family: "Goswami", given: "Rohit" });
   assert.deepEqual(csl.issued["date-parts"][0], [2026, 12, 27]);
+
+  const risRes = await onRequest({
+    request: new Request("https://rgoswami.me/posts/neb-rmsd-projection/", {
+      headers: { Accept: "application/x-research-info-systems" },
+    }),
+    env,
+    next: nextHtml,
+  });
+  assert.equal(risRes.status, 200);
+  assert.equal(risRes.headers.get("Content-Type"), "application/x-research-info-systems; charset=utf-8");
+  const risText = await risRes.text();
+  assert.match(risText, /^TY  - JOUR/m);
+  assert.ok(risText.includes("AU  - Goswami, Rohit"));
+  assert.ok(risText.includes("DO  - 10.59350/neb-example-1"));
+  assert.match(risText, /^ER  -$/m);
+
+  const linksetRes = await onRequest({
+    request: new Request("https://rgoswami.me/posts/neb-rmsd-projection/", {
+      headers: { Accept: "application/linkset+json" },
+    }),
+    env,
+    next: nextHtml,
+  });
+  assert.equal(linksetRes.status, 200);
+  assert.equal(linksetRes.headers.get("Content-Type"), "application/linkset+json; charset=utf-8");
+  const linkset = (await linksetRes.json()) as {
+    linkset: Array<{ anchor: string; describedby: Array<{ href: string; type: string }>; "cite-as"?: Array<{ href: string }> }>;
+  };
+  assert.equal(linkset.linkset[0]?.anchor, "https://rgoswami.me/posts/neb-rmsd-projection/");
+  assert.ok(linkset.linkset[0]?.describedby.some((d) => d.type === "application/x-bibtex"));
+  assert.ok(linkset.linkset[0]?.describedby.some((d) => d.type === "application/x-research-info-systems"));
+  assert.equal(linkset.linkset[0]?.["cite-as"]?.[0]?.href, "https://doi.org/10.59350/neb-example-1");
+});
+
+test("turns HTML soft-404 on unknown /.well-known/* into HTTP 404", async () => {
+  const res = await onRequest({
+    request: new Request("https://rgoswami.me/.well-known/does-not-exist"),
+    env: makeAssetsEnv(),
+    next: async () => new Response("<html>404</html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+  });
+  assert.equal(res.status, 404);
+  assert.equal(res.headers.get("Content-Type"), "text/plain; charset=utf-8");
 });
 
 test("preserves CSP nonce and Cache-Control on HTML responses while adding Vary and FAIR Signposting", async () => {
@@ -227,6 +277,9 @@ test("preserves CSP nonce and Cache-Control on HTML responses while adding Vary 
   assert.equal(htmlRes.headers.get("Vary"), "Accept");
   const link = htmlRes.headers.get("Link") || "";
   assert.ok(link.includes('<https://rgoswami.me/posts/neb-rmsd-projection/metadata.json>; rel="describedby"; type="application/ld+json"; profile="https://schema.org/"'));
+  assert.ok(link.includes('<https://rgoswami.me/posts/neb-rmsd-projection/citation.bib>; rel="describedby"; type="application/x-bibtex"'));
+  assert.ok(link.includes('<https://rgoswami.me/posts/neb-rmsd-projection/citation.ris>; rel="describedby"; type="application/x-research-info-systems"'));
+  assert.ok(link.includes('<https://rgoswami.me/posts/neb-rmsd-projection/linkset.json>; rel="linkset"; type="application/linkset+json"'));
   assert.ok(link.includes('<https://orcid.org/0000-0002-2393-8056>; rel="author"'));
   assert.ok(link.includes('<https://schema.org/BlogPosting>; rel="type"'));
   assert.ok(link.includes('<https://schema.org/ScholarlyArticle>; rel="type"'));

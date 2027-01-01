@@ -1,0 +1,142 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "rgoswami.me Public Read-Only API",
+    "version": "1.0.0",
+    "description": "Read-only search, Model Context Protocol, OPDS 2.0, JSON Feed, WebFinger, context-budgeted archives, and FAIR Signposting bibliographic negotiation endpoints for rgoswami.me.",
+    "contact": {
+      "name": "Rohit Goswami",
+      "url": "https://rgoswami.me/about/",
+      "email": "rgoswami@ieee.org"
+    },
+    "license": {
+      "name": "CC BY-NC-SA 4.0",
+      "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://rgoswami.me"
+    }
+  ],
+  "paths": {
+    "/.well-known/search": {
+      "get": {
+        "summary": "BM25 Search for Agents across posts and snippets",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "section", "in": "query", "schema": { "type": "string" } },
+          { "name": "tag", "in": "query", "schema": { "type": "string" } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          { "name": "series", "in": "query", "schema": { "type": "string" } },
+          { "name": "year", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 25, "default": 10 } },
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["markdown", "json"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked search results in Markdown or JSON",
+            "content": {
+              "text/markdown": { "schema": { "type": "string" } },
+              "application/json": { "schema": { "type": "object" } }
+            }
+          },
+          "400": { "description": "Missing query parameter q" }
+        }
+      }
+    },
+    "/mcp": {
+      "get": {
+        "summary": "MCP server metadata overview",
+        "responses": {
+          "200": { "description": "Server metadata JSON" }
+        }
+      },
+      "post": {
+        "summary": "Read-only Streamable HTTP MCP JSON-RPC 2.0 endpoint",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "type": "object" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "JSON-RPC 2.0 response" }
+        }
+      }
+    },
+    "/posts/{slug}/": {
+      "get": {
+        "summary": "Article page with RFC 9110 Accept negotiation and FAIR Signposting",
+        "parameters": [
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML, Markdown, Schema.org JSON-LD, BibTeX, CSL-JSON, RIS, or RFC 9264 Linkset",
+            "content": {
+              "text/html": { "schema": { "type": "string" } },
+              "text/markdown": { "schema": { "type": "string" } },
+              "application/ld+json": { "schema": { "type": "object" } },
+              "application/x-bibtex": { "schema": { "type": "string" } },
+              "application/vnd.citationstyles.csl+json": { "schema": { "type": "object" } },
+              "application/x-research-info-systems": { "schema": { "type": "string" } },
+              "application/linkset+json": { "schema": { "type": "object" } }
+            }
+          }
+        }
+      }
+    },
+    "/corpus-index.json": {
+      "get": {
+        "summary": "Context-budgeted Markdown archive manifest with byte and token counts",
+        "responses": {
+          "200": { "description": "Archive chunk manifest JSON" }
+        }
+      }
+    },
+    "/search-index.json": {
+      "get": {
+        "summary": "Compact article search corpus JSON",
+        "responses": {
+          "200": { "description": "Search corpus JSON" }
+        }
+      }
+    },
+    "/read/opds.json": {
+      "get": {
+        "summary": "OPDS 2.0 series book catalog",
+        "responses": {
+          "200": { "description": "OPDS 2.0 catalog JSON" }
+        }
+      }
+    },
+    "/feed.json": {
+      "get": {
+        "summary": "JSON Feed 1.1",
+        "responses": {
+          "200": { "description": "JSON Feed document" }
+        }
+      }
+    },
+    "/.well-known/webfinger": {
+      "get": {
+        "summary": "RFC 7033 WebFinger identity discovery",
+        "parameters": [
+          { "name": "resource", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "JRD JSON" }
+        }
+      }
+    },
+    "/.well-known/status.json": {
+      "get": {
+        "summary": "Public endpoint status manifest",
+        "responses": {
+          "200": { "description": "Status JSON" }
+        }
+      }
+    }
+  }
+}
