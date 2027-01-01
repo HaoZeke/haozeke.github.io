@@ -31,7 +31,7 @@ export interface MarkdownArticle {
 export interface ArchiveFileInfo {
   path: string;
   url: string;
-  role: "index" | "recent" | "full";
+  role: "index" | "recent" | "full" | keyof typeof collections;
   bytes: number;
   estimatedTokens: number;
   articleCount?: number;
@@ -271,6 +271,73 @@ export function buildBudgetedArchives(
   return { recentText, parts, manifest };
 }
 
+const collections = {
+  posts: "Posts",
+  snippets: "Snippets",
+  research: "Research category",
+} as const;
+
+// A research article can be either a post or a snippet. Hugo already lists
+// the categories of each page in the search index.
+function researchPaths(siteDir: string): Set<string> {
+  const path = join(siteDir, "index.json");
+  const paths = new Set<string>();
+  if (!existsSync(path)) return paths;
+  const rows: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (!Array.isArray(rows)) throw new Error("Expected a list of pages in index.json");
+  for (const row of rows) {
+    if (typeof row?.link !== "string" || !Array.isArray(row.categories)) continue;
+    if (row.categories.some((name: unknown) => typeof name === "string" && name.toLowerCase() === "research")) {
+      paths.add(row.link);
+    }
+  }
+  return paths;
+}
+
+// Give only the generated downloads the same response headers as the full archive.
+function collectionHeaders(siteDir: string, source: string, paths: string[]): void {
+  const file = join(siteDir, "_headers");
+  if (!existsSync(file)) return;
+  const headers = readFileSync(file, "utf8");
+  const lines = headers.split(/\r?\n/);
+  const start = lines.indexOf("/" + source);
+  if (start < 0) throw new Error("Missing response headers for " + source);
+  let end = start + 1;
+  while (end < lines.length && /^\s+\S/.test(lines[end]!)) end++;
+  const rules = lines.slice(start + 1, end);
+  if (!rules.length) throw new Error("Empty response headers for " + source);
+  const extra = paths.filter((path) => !lines.includes(path)).map((path) => [path, ...rules].join("\n"));
+  if (extra.length) writeFileSync(file, [headers.trimEnd(), ...extra].join("\n\n") + "\n", "utf8");
+}
+
+function writeCollections(siteDir: string, articles: MarkdownArticle[], manifest: ArchiveManifest): void {
+  const research = researchPaths(siteDir);
+  const paths: string[] = [];
+  for (const role of Object.keys(collections) as Array<keyof typeof collections>) {
+    const selected = articles.filter((article) =>
+      role === "research"
+        ? research.has("/" + article.relPath.replace(/index\.md$/, ""))
+        : article.relPath.startsWith(role + "/"),
+    );
+    const filename = manifest.generatedFrom.replace(/-full\.txt$/, "-" + role + ".txt");
+    if (filename === manifest.generatedFrom) throw new Error("Expected a full archive filename");
+    paths.push("/" + filename);
+    const body = selected.map((article) => article.text).join("\n");
+    const text = "# " + collections[role] + "\n\n" + body;
+    writeFileSync(join(siteDir, filename), text, "utf8");
+    manifest.files.push({
+      role,
+      path: "/" + filename,
+      url: manifest.site + filename,
+      bytes: byteLength(text),
+      estimatedTokens: estimateTokens(text),
+      articleCount: selected.length,
+      dateRange: dateRangeOf(selected),
+    });
+  }
+  collectionHeaders(siteDir, manifest.generatedFrom, paths);
+}
+
 function formatSize(bytes: number): string {
   if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(2)} MiB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
@@ -290,6 +357,13 @@ export function updateArchiveIndex(indexText: string, manifest: ArchiveManifest)
     sectionLines.push(
       `- [Recent articles (${recent.articleCount ?? 0} latest)](${recent.url}): ~${recent.estimatedTokens.toLocaleString("en-US")} tokens (${formatSize(recent.bytes)}).`,
     );
+  }
+  for (const file of manifest.files) {
+    if (file.role === "posts" || file.role === "snippets" || file.role === "research") {
+      sectionLines.push(
+        `- [${collections[file.role]}](${file.url}) (${file.articleCount} articles, ${file.bytes.toLocaleString("en-US")} bytes, ~${file.estimatedTokens.toLocaleString("en-US")} tokens)`,
+      );
+    }
   }
   for (const part of manifest.parts) {
     const span =
@@ -399,6 +473,7 @@ export function processBuiltSite(
     for (const part of built.parts) {
       writeFileSync(join(resolved, part.filename), part.text, "utf8");
     }
+    writeCollections(resolved, articles, built.manifest);
     const updatedIndex = updateArchiveIndex(indexText, built.manifest);
     writeFileSync(indexPath, updatedIndex, "utf8");
 
@@ -419,6 +494,7 @@ export function processBuiltSite(
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const dir = process.argv[2] || "public";
+  if (!existsSync(join(dir, "index.json"))) throw new Error("Build the search index before exporting the research category");
   const summary = processBuiltSite(dir);
   console.log(
     `Split ${summary.articles} Markdown articles into ${summary.parts} context-budgeted part(s) and wrote FAIR Signposting artifacts for ${summary.scholarly} article(s)`,
