@@ -3,6 +3,13 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.4.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.4.0..v1.4.1) - 2027-01-01
+#### Bug Fixes
+- Books open in the browser again. The script policy from v1.3.0 let only the first script of a page register it, so none of the 20 books opened and no page was kept for reading offline.
+- Sentence breaks wait until the formulas of a page are drawn.
+- The browser uses the stylesheet it has preloaded and does not fetch it twice.
+
+- - -
 ## [v1.4.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.3.1..v1.4.0) - 2026-12-31
 #### Features
 - The Markdown index lists separate downloads for posts, snippets and the research category. Each entry gives the article count, the size in bytes and an estimate of the token count.
