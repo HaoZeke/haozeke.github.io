@@ -3,6 +3,17 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.6.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.5.0..v1.6.0) - 2027-01-01
+#### Performance
+- Long articles load with far less work for a phone. On the article about NEB projections, the browser is blocked for about a quarter of the time it was before, and it needs about a quarter of the time for styles and layout.
+
+#### Bug Fixes
+- The books on the shelf stay in their place when the panel for syncing devices appears.
+
+#### Tests
+- A test keeps the home page a splash page without lists of posts or papers.
+
+- - -
 ## [v1.5.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.4.1..v1.5.0) - 2027-01-01
 #### Features
 - The picture viewer has a button for the actual size. A wide plot then scrolls in its frame, so its labels can be read on a phone without leaving the article or the book.
