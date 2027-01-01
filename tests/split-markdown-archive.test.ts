@@ -126,6 +126,59 @@ test("processBuiltSite writes context-budgeted archives and FAIR Signposting art
   }
 });
 
+test("section downloads use the published categories and keep each article intact", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rgoswami-sections-"));
+  try {
+    const entries = [
+      { path: "posts/group", date: "2026-03-19", categories: ["notes", "Research"], body: "H₂O on ice" },
+      { path: "snippets/tip", date: "2026-03-20", categories: ["research"], body: "Fit by RMSD" },
+      { path: "posts/note", date: "2026-03-21", categories: ["researchers"], body: "Research notes" },
+      { path: "snippets/edit", date: "2026-03-18", categories: null, body: "An editor setting" },
+    ];
+    const articles = entries.map(({ path, date, body }) => {
+      const article = `---\ndate: "${date}"\n---\n\n# ${path}\n\n${body}\n`;
+      mkdirSync(join(dir, path), { recursive: true });
+      writeFileSync(join(dir, path, "index.md"), article);
+      return article;
+    });
+    writeFileSync(join(dir, "llms.txt"), "# Site\n\n## Links\n");
+    writeFileSync(join(dir, "llms-full.txt"), articles.join("\n"));
+    const rows = entries.map(({ path, categories }) => ({ link: "/" + path + "/", categories }));
+    writeFileSync(join(dir, "index.json"), JSON.stringify([...rows, rows[0]]));
+
+    processBuiltSite(dir);
+    const read = (name: string) => readFileSync(join(dir, name), "utf8");
+    const archiveName = (section: string) => "llms-" + section + ".txt";
+    const index = read("llms.txt");
+    const raw = read("corpus-index.json");
+    const manifest = JSON.parse(raw) as {
+      files: Array<{ path: string; bytes: number; estimatedTokens: number; articleCount?: number }>;
+    };
+    for (const [key, wanted] of Object.entries({ posts: [2, 0], snippets: [1, 3], research: [1, 0] })) {
+      const name = archiveName(key);
+      const archive = read(name);
+      const entry = manifest.files.find((file) => file.path === "/" + name);
+      assert.ok(entry);
+      assert.equal(entry.articleCount, wanted.length);
+      assert.equal(entry.bytes, Buffer.byteLength(archive));
+      assert.equal(entry.estimatedTokens, estimateTokens(archive));
+      assert.equal(index.split("/" + name + ")").length, 2);
+      assert.ok(archive.endsWith(wanted.map((i) => articles[i]).join("\n")));
+      for (const [i, article] of articles.entries()) {
+        assert.equal(archive.split(article).length - 1, Number(wanted.includes(i)));
+      }
+    }
+    processBuiltSite(dir);
+    assert.equal(read("llms.txt"), index);
+    assert.equal(read("corpus-index.json"), raw);
+    writeFileSync(join(dir, "index.json"), "[]");
+    processBuiltSite(dir);
+    assert.doesNotMatch(read(archiveName("research")), /H₂O|Fit by RMSD/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("CSP reporting endpoint accepts POST/OPTIONS with 204 and rejects GET with 405", async () => {
   const postRes = await onCspReport({
     request: new Request("https://rgoswami.me/api/csp-report", {
