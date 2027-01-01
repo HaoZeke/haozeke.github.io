@@ -7,6 +7,9 @@ This file records all notable changes to this repository. Commit messages follow
 #### Features
 - The Markdown index lists separate downloads for posts, snippets and the research category. Each entry gives the article count, the size in bytes and an estimate of the token count.
 
+#### Bug Fixes
+- Browsers check the index and each download for changes before reusing a cached copy.
+
 - - -
 ## [v1.3.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.3.0..v1.3.1) - 2026-12-31
 #### Bug Fixes
