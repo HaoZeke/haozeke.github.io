@@ -7,6 +7,7 @@ This file records all notable changes to this repository. Commit messages follow
 #### Bug Fixes
 - The site information response links to the CV.
 - Four talks retain both PDF links when the short link service is offline.
+- Articles accept `text/x-bibtex` as well as `application/x-bibtex`.
 - Hugo can write its editor configuration without changing the source tree.
 
 - - -
