@@ -8,6 +8,8 @@ import {
   buildSignpostingLinks,
   formatBibTeX,
   formatCslJson,
+  formatLinksetJson,
+  formatRis,
   parseArticleMetadata,
 } from "../scripts/scholarly-bib.ts";
 
@@ -34,13 +36,17 @@ export type NegotiatedType =
   | "text/markdown"
   | "application/ld+json"
   | "application/x-bibtex"
-  | "application/vnd.citationstyles.csl+json";
+  | "application/vnd.citationstyles.csl+json"
+  | "application/x-research-info-systems"
+  | "application/linkset+json";
 
 const NEGOTIABLE_ALT_TYPES: readonly Exclude<NegotiatedType, "text/html">[] = [
   "text/markdown",
   "application/ld+json",
   "application/x-bibtex",
   "application/vnd.citationstyles.csl+json",
+  "application/x-research-info-systems",
+  "application/linkset+json",
 ];
 
 interface MediaRange {
@@ -246,8 +252,23 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const url = new URL(request.url);
-  if (url.pathname.startsWith("/.well-known/") || url.pathname === "/mcp") {
+  if (url.pathname === "/mcp") {
     return next();
+  }
+  if (url.pathname.startsWith("/.well-known/")) {
+    const wkRes = await next();
+    const wkCt = (wkRes.headers.get("Content-Type") || "").toLowerCase();
+    if (wkRes.status === 200 && wkCt.includes("text/html")) {
+      return new Response("Not Found\n", {
+        status: 404,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    return wkRes;
   }
 
   const article = articleMatch(url.pathname);
@@ -268,13 +289,15 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   };
 
-  // Bibliographic content negotiation for articles (JSON-LD, BibTeX, CSL-JSON)
+  // Bibliographic content negotiation for articles (JSON-LD, BibTeX, CSL-JSON, RIS, Linkset)
   if (
     article &&
     env?.ASSETS &&
     (negotiated === "application/ld+json" ||
       negotiated === "application/x-bibtex" ||
-      negotiated === "application/vnd.citationstyles.csl+json")
+      negotiated === "application/vnd.citationstyles.csl+json" ||
+      negotiated === "application/x-research-info-systems" ||
+      negotiated === "application/linkset+json")
   ) {
     await ensureArticleContext();
     if (metaResult) {
@@ -291,6 +314,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       } else if (negotiated === "application/vnd.citationstyles.csl+json" && metaResult.parsed) {
         body = `${JSON.stringify(formatCslJson(metaResult.parsed, article.slug), null, 2)}\n`;
         contentType = "application/vnd.citationstyles.csl+json; charset=utf-8";
+      } else if (negotiated === "application/x-research-info-systems" && metaResult.parsed) {
+        body = formatRis(metaResult.parsed, article.slug);
+        contentType = "application/x-research-info-systems; charset=utf-8";
+      } else if (negotiated === "application/linkset+json") {
+        body = `${JSON.stringify(formatLinksetJson(url.pathname, metaResult.parsed, pdfFile || undefined), null, 2)}\n`;
+        contentType = "application/linkset+json; charset=utf-8";
       }
 
       if (body !== null) {

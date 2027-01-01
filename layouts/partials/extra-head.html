@@ -1,5 +1,19 @@
+<meta name="agent:mcp" content="/mcp" />
+<meta name="agent:skill" content="/.well-known/agent-skills/index.json" />
 {{- if .IsHome }}
 <link rel="alternate" type="text/plain" href="{{ "llms.txt" | absLangURL }}" title="{{ site.Title }} (Markdown index)" />
 <link rel="service-doc" type="application/json" href="{{ ".well-known/agent-skills/index.json" | absURL }}" title="{{ site.Title }} (Agent Skills discovery index)" />
+<link rel="service-meta" type="application/json" href="{{ ".well-known/mcp/server-card.json" | absURL }}" title="{{ site.Title }} (MCP Server Card)" />
 <link rel="api-catalog" type="application/linkset+json" href="{{ ".well-known/api-catalog" | absURL }}" title="{{ site.Title }} (API Catalog)" />
+{{- end }}
+{{- $contentSections := partial "content-sections.html" . -}}
+{{- if and .IsPage (in $contentSections .Section) }}
+  {{- with partial "markdown-copy.html" . }}
+    {{- $baseCopy := . | replaceRE `/index\.md$` "/" }}
+    {{- if hasSuffix $baseCopy "/" }}
+<link rel="linkset" type="application/linkset+json" href="{{ printf "%slinkset.json" $baseCopy }}" />
+<link rel="describedby" type="application/x-bibtex" href="{{ printf "%scitation.bib" $baseCopy }}" />
+<link rel="describedby" type="application/x-research-info-systems" href="{{ printf "%scitation.ris" $baseCopy }}" />
+    {{- end }}
+  {{- end }}
 {{- end }}

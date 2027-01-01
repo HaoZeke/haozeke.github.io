@@ -194,11 +194,19 @@ test("defaults limit to 10 when limit query parameter is omitted or empty", asyn
   assert.match(await explicitTwo.text(), /showing 2/);
 });
 
-test("rejects non-GET/HEAD methods with 405", async () => {
+test("handles OPTIONS CORS preflight and rejects non-GET/HEAD/OPTIONS methods with 405", async () => {
+  const optRes = await onRequest({
+    request: new Request("https://rgoswami.me/.well-known/search?q=nix", { method: "OPTIONS" }),
+    env,
+  });
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(optRes.headers.get("Allow"), "GET, HEAD, OPTIONS");
+
   const res = await onRequest({
     request: new Request("https://rgoswami.me/.well-known/search?q=nix", { method: "POST" }),
     env,
   });
   assert.equal(res.status, 405);
-  assert.equal(res.headers.get("Allow"), "GET, HEAD");
+  assert.equal(res.headers.get("Allow"), "GET, HEAD, OPTIONS");
 });
