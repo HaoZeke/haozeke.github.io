@@ -3,6 +3,16 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.5.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.4.1..v1.5.0) - 2027-01-01
+#### Features
+- The picture viewer has a button for the actual size. A wide plot then scrolls in its frame, so its labels can be read on a phone without leaving the article or the book.
+
+#### Bug Fixes
+- The filters on the pages for series, statistics, packages and tags keep the focus in Chrome after going back.
+- In Safari, the book reader shows the page with the control that has the keyboard focus, on a busy computer as well.
+- The footnote on nanobind has its original reason for Eigen arrays again.
+
+- - -
 ## [v1.4.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.4.0..v1.4.1) - 2027-01-01
 #### Bug Fixes
 - Books open in the browser again. The script policy from v1.3.0 let only the first script of a page register it, so none of the 20 books opened and no page was kept for reading offline.
