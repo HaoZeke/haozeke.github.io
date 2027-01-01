@@ -250,6 +250,73 @@ export function formatCslJson(meta: ArticleMetadata, slug: string): Record<strin
   return csl;
 }
 
+export function formatRis(meta: ArticleMetadata, _slug: string): string {
+  const ty = meta.doi || meta.types.includes("ScholarlyArticle") ? "JOUR" : "BLOG";
+  const parts = parseIsoDateParts(meta.datePublished || meta.dateModified);
+  const lines: string[] = [`TY  - ${ty}`, `TI  - ${meta.title}`];
+  for (const author of meta.authors) {
+    const { given, family } = splitAuthorName(author.name);
+    lines.push(given ? `AU  - ${family}, ${given}` : `AU  - ${family}`);
+  }
+  if (parts) {
+    const [year, month, day] = parts;
+    lines.push(`PY  - ${year}`);
+    lines.push(`DA  - ${year}/${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}/`);
+  }
+  lines.push(`T2  - ${SITE_TITLE}`);
+  if (meta.series) lines.push(`T3  - ${meta.series}`);
+  if (meta.doi) lines.push(`DO  - ${meta.doi}`);
+  lines.push(`UR  - ${meta.url}`);
+  for (const kw of meta.keywords) {
+    lines.push(`KW  - ${kw}`);
+  }
+  if (meta.description) lines.push(`AB  - ${meta.description}`);
+  lines.push("ER  -");
+  return `${lines.join("\n")}\n`;
+}
+
+export function formatLinksetJson(
+  pathname: string,
+  meta: ArticleMetadata | null,
+  pdfFile?: string,
+): Record<string, unknown> {
+  const basePath = pathname.endsWith("/") ? pathname : `${pathname}/`;
+  const anchor = `${SITE_ORIGIN}${basePath}`;
+  const orcid = meta?.authors.find((a) => a.orcid)?.orcid || AUTHOR_ORCID;
+  const types = meta?.types?.length ? meta.types : ["BlogPosting"];
+  const license = meta?.license || DEFAULT_LICENSE;
+
+  const items: Array<{ href: string; type: string }> = [
+    { href: `${SITE_ORIGIN}${basePath}index.md`, type: "text/markdown" },
+  ];
+  if (pdfFile) {
+    items.push({ href: `${SITE_ORIGIN}/pdf/${pdfFile}`, type: "application/pdf" });
+  }
+
+  const describedby: Array<{ href: string; type: string; profile?: string }> = [
+    {
+      href: `${SITE_ORIGIN}${basePath}metadata.json`,
+      type: "application/ld+json",
+      profile: "https://schema.org/",
+    },
+    { href: `${SITE_ORIGIN}${basePath}citation.bib`, type: "application/x-bibtex" },
+    { href: `${SITE_ORIGIN}${basePath}citation.ris`, type: "application/x-research-info-systems" },
+  ];
+
+  const entry: Record<string, unknown> = {
+    anchor,
+    author: [{ href: orcid }],
+    type: types.map((t) => ({ href: `https://schema.org/${t}` })),
+    license: [{ href: license }],
+    describedby,
+    item: items,
+  };
+  if (meta?.doi) {
+    entry["cite-as"] = [{ href: `https://doi.org/${meta.doi}` }];
+  }
+  return { linkset: [entry] };
+}
+
 export function buildSignpostingLinks(
   pathname: string,
   meta: ArticleMetadata | null,
@@ -262,6 +329,9 @@ export function buildSignpostingLinks(
 
   const links: string[] = [
     `<${SITE_ORIGIN}${basePath}metadata.json>; rel="describedby"; type="application/ld+json"; profile="https://schema.org/"`,
+    `<${SITE_ORIGIN}${basePath}citation.bib>; rel="describedby"; type="application/x-bibtex"`,
+    `<${SITE_ORIGIN}${basePath}citation.ris>; rel="describedby"; type="application/x-research-info-systems"`,
+    `<${SITE_ORIGIN}${basePath}linkset.json>; rel="linkset"; type="application/linkset+json"`,
     `<${orcid}>; rel="author"`,
   ];
 
