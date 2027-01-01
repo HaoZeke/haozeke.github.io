@@ -129,6 +129,10 @@ test("processBuiltSite writes context-budgeted archives and FAIR Signposting art
 test("section downloads use the published categories and keep each article intact", () => {
   const dir = mkdtempSync(join(tmpdir(), "rgoswami-sections-"));
   try {
+    const archiveName = (section: string) => "llms-" + section + ".txt";
+    const fullRule = "/" + archiveName("full") + "\n  Content-Type: text/markdown\n  Cache-Control: public";
+    const otherRule = "/robots.txt\n  Content-Type: text/plain";
+    writeFileSync(join(dir, "_headers"), [fullRule, otherRule].join("\n\n") + "\n");
     const entries = [
       { path: "posts/group", date: "2026-03-19", categories: ["notes", "Research"], body: "H₂O on ice" },
       { path: "snippets/tip", date: "2026-03-20", categories: ["research"], body: "Fit by RMSD" },
@@ -148,8 +152,9 @@ test("section downloads use the published categories and keep each article intac
 
     processBuiltSite(dir);
     const read = (name: string) => readFileSync(join(dir, name), "utf8");
-    const archiveName = (section: string) => "llms-" + section + ".txt";
     const index = read("llms.txt");
+    const headers = read("_headers");
+    assert.ok(headers.includes(otherRule + "\n\n"));
     const raw = read("corpus-index.json");
     const manifest = JSON.parse(raw) as {
       files: Array<{ path: string; bytes: number; estimatedTokens: number; articleCount?: number }>;
@@ -157,6 +162,7 @@ test("section downloads use the published categories and keep each article intac
     for (const [key, wanted] of Object.entries({ posts: [2, 0], snippets: [1, 3], research: [1, 0] })) {
       const name = archiveName(key);
       const archive = read(name);
+      assert.equal(headers.split(fullRule.replace(archiveName("full"), name)).length, 2);
       const entry = manifest.files.find((file) => file.path === "/" + name);
       assert.ok(entry);
       assert.equal(entry.articleCount, wanted.length);
@@ -171,6 +177,7 @@ test("section downloads use the published categories and keep each article intac
     processBuiltSite(dir);
     assert.equal(read("llms.txt"), index);
     assert.equal(read("corpus-index.json"), raw);
+    assert.equal(read("_headers"), headers);
     writeFileSync(join(dir, "index.json"), "[]");
     processBuiltSite(dir);
     assert.doesNotMatch(read(archiveName("research")), /H₂O|Fit by RMSD/);
