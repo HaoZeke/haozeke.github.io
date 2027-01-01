@@ -12,6 +12,7 @@ import {
   searchCorpus,
 } from "../scripts/agent-search.ts";
 import {
+  ARTICLE_MEDIA_TYPES,
   AUTHOR_ORCID,
   formatBibTeX,
   formatCslJson,
@@ -249,12 +250,7 @@ async function handleToolCall(
         rss: `${SITE_ORIGIN}/index.xml`,
         atom: `${SITE_ORIGIN}/atom.xml`,
       },
-      contentNegotiation: [
-        "text/markdown",
-        "application/ld+json",
-        "application/x-bibtex",
-        "application/vnd.citationstyles.csl+json",
-      ],
+      contentNegotiation: ARTICLE_MEDIA_TYPES,
     };
     return {
       content: [{ type: "text", text: JSON.stringify(info, null, 2) }],
