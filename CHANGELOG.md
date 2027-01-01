@@ -3,6 +3,11 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.6.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.6.0..v1.6.1) - 2027-01-01
+#### Bug Fixes
+- Browsers keep the stylesheet of the panel for syncing devices, as they do with all other files that are named by their content. They asked for it again each time, and Safari's engine then reported a wrong checksum when a page reloaded itself.
+
+- - -
 ## [v1.6.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.5.0..v1.6.0) - 2027-01-01
 #### Performance
 - Long articles load with far less work for a phone. On the article about NEB projections, the browser is blocked for about a quarter of the time it was before, and it needs about a quarter of the time for styles and layout.
