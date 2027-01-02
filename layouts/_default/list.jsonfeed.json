@@ -1,0 +1,36 @@
+{{- $items := slice -}}
+{{- $origin := strings.TrimSuffix "/" site.BaseURL -}}
+{{- $socialHost := "" -}}
+{{- with try (urls.Parse site.BaseURL) -}}
+  {{- if and (not .Err) .Value.Scheme .Value.Host -}}
+    {{- $origin = printf "%s://%s" .Value.Scheme .Value.Host -}}
+    {{- $socialHost = lower .Value.Hostname -}}
+  {{- end -}}
+{{- end -}}
+{{- $pages := cond .IsSection .RegularPagesRecursive .Pages -}}
+{{- $pages = sort $pages "Date" "desc" -}}
+{{- $limit := site.Config.Services.RSS.Limit -}}
+{{- if lt $limit 1 -}}
+  {{- /* Each entry has its full text here, so there are only 20, unless "fullTextItems" asks for all of them with 0. */ -}}
+  {{- $limit = cond (eq (printf "%v" (.Param "rss.fullTextItems")) "0") (len $pages) 20 -}}
+{{- end -}}
+{{- range first $limit $pages -}}
+  {{- $items = $items | append (partial "jsonfeed-item.html" (dict "page" . "origin" $origin)) -}}
+{{- end -}}
+{{- $feed := dict
+      "version" "https://jsonfeed.org/version/1.1"
+      "title" (partial "feed-title.html" .)
+      "home_page_url" .Permalink
+      "feed_url" (.OutputFormats.Get "jsonfeed").Permalink
+      "language" (partial "language.html" site.Language).locale
+      "items" $items -}}
+{{- with partial "feed-description.html" . -}}{{- $feed = merge $feed (dict "description" .) -}}{{- end -}}
+{{- with site.Params.webSubHub -}}
+  {{- $feed = merge $feed (dict "hubs" (slice (dict "type" "WebSub" "url" .))) -}}
+{{- end -}}
+{{- with $socialHost -}}
+  {{- $feed = merge $feed (dict "_source" (dict
+        "about" "https://github.com/bigwide-net/RFCs/blob/main/Feed-Extensions/JSON-Feed-Source.md"
+        "accounts" (dict "socialspec" (printf "@%s" .)))) -}}
+{{- end -}}
+{{- $feed | jsonify -}}

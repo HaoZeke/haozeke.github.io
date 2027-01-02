@@ -1,0 +1,98 @@
+{{- $badURLChars := `[\x00-\x1f\x7f\s\\<>"'\x60]` -}}
+{{- $items := slice -}}
+{{- $origin := strings.TrimSuffix "/" site.BaseURL -}}
+{{- $socialHost := "" -}}
+{{- with try (urls.Parse site.BaseURL) -}}
+  {{- if and (not .Err) .Value.Scheme .Value.Host -}}
+    {{- $origin = printf "%s://%s" .Value.Scheme .Value.Host -}}
+    {{- $socialHost = lower .Value.Hostname -}}
+  {{- end -}}
+{{- end -}}
+{{- $pages := where site.RegularPages "Section" "in" (partial "content-sections.html" .) -}}
+{{- $limit := site.Config.Services.RSS.Limit -}}
+{{- if lt $limit 1 -}}
+  {{- /* Each entry has its full text here, so there are only 20, unless "fullTextItems" asks for all of them with 0. */ -}}
+  {{- $limit = cond (eq (printf "%v" (.Param "rss.fullTextItems")) "0") (len $pages) 20 -}}
+{{- end -}}
+{{- range first $limit (sort $pages "Date" "desc") -}}
+  {{- $items = $items | append (partial "jsonfeed-item.html" (dict "page" . "origin" $origin)) -}}
+{{- end -}}
+{{- $feed := dict
+      "version" "https://jsonfeed.org/version/1.1"
+      "title" site.Title
+      "home_page_url" site.Home.Permalink
+      "feed_url" (.OutputFormats.Get "jsonfeed").Permalink
+      "language" (partial "language.html" site.Language).locale
+      "items" $items -}}
+{{- with partial "feed-description.html" . -}}{{- $feed = merge $feed (dict "description" .) -}}{{- end -}}
+{{- $feedAuthorName := "" -}}
+{{- $feedAuthorURL := site.Home.Permalink -}}
+{{- with or site.Params.author site.Params.Author -}}
+  {{- if reflect.IsMap . -}}
+    {{- $feedAuthorName = strings.TrimSpace (printf "%v" (index . "byline" | default (index . "Byline") | default (index . "name") | default (index . "Name") | default "")) -}}
+    {{- $rawURL := strings.TrimSpace (printf "%v" (index . "researchurl" | default (index . "url") | default (index . "page") | default "")) -}}
+    {{- if and $rawURL (not (findRE $badURLChars $rawURL 1)) -}}
+      {{- if hasPrefix $rawURL "https://" -}}
+        {{- with try (urls.Parse $rawURL) -}}
+          {{- if and (not .Err) (eq .Value.Scheme "https") (ne .Value.Hostname "") (not .Value.User) -}}
+            {{- $feedAuthorURL = $rawURL -}}
+          {{- end -}}
+        {{- end -}}
+      {{- else if and (not (hasPrefix $rawURL "//")) (not (in $rawURL ":")) (not (in $rawURL `\`)) (not (in $rawURL "..")) -}}
+        {{- $trimmed := strings.TrimPrefix "/" $rawURL -}}
+        {{- with try (urls.Parse $trimmed) -}}
+          {{- if and (not .Err) (not .Value.Scheme) (not .Value.Host) (not .Value.User) -}}
+            {{- $feedAuthorURL = $trimmed | absURL -}}
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- else if not (reflect.IsSlice .) -}}
+    {{- $feedAuthorName = strings.TrimSpace (printf "%v" .) -}}
+  {{- end -}}
+{{- end -}}
+{{- if $feedAuthorName -}}
+  {{- $feed = merge $feed (dict "authors" (slice (dict "name" $feedAuthorName "url" $feedAuthorURL))) -}}
+{{- end -}}
+{{- $icon := "" -}}
+{{- range slice "android-chrome-512x512.png" "android-chrome-384x384.png" "apple-touch-icon.png" "android-chrome-192x192.png" -}}
+  {{- if and (not $icon) (fileExists (printf "static/%s" .)) -}}
+    {{- $icon = . | absURL -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $icon -}}
+  {{- with site.Params.images -}}
+    {{- $cand := cond (reflect.IsSlice .) (cond (gt (len .) 0) (strings.TrimSpace (printf "%v" (index . 0))) "") (strings.TrimSpace (printf "%v" .)) -}}
+    {{- if and $cand (not (findRE $badURLChars $cand 1)) -}}
+      {{- if hasPrefix $cand "https://" -}}
+        {{- with try (urls.Parse $cand) -}}
+          {{- if and (not .Err) (eq .Value.Scheme "https") (ne .Value.Hostname "") (not .Value.User) -}}
+            {{- $icon = $cand -}}
+          {{- end -}}
+        {{- end -}}
+      {{- else if and (hasPrefix $cand "/") (not (hasPrefix $cand "//")) (not (in $cand ":")) (not (in $cand `\`)) (not (in $cand "..")) -}}
+        {{- $trimmed := strings.TrimPrefix "/" $cand -}}
+        {{- if fileExists (printf "static/%s" $trimmed) -}}
+          {{- $icon = $trimmed | absURL -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- with $icon -}}{{- $feed = merge $feed (dict "icon" .) -}}{{- end -}}
+{{- $favicon := "" -}}
+{{- range slice "favicon-32x32.png" "favicon-16x16.png" "favicon.ico" -}}
+  {{- if and (not $favicon) (fileExists (printf "static/%s" .)) -}}
+    {{- $favicon = . | absURL -}}
+  {{- end -}}
+{{- end -}}
+{{- with $favicon -}}{{- $feed = merge $feed (dict "favicon" .) -}}{{- end -}}
+{{- with site.Params.webSubHub -}}
+  {{- $feed = merge $feed (dict "hubs" (slice (dict "type" "WebSub" "url" .))) -}}
+{{- end -}}
+{{- with $socialHost -}}
+  {{- $feed = merge $feed (dict "_source" (dict
+        "about" "https://github.com/bigwide-net/RFCs/blob/main/Feed-Extensions/JSON-Feed-Source.md"
+        "accounts" (dict "socialspec" (printf "@%s" .)))) -}}
+{{- end -}}
+{{- $feed | jsonify -}}
