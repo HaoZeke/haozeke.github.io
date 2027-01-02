@@ -340,6 +340,74 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SNAPSHOT_S3_SECRET_ACCESS_KEY }}
         run: pixi run bundle exec rake epubPublish
 
+      # Export the exact built public/ tree and SHA-256 manifest so downstream
+      # static hosts pull this single build without storing signing keys in CI.
+      - name: Package built site artifact and SHA-256 manifest
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          ARTIFACT_DIR="${RUNNER_TEMP}/site-artifact"
+          rm -rf "${ARTIFACT_DIR}"
+          mkdir -p "${ARTIFACT_DIR}"
+
+          (
+            cd public
+            find . -type f -print0 \
+              | LC_ALL=C sort -z \
+              | sed -z 's|^\./||' \
+              | xargs -0 -r sha256sum
+          ) > "${ARTIFACT_DIR}/files.sha256"
+
+          tar --sort=name \
+            --mtime='UTC 1970-01-01' \
+            --owner=0 --group=0 --numeric-owner \
+            -C public -cf - . \
+            | gzip -n -9 > "${ARTIFACT_DIR}/public.tar.gz"
+
+          FILE_COUNT=$(wc -l < "${ARTIFACT_DIR}/files.sha256" | tr -d '[:space:]')
+          TARBALL_SHA256=$(sha256sum "${ARTIFACT_DIR}/public.tar.gz" | awk '{print $1}')
+          MANIFEST_SHA256=$(sha256sum "${ARTIFACT_DIR}/files.sha256" | awk '{print $1}')
+          BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          jq -n \
+            --arg site "rgoswami.me" \
+            --arg commit "${GITHUB_SHA}" \
+            --arg short_sha "${GITHUB_SHA:0:12}" \
+            --arg run_id "${GITHUB_RUN_ID}" \
+            --arg run_attempt "${GITHUB_RUN_ATTEMPT}" \
+            --arg event "${GITHUB_EVENT_NAME}" \
+            --arg built_at "${BUILT_AT}" \
+            --argjson file_count "${FILE_COUNT}" \
+            --arg tarball_sha256 "${TARBALL_SHA256}" \
+            --arg files_manifest_sha256 "${MANIFEST_SHA256}" \
+            '{
+              site: $site,
+              commit: $commit,
+              short_sha: $short_sha,
+              run_id: $run_id,
+              run_attempt: $run_attempt,
+              event: $event,
+              built_at: $built_at,
+              file_count: $file_count,
+              tarball_sha256: $tarball_sha256,
+              files_manifest_sha256: $files_manifest_sha256
+            }' > "${ARTIFACT_DIR}/metadata.json"
+
+          (
+            cd "${ARTIFACT_DIR}"
+            sha256sum public.tar.gz files.sha256 metadata.json > SHA256SUMS
+          )
+
+      - name: Upload built site artifact
+        if: github.ref == 'refs/heads/src' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rgoswami-me-public
+          path: ${{ runner.temp }}/site-artifact
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
       # The nightly build refreshes the stats it fetches, so it deploys too;
       # without this they only reached the live site on the next push.
       - name: Deploy to Cloudflare Pages
