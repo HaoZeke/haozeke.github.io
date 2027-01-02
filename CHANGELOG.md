@@ -3,6 +3,19 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.7.0](https://github.com/HaoZeke/haozeke.github.io/compare/v1.6.2..v1.7.0) - 2027-01-01
+#### Features
+- A profile at `/.well-known/host-meta.json` tells other programs where the feeds and the accounts of the site are. The list of followed feeds and the page about the author have addresses below `/.well-known/` too.
+- The feeds name the accounts of the author, and link to the comments of each article.
+
+#### Performance
+- Pages can come from a cache near the reader for up to five minutes.
+
+#### Bug Fixes
+- Text stays in its place when a picture with only a width arrives. In the book on email, the page could show other words for a moment while a voice read it.
+- Four pictures in the article on switching to Colemak state their size.
+
+- - -
 ## [v1.6.2](https://github.com/HaoZeke/haozeke.github.io/compare/v1.6.1..v1.6.2) - 2027-01-01
 #### Performance
 - A phone answers a tap sooner while the scripts of a long article start. On the longest article with code, the browser is blocked for about a tenth of the time it was before.
