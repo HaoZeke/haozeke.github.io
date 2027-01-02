@@ -3,6 +3,20 @@
 This file records all notable changes to this repository. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 - - -
+## [v1.6.2](https://github.com/HaoZeke/haozeke.github.io/compare/v1.6.1..v1.6.2) - 2027-01-01
+#### Performance
+- A phone answers a tap sooner while the scripts of a long article start. On the longest article with code, the browser is blocked for about a tenth of the time it was before.
+
+#### Bug Fixes
+- In Safari, a book keeps showing the control that has the keyboard focus, also when the browser reports its own scrolling early.
+
+#### Content
+- Some sentences in the articles are plainer.
+
+#### Continuous Integration
+- Each build of the site is kept for seven days as an archive, with a checksum for every file.
+
+- - -
 ## [v1.6.1](https://github.com/HaoZeke/haozeke.github.io/compare/v1.6.0..v1.6.1) - 2027-01-01
 #### Bug Fixes
 - Browsers keep the stylesheet of the panel for syncing devices, as they do with all other files that are named by their content. They asked for it again each time, and Safari's engine then reported a wrong checksum when a page reloaded itself.
